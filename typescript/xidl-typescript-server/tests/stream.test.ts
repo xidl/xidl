@@ -6,7 +6,11 @@ import {
   StreamInterruptedError,
   XidlServerError,
 } from '../src/index.ts';
-import { ndjsonRequestStream, sseResponse } from '../src/stream.ts';
+import {
+  byteStreamResponse,
+  ndjsonRequestStream,
+  sseResponse,
+} from '../src/stream.ts';
 
 async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
   const values: T[] = [];
@@ -125,6 +129,24 @@ test('an undeclared producer failure closes the reader with the same error', asy
   );
   await assert.rejects(reader.read(), error => error === failure);
   assert.equal(closed, true);
+});
+
+test('byteStreamResponse cancellation closes the producer', async () => {
+  let cancelled = false;
+  const response = byteStreamResponse(
+    (async function* () {
+      try {
+        while (true) yield [1];
+      } finally {
+        cancelled = true;
+      }
+    })(),
+  );
+  assert(response.body);
+  const reader = response.body.getReader();
+  await reader.read();
+  await reader.cancel();
+  assert.equal(cancelled, true);
 });
 
 test('NDJSON requires terminal completion and does not invent a missing data value', async () => {

@@ -1,3 +1,8 @@
+import {
+  isObjectSchema,
+  shapeOf,
+  type XidlSchema,
+} from 'xidl-typescript-codec';
 import { z } from 'zod';
 import { RequestFailure } from './error.ts';
 import { createBoundRouter, createRouter } from './router.ts';
@@ -177,9 +182,10 @@ function preserveWireBodyForAdapter<TService>(
     bodyKeys.add(field.key);
   }
   let schema: OperationDescriptor<TService>['request']['schema'];
-  if (operation.request.schema instanceof z.ZodObject) {
+  const requestSchema = operation.request.schema as XidlSchema | undefined;
+  if (requestSchema && isObjectSchema(requestSchema)) {
     const shape: Record<string, z.ZodTypeAny> = {
-      ...operation.request.schema.shape,
+      ...(shapeOf(requestSchema) ?? {}),
     };
     for (const key of bodyKeys) {
       shape[key] = z.unknown();

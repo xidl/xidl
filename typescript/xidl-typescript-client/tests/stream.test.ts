@@ -148,6 +148,22 @@ test('byteStreamBody round-trips byte chunks', async () => {
   assert.deepEqual(chunks, [[1, 2], [3]]);
 });
 
+test('byteStreamBody cancels the source iterator', async () => {
+  let cancelled = false;
+  const source = (async function* () {
+    try {
+      while (true) yield [1];
+    } finally {
+      cancelled = true;
+    }
+  })();
+  const stream = byteStreamBody(source);
+  const reader = stream.getReader();
+  await reader.read();
+  await reader.cancel();
+  assert.equal(cancelled, true);
+});
+
 test('ndjsonBody invokes cancel on the source', async () => {
   let cancelled = false;
   const source = {

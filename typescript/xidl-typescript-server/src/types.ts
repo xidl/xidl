@@ -107,11 +107,7 @@ export interface OperationDescriptor<
   };
 }
 
-export function defineOperation<TService, THandler extends keyof TService>(
-  operation: OperationDescriptor<TService, THandler>,
-): OperationDescriptor<TService, THandler> {
-  return operation;
-}
+export { defineOperation } from './operation.js';
 
 export interface ServerContext {
   operation: {

@@ -14,6 +14,7 @@ export {
   VersionProjectionError,
 } from './adapted.ts';
 export { ResponseValidationError, XidlServerError } from './error.ts';
+export { defineOperation } from './operation.ts';
 export { writeResponseBindings } from './response.ts';
 export { createRouter } from './router.ts';
 export type {
@@ -35,7 +36,6 @@ export type {
   ValueBinding,
   WebHandler,
 } from './types.ts';
-export { defineOperation } from './types.ts';
 export { parseResponse, type ServerSchema } from './validation.ts';
 export type {
   VersionEntry,

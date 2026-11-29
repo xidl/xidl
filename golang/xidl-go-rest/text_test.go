@@ -1,4 +1,4 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"net/http"
@@ -76,6 +76,10 @@ func TestCookieTextIsDecodedExactlyOnce(t *testing.T) {
 	decoded, err := GinCookieString(context, "session")
 	if err != nil || decoded != value {
 		t.Fatalf("request cookie: %q %v", decoded, err)
+	}
+	decoded, err = CookieString(request, "session")
+	if err != nil || decoded != value {
+		t.Fatalf("standard request cookie: %q %v", decoded, err)
 	}
 	var receipt string
 	if err := ParseCookieText(encoded, &receipt); err != nil || receipt != value {

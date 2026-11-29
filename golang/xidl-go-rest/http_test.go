@@ -1,9 +1,11 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestRequireAccept(t *testing.T) {
@@ -95,5 +97,28 @@ func TestRequireAccept(t *testing.T) {
 				t.Fatalf("RequireAccept(accept=%q, mime=%q) expected error, got nil", tt.accept, tt.mime)
 			}
 		})
+	}
+}
+
+func TestJSONErrorWritersUseTheSameCodec(t *testing.T) {
+	standard := httptest.NewRecorder()
+	WriteJSONError(standard, http.StatusConflict, http.StatusConflict, "locked")
+
+	ginRecorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(ginRecorder)
+	context.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	GinWriteJSONError(context, http.StatusConflict, http.StatusConflict, "locked")
+
+	if standard.Code != ginRecorder.Code {
+		t.Fatalf("status: net/http=%d gin=%d", standard.Code, ginRecorder.Code)
+	}
+	if contentType := standard.Header().Get("Content-Type"); contentType != "application/json" {
+		t.Fatalf("net/http content type: %q", contentType)
+	}
+	if contentType := ginRecorder.Header().Get("Content-Type"); contentType != "application/json" {
+		t.Fatalf("gin content type: %q", contentType)
+	}
+	if standard.Body.String() != ginRecorder.Body.String() {
+		t.Fatalf("body mismatch: net/http=%q gin=%q", standard.Body.String(), ginRecorder.Body.String())
 	}
 }

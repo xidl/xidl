@@ -1,8 +1,7 @@
+import { encodeScalar, normalizeMime } from 'xidl-typescript-codec';
 import { RequestFailure } from './error.ts';
 
-export function normalizeMime(value: string): string {
-  return value.split(';')[0]?.trim().toLowerCase() || 'application/json';
-}
+export { encodeScalar, normalizeMime };
 
 export function assertRequestContentType(
   headers: Headers,
@@ -38,17 +37,6 @@ export function assertAccepts(headers: Headers, contentType: string): void {
     return;
   }
   throw new RequestFailure(406, `not acceptable: expected ${expected}`);
-}
-
-export function encodeScalar(value: unknown): string {
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
-    return String(value);
-  }
-  return JSON.stringify(value);
 }
 
 export function readRequestCookies(headers: Headers): Map<string, string[]> {

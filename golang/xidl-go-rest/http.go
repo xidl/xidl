@@ -1,4 +1,4 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"errors"
@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-contrib/cors"
-	"github.com/gin-gonic/gin"
 	json "github.com/xidl/xidl/golang/xidl-go-codec"
 )
 
@@ -35,16 +33,13 @@ func NewHttpError(status int, message string) *HttpError {
 }
 
 func WriteJSONError(w http.ResponseWriter, status int, code int, message string) {
+	writeJSONError(w, status, code, message)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, code int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"code": code,
-		"msg":  message,
-	})
-}
-
-func GinWriteJSONError(c *gin.Context, status int, code int, message string) {
-	c.JSON(status, map[string]any{
 		"code": code,
 		"msg":  message,
 	})
@@ -55,21 +50,10 @@ func DecodeBody(r *http.Request, mime string, dst any) error {
 	return codec.Decode(r.Body, dst)
 }
 
-func GinDecodeBody(c *gin.Context, mime string, dst any) error {
-	codec := MustCodecForMime(mime)
-	return codec.Decode(c.Request.Body, dst)
-}
-
 func EncodeBody(w http.ResponseWriter, mime string, value any) error {
 	codec := MustCodecForMime(mime)
 	w.Header().Set("Content-Type", codec.ContentType())
 	return codec.Encode(w, value)
-}
-
-func GinEncodeBody(c *gin.Context, mime string, value any) error {
-	codec := MustCodecForMime(mime)
-	c.Header("Content-Type", codec.ContentType())
-	return codec.Encode(c.Writer, value)
 }
 
 // mediaRangeMatches reports whether an Accept media range (for example
@@ -118,10 +102,6 @@ func RequireAccept(r *http.Request, mime string) error {
 	return NewHttpError(http.StatusNotAcceptable, fmt.Sprintf("accept %q does not include %q", accept, mime))
 }
 
-func GinRequireAccept(c *gin.Context, mime string) error {
-	return RequireAccept(c.Request, mime)
-}
-
 func RequireContentType(r *http.Request, mime string) error {
 	if mime == "" {
 		return nil
@@ -135,14 +115,6 @@ func RequireContentType(r *http.Request, mime string) error {
 		return NewHttpError(http.StatusUnsupportedMediaType, fmt.Sprintf("content type %q does not match %q", mediaType, mime))
 	}
 	return nil
-}
-
-func GinRequireContentType(c *gin.Context, mime string) error {
-	return RequireContentType(c.Request, mime)
-}
-
-func HandleMethodNotAllowed(c *gin.Context) {
-	GinWriteJSONError(c, http.StatusMethodNotAllowed, http.StatusMethodNotAllowed, "method not allowed")
 }
 
 func ParseString(value string) (string, error) {
@@ -192,10 +164,6 @@ func PathString(r *http.Request, key string) (string, error) {
 	return ParseString(r.PathValue(key))
 }
 
-func GinPathString(c *gin.Context, key string) (string, error) {
-	return ParseString(c.Param(key))
-}
-
 func QueryString(values url.Values, key string) (string, error) {
 	items := values[key]
 	if len(items) == 0 {
@@ -225,37 +193,12 @@ func CookieString(r *http.Request, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return cookie.Value, nil
-}
-
-func GinCookieString(c *gin.Context, key string) (string, error) {
-	cookie, err := c.Request.Cookie(key)
-	if err != nil {
-		return "", err
-	}
-	return url.PathUnescape(cookie.Value)
+	return DecodeCookieValue(cookie.Value)
 }
 
 // EncodeCookieValue preserves arbitrary version values in an HTTP cookie.
 func EncodeCookieValue(value string) string {
 	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
-}
-
-func CORSMiddleware(origins []string) gin.HandlerFunc {
-	config := cors.DefaultConfig()
-	if len(origins) == 1 && origins[0] == "*" {
-		config.AllowOriginFunc = func(origin string) bool {
-			return true
-		}
-	} else if len(origins) > 0 {
-		config.AllowOrigins = origins
-	} else {
-		config.AllowAllOrigins = true
-	}
-	config.AllowCredentials = true
-	config.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-	config.AddAllowHeaders("Authorization", "Accept", "X-Trace-Id")
-	return cors.New(config)
 }
 
 func FormatString(value string) string {

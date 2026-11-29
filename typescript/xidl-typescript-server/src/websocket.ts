@@ -1,4 +1,9 @@
-import { deserialize, serialize, type XidlSchema } from 'xidl-typescript-codec';
+import {
+  deserialize,
+  serialize,
+  WsMessageQueue,
+  type XidlSchema,
+} from 'xidl-typescript-codec';
 
 /** Typed full-duplex session backed by a WebSocket-like connection. */
 export interface WsBidiServerSession<TIn, TOut> {
@@ -15,6 +20,12 @@ export type WsLikeSocket = {
   protocol?: string;
 };
 
+function transportError(event: unknown): Error {
+  return event instanceof Error
+    ? event
+    : new Error('websocket transport error');
+}
+
 /**
  * Wrap an accepted WebSocket connection (for example from the `ws` package)
  * as a typed XIDL bidi session. One application message equals one Text frame.
@@ -23,57 +34,35 @@ export function wrapWsBidiServer<TIn, TOut>(
   socket: WsLikeSocket,
   options?: { inSchema?: XidlSchema; outSchema?: XidlSchema },
 ): WsBidiServerSession<TIn, TOut> {
-  const queue: TIn[] = [];
-  let notify: ((value: TIn | null) => void) | null = null;
-  let closed = false;
-
+  const messages = new WsMessageQueue<TIn>();
   socket.on('message', (...args: unknown[]) => {
-    const data = args[0];
-    const raw = typeof data === 'string' ? data : String(data);
-    const parsed = JSON.parse(raw);
-    const value = (
-      options?.inSchema ? deserialize(parsed, options.inSchema) : parsed
-    ) as TIn;
-    if (notify) {
-      const resolve = notify;
-      notify = null;
-      resolve(value);
-    } else {
-      queue.push(value);
+    try {
+      const data = args[0];
+      const raw = typeof data === 'string' ? data : String(data);
+      const parsed = JSON.parse(raw);
+      messages.push(
+        (options?.inSchema
+          ? deserialize(parsed, options.inSchema)
+          : parsed) as TIn,
+      );
+    } catch (error) {
+      messages.fail(error);
     }
   });
   socket.on('close', () => {
-    closed = true;
-    if (notify) {
-      const resolve = notify;
-      notify = null;
-      resolve(null);
-    }
+    messages.close();
   });
-  socket.on('error', () => {
-    closed = true;
-    if (notify) {
-      const resolve = notify;
-      notify = null;
-      resolve(null);
-    }
+  socket.on('error', (...args: unknown[]) => {
+    messages.fail(transportError(args[0]));
   });
 
   return {
     close(code = 1000, reason = '') {
-      closed = true;
+      messages.close();
       socket.close(code, reason);
     },
     async read() {
-      if (queue.length > 0) {
-        return queue.shift() as TIn;
-      }
-      if (closed) {
-        return null;
-      }
-      return new Promise<TIn | null>(resolve => {
-        notify = resolve;
-      });
+      return messages.read();
     },
     async write(value: TOut) {
       const payload = options?.outSchema
