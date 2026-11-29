@@ -44,21 +44,10 @@ pub(crate) fn render_op_from_http(
         http_op.meta.upgrade_mode,
         Some(xidl_parser::rest_hir::UpgradeMode::Raw)
     );
-    let websocket_subprotocol = http_op
-        .meta
-        .websocket
-        .as_ref()
-        .and_then(|cfg| cfg.subprotocol.clone());
-    let websocket_heartbeat_ms = http_op
-        .meta
-        .websocket
-        .as_ref()
-        .and_then(|cfg| cfg.heartbeat_ms);
-    let websocket_max_message_bytes = http_op
-        .meta
-        .websocket
-        .as_ref()
-        .and_then(|cfg| cfg.max_message_bytes);
+    let websocket = http_op.meta.websocket.as_ref();
+    let websocket_subprotocol = websocket.and_then(|cfg| cfg.subprotocol.clone());
+    let websocket_heartbeat_ms = websocket.and_then(|cfg| cfg.heartbeat_ms);
+    let websocket_max_message_bytes = websocket.and_then(|cfg| cfg.max_message_bytes);
     let allow_handshake_params = is_upgrade_websocket;
     let deprecated = deprecated_context_from_http(http_op);
     let security = security_context(&http_op.meta.security);

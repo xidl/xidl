@@ -3,6 +3,7 @@ mod http_contract;
 mod http_workflows;
 mod idl_printer;
 mod lint;
+mod lint_declared;
 mod messaging;
 mod recursive_contract;
 mod runtime_type_boundaries;

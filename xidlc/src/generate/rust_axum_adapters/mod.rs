@@ -7,6 +7,7 @@ mod layout;
 mod names;
 mod render;
 mod renderer;
+mod wire_context;
 
 use crate::generate::adapter::AdapterPlanner;
 use crate::jsonrpc::{Artifact, ArtifactFile, Codegen, CodegenInput, RpcError};
