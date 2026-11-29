@@ -73,7 +73,7 @@ impl GoNames {
                         }
                     }
                 }
-                hir::Definition::Pragma(_) => {}
+                hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {}
             }
         }
     }

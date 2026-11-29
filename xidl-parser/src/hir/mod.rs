@@ -1,5 +1,6 @@
 mod annotation;
 mod annotation_builtin;
+mod annotation_dcl;
 pub(crate) mod builtin;
 mod compound;
 mod const_dcl;
@@ -21,6 +22,7 @@ mod type_dcl;
 mod types;
 
 pub use annotation::*;
+pub use annotation_dcl::*;
 pub use compound::*;
 pub use const_dcl::*;
 pub use declarations::{DeclarationKind, DeclarationNames};
@@ -57,6 +59,7 @@ pub enum Definition {
     ConstDcl(ConstDcl),
     ExceptDcl(ExceptDcl),
     InterfaceDcl(InterfaceDcl),
+    AnnotationDcl(AnnotationDcl),
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

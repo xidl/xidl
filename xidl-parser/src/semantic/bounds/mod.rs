@@ -62,7 +62,9 @@ impl CollectionBounds<'_> {
                         self.exports(&mut body.0, &nested);
                     }
                 }
-                hir::Definition::ConstDcl(_) | hir::Definition::Pragma(_) => {}
+                hir::Definition::ConstDcl(_)
+                | hir::Definition::Pragma(_)
+                | hir::Definition::AnnotationDcl(_) => {}
             }
         }
     }

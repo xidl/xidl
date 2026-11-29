@@ -42,7 +42,10 @@ impl UnionWireTags {
                         }
                     }
                 }
-                Definition::ConstDcl(_) | Definition::ExceptDcl(_) | Definition::Pragma(_) => {}
+                Definition::ConstDcl(_)
+                | Definition::ExceptDcl(_)
+                | Definition::Pragma(_)
+                | Definition::AnnotationDcl(_) => {}
             }
         }
     }
@@ -121,7 +124,10 @@ impl UnionWireTags {
                         }
                     }
                 }
-                Definition::ConstDcl(_) | Definition::ExceptDcl(_) | Definition::Pragma(_) => {}
+                Definition::ConstDcl(_)
+                | Definition::ExceptDcl(_)
+                | Definition::Pragma(_)
+                | Definition::AnnotationDcl(_) => {}
             }
         }
     }

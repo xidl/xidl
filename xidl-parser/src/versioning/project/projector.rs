@@ -224,6 +224,7 @@ impl<'a> Projector<'a> {
     ) -> ParserResult<Option<Definition>> {
         match definition {
             Definition::Pragma(pragma) => Ok(Some(Definition::Pragma(pragma.clone()))),
+            Definition::AnnotationDcl(dcl) => Ok(Some(Definition::AnnotationDcl(dcl.clone()))),
             Definition::ModuleDcl(module) => self.module(module, parent, path),
             Definition::TypeDcl(type_dcl) => Ok(self
                 .type_dcl(type_dcl, parent, path)?

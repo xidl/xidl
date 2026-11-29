@@ -51,7 +51,8 @@ impl<'a> UnionCaseLabels<'a> {
                         }
                     }
                 }
-                Definition::ExceptDcl(_) | Definition::Pragma(_) => {}
+                Definition::ExceptDcl(_) | Definition::Pragma(_) | Definition::AnnotationDcl(_) => {
+                }
             }
         }
     }

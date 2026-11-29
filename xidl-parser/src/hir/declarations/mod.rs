@@ -66,7 +66,7 @@ impl DeclarationNames {
     ) {
         for definition in definitions {
             match definition {
-                Definition::Pragma(_) => {}
+                Definition::Pragma(_) | Definition::AnnotationDcl(_) => {}
                 Definition::ModuleDcl(module) => {
                     let here = Self::join(path, &module.ident);
                     visit(&here, DeclarationKind::Scope);

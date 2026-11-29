@@ -21,7 +21,7 @@ impl TypeDeclarations<'_> {
                 hir::Definition::ConstDcl(value) => self.runtime_const(value, scope)?,
                 hir::Definition::ExceptDcl(value) => self.runtime_members(&value.member, scope)?,
                 hir::Definition::InterfaceDcl(value) => self.runtime_interface(value, scope)?,
-                hir::Definition::Pragma(_) => {}
+                hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {}
             }
         }
         Ok(())

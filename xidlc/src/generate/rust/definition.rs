@@ -34,7 +34,9 @@ impl RustRender for hir::Definition {
             hir::Definition::ConstDcl(const_dcl) => const_dcl.render(renderer),
             hir::Definition::ExceptDcl(except_dcl) => except_dcl.render(renderer),
             hir::Definition::InterfaceDcl(interface) => Err(unsupported_interface_error(interface)),
-            hir::Definition::Pragma(_) => Ok(RustRenderOutput::empty()),
+            hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {
+                Ok(RustRenderOutput::empty())
+            }
         }
     }
 }
@@ -126,7 +128,9 @@ impl<'a> DefinitionRenderContext<'a> {
 
     fn render_definition(&mut self, def: &hir::Definition) -> IdlcResult<RustRenderOutput> {
         match def {
-            hir::Definition::Pragma(_) => Ok(RustRenderOutput::empty()),
+            hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {
+                Ok(RustRenderOutput::empty())
+            }
             hir::Definition::ConstrTypeDcl(constr) => self.render_constr(constr),
             hir::Definition::TypeDcl(type_dcl) => self.render_type_dcl(type_dcl),
             _ => def.render(self.renderer),

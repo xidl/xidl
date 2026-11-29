@@ -114,7 +114,7 @@ impl<'a> TypeDeclarations<'a> {
                         }
                     }
                 }
-                hir::Definition::Pragma(_) => {}
+                hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {}
             }
         }
     }

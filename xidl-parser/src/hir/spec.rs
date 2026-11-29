@@ -1,6 +1,6 @@
 use super::{
-    Definition, FsIncludeResolver, InterfaceDcl, ModuleDcl, ParserProperties, Specification,
-    TypeDcl, VersionedIncludeExpander, expand_annotations, parse_xidlc_pragma,
+    AnnotationDcl, Definition, FsIncludeResolver, InterfaceDcl, ModuleDcl, ParserProperties,
+    Specification, TypeDcl, VersionedIncludeExpander, expand_annotations, parse_xidlc_pragma,
 };
 use crate::parser::IncludeResolver;
 use crate::pipeline::{CompileOptions, Pipeline, ProjectedHir};
@@ -161,6 +161,9 @@ pub(super) fn collect_defs(
             }
             crate::typed_ast::Definition::InterfaceDcl(value) => {
                 out.push(Definition::InterfaceDcl(InterfaceDcl::from(value)));
+            }
+            crate::typed_ast::Definition::AnnotationDcl(value) => {
+                out.push(Definition::AnnotationDcl(AnnotationDcl::from(value)));
             }
             crate::typed_ast::Definition::PreprocInclude(include) => {
                 // Plain includes are handled at the tree-sitter stage. A
