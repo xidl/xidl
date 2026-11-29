@@ -1,4 +1,4 @@
-import type { XidlSchema } from './index.js';
+import type { XidlSchema } from './types.js';
 
 type ValidationError = { issues: readonly unknown[] };
 type UnionOption = XidlSchema & {

@@ -1,4 +1,4 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 type BasicAuth struct {
@@ -143,10 +144,7 @@ func RequireAuth(r *http.Request, requirements []SecurityRequirement) (context.C
 func Unauthorized(w http.ResponseWriter, requirements []SecurityRequirement) {
 	for _, requirement := range requirements {
 		if requirement.Kind == SecurityBasic {
-			realm := requirement.Realm
-			if realm == "" {
-				realm = "xidl"
-			}
+			realm := sanitizeRealm(requirement.Realm)
 			w.Header().Set("WWW-Authenticate", `Basic realm="`+realm+`"`)
 			break
 		}
@@ -161,6 +159,20 @@ func Unauthorized(w http.ResponseWriter, requirements []SecurityRequirement) {
 		"code": http.StatusUnauthorized,
 		"msg":  http.StatusText(http.StatusUnauthorized),
 	})
+}
+
+func sanitizeRealm(realm string) string {
+	var sanitized strings.Builder
+	for _, char := range realm {
+		if char == '"' || char == '\\' || unicode.IsControl(char) {
+			continue
+		}
+		sanitized.WriteRune(char)
+	}
+	if sanitized.Len() == 0 {
+		return "xidl"
+	}
+	return sanitized.String()
 }
 
 func BasicAuthFromContext(ctx context.Context) (BasicAuth, bool) {

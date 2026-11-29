@@ -1,4 +1,4 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"errors"
@@ -111,14 +111,18 @@ func NewNDJSONServerStreamWriter[T any](w http.ResponseWriter) *NDJSONServerStre
 	return &NDJSONServerStreamWriter[T]{&streamWriter{response: w}}
 }
 func (s *NDJSONServerStreamWriter[T]) Write(value T) error {
+	return s.writeNext(value)
+}
+
+func (w *streamWriter) writeNext(value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
-		if failure := s.Fail(EncodeHTTPError(err)); failure != nil {
+		if failure := w.Fail(EncodeHTTPError(err)); failure != nil {
 			return failure
 		}
 		return err
 	}
-	return s.send("next", data)
+	return w.send("next", data)
 }
 
 type SSEServerStreamWriter[T any] struct{ *streamWriter }
@@ -127,12 +131,5 @@ func NewSSEServerStreamWriter[T any](w http.ResponseWriter) *SSEServerStreamWrit
 	return &SSEServerStreamWriter[T]{&streamWriter{response: w, sse: true}}
 }
 func (s *SSEServerStreamWriter[T]) Write(value T) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		if failure := s.Fail(EncodeHTTPError(err)); failure != nil {
-			return failure
-		}
-		return err
-	}
-	return s.send("next", data)
+	return s.writeNext(value)
 }

@@ -163,6 +163,9 @@ export function byteStreamBody(
 ): ReadableStream<Uint8Array> {
   const iterator = source[Symbol.asyncIterator]();
   return new ReadableStream<Uint8Array>({
+    async cancel() {
+      await iterator.return?.();
+    },
     async pull(controller) {
       const next = await iterator.next();
       if (next.done) {

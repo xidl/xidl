@@ -1,4 +1,4 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"context"
@@ -23,14 +23,6 @@ func (e *StreamInterruptedError) Error() string {
 	return fmt.Sprintf("stream interrupted: %v", e.Cause)
 }
 func (e *StreamInterruptedError) Unwrap() error { return e.Cause }
-
-// StreamFrame carries an explicit data field, including zero, false and null.
-type StreamFrame[T any] struct {
-	Type  string       `json:"t" xjson:"t"`
-	Seq   uint64       `json:"seq,omitempty" xjson:"seq,omitempty"`
-	Data  T            `json:"data" xjson:"data"`
-	Error *HTTPFailure `json:"error,omitempty" xjson:"error,omitempty"`
-}
 
 type ServerStreamWriter[T any] interface {
 	Write(T) error

@@ -1,4 +1,9 @@
-import { deserialize, serialize, type XidlSchema } from 'xidl-typescript-codec';
+import {
+  deserialize,
+  serialize,
+  WsMessageQueue,
+  type XidlSchema,
+} from 'xidl-typescript-codec';
 
 /** One application message equals one WebSocket Text frame (JSON codec). */
 export interface WsBidiSession<TIn, TOut> {
@@ -39,11 +44,17 @@ function resolveWebSocketCtor(options?: OpenWsOptions): typeof WebSocket {
   if (options?.WebSocketImpl) {
     return options.WebSocketImpl;
   }
-  const g = globalThis as { WebSocket?: typeof WebSocket };
-  if (!g.WebSocket) {
+  const global = globalThis as { WebSocket?: typeof WebSocket };
+  if (!global.WebSocket) {
     throw new Error('WebSocket is not available; pass options.WebSocketImpl');
   }
-  return g.WebSocket;
+  return global.WebSocket;
+}
+
+function transportError(event: unknown): Error {
+  return event instanceof Error
+    ? event
+    : new Error('websocket transport error');
 }
 
 /** Open a typed full-duplex WebSocket session to `url`. */
@@ -71,40 +82,32 @@ export async function openWsBidiClient<TIn, TOut>(
       clearTimeout(timer);
       resolve();
     });
-    ws.addEventListener('error', (err: unknown) => {
+    ws.addEventListener('error', (event: unknown) => {
       clearTimeout(timer);
-      reject(
-        err instanceof Error ? err : new Error('websocket connect failed'),
-      );
+      reject(transportError(event));
     });
   });
 
-  const queue: TOut[] = [];
-  let notify: ((value: TOut | null) => void) | null = null;
-  let closed = false;
-
+  const messages = new WsMessageQueue<TOut>();
   ws.addEventListener('message', event => {
-    const data = (event as { data?: unknown }).data;
-    const raw = typeof data === 'string' ? data : String(data);
-    const parsed = JSON.parse(raw);
-    const value = (
-      options?.outSchema ? deserialize(parsed, options.outSchema) : parsed
-    ) as TOut;
-    if (notify) {
-      const resolve = notify;
-      notify = null;
-      resolve(value);
-    } else {
-      queue.push(value);
+    try {
+      const data = (event as { data?: unknown }).data;
+      const raw = typeof data === 'string' ? data : String(data);
+      const parsed = JSON.parse(raw);
+      messages.push(
+        (options?.outSchema
+          ? deserialize(parsed, options.outSchema)
+          : parsed) as TOut,
+      );
+    } catch (error) {
+      messages.fail(error);
     }
   });
+  ws.addEventListener('error', event => {
+    messages.fail(transportError(event));
+  });
   ws.addEventListener('close', () => {
-    closed = true;
-    if (notify) {
-      const resolve = notify;
-      notify = null;
-      resolve(null);
-    }
+    messages.close();
   });
 
   return {
@@ -112,15 +115,7 @@ export async function openWsBidiClient<TIn, TOut>(
       ws.close(code, reason);
     },
     async recv() {
-      if (queue.length > 0) {
-        return queue.shift() as TOut;
-      }
-      if (closed) {
-        return null;
-      }
-      return new Promise<TOut | null>(resolve => {
-        notify = resolve;
-      });
+      return messages.read();
     },
     async send(value: TIn) {
       const payload = options?.inSchema

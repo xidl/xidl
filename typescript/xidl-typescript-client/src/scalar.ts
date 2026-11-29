@@ -1,17 +1,6 @@
-export function normalizeMime(value: string): string {
-  return value.split(';')[0]?.trim().toLowerCase() || 'application/json';
-}
+import { encodeScalar, normalizeMime } from 'xidl-typescript-codec';
 
-export function encodeScalar(value: unknown): string {
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
-    return String(value);
-  }
-  return JSON.stringify(value);
-}
+export { encodeScalar, normalizeMime };
 
 export function parseScalar(value: string): unknown {
   if (value === 'true') {

@@ -213,13 +213,39 @@ export async function sseResponse<T>(
 export function byteStreamResponse(
   source: AsyncIterable<Iterable<number>>,
 ): Response {
+  const iterator = source[Symbol.asyncIterator]();
   return new Response(
     new ReadableStream<Uint8Array>({
-      async start(controller) {
-        for await (const item of source) {
-          controller.enqueue(Uint8Array.from(item));
+      async cancel() {
+        await iterator.return?.();
+      },
+      async pull(controller) {
+        let item: IteratorResult<Iterable<number>>;
+        try {
+          item = await iterator.next();
+        } catch (error) {
+          try {
+            await iterator.return?.();
+          } catch {
+            // The producer failure remains the stream's terminal cause.
+          }
+          controller.error(error);
+          return;
         }
-        controller.close();
+        if (item.done) {
+          controller.close();
+          return;
+        }
+        try {
+          controller.enqueue(Uint8Array.from(item.value));
+        } catch (error) {
+          try {
+            await iterator.return?.();
+          } catch {
+            // The encoding failure remains the stream's terminal cause.
+          }
+          controller.error(error);
+        }
       },
     }),
     { headers: { 'Content-Type': 'application/octet-stream' } },

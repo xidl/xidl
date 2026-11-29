@@ -1,4 +1,4 @@
-package xidlgohttp
+package xidlgorest
 
 import (
 	"bufio"

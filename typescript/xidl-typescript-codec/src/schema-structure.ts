@@ -1,5 +1,5 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: Inspect schema definitions across Zod versions.
-import type { XidlSchema } from './index.js';
+import type { XidlSchema } from './types.js';
 
 export function defOf(schema: any): any {
   return schema?._zod?.def ?? schema?._def ?? schema?.def;
