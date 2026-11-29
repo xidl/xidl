@@ -210,6 +210,43 @@ async fn write_failure_marks_closed_and_fails_pending() {
 }
 
 #[tokio::test]
+async fn notify_write_failure_marks_closed_and_fails_pending() {
+    let (tx, mut rx) = mpsc::channel::<Result<Value, Error>>(32);
+    let (request_seen_tx, request_seen_rx) = oneshot::channel::<()>();
+    let response = tokio::spawn(async move {
+        let _ = rx.recv().await;
+        let _ = request_seen_tx.send(());
+        Ok::<(), Error>(())
+    });
+    let writer = ClientStreamWriter::new(tx, response);
+    let reader = Reader::new(boxed(
+        futures_util::stream::pending::<Result<Value, Error>>(),
+    ));
+    let session = ReaderWriter::new(writer, reader);
+    let (rpc, _notifications) = RpcClient::new(session);
+    let rpc = Arc::new(rpc);
+
+    let call = tokio::spawn({
+        let rpc = rpc.clone();
+        async move { rpc.call::<_, Value>("sum", json!({})).await }
+    });
+    request_seen_rx.await.expect("request must be written");
+
+    let error = rpc
+        .notify("ping", json!({}))
+        .await
+        .expect_err("notify write must fail");
+    assert!(matches!(error, Error::Protocol("stream writer is closed")));
+    assert!(rpc.closed.load(std::sync::atomic::Ordering::SeqCst));
+
+    let error = call
+        .await
+        .expect("join call")
+        .expect_err("pending call must fail on notify write error");
+    assert!(matches!(error, Error::Protocol("rpc stream write failed")));
+}
+
+#[tokio::test]
 async fn read_error_marks_closed_and_fails_pending() {
     let (tx, mut rx) = mpsc::channel::<Result<Value, Error>>(32);
     let (request_seen_tx, request_seen_rx) = oneshot::channel::<()>();

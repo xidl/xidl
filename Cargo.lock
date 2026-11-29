@@ -3703,7 +3703,6 @@ version = "0.115.0"
 dependencies = [
  "async-stream",
  "async-trait",
- "clap",
  "dashmap",
  "futures-core",
  "futures-util",

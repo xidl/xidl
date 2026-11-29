@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 
 use super::{Listener, Stream, loopback_peer_addr};
 
+/// Unix-domain socket transport listener.
 #[cfg(unix)]
 pub struct IpcListener {
     path: PathBuf,
@@ -78,6 +79,7 @@ impl Listener for IpcListener {
     }
 }
 
+/// Connects to the Unix-domain socket at `path`.
 #[cfg(unix)]
 pub async fn connect_ipc(path: &str) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
     let stream = tokio::net::UnixStream::connect(path).await?;

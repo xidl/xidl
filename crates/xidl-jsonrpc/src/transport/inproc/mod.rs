@@ -30,6 +30,7 @@ type EndpointState = Arc<Mutex<EndpointEntry>>;
 type Registry = DashMap<String, EndpointState>;
 static REGISTRY: LazyLock<Registry> = LazyLock::new(DashMap::new);
 
+/// In-process transport listener backed by a shared endpoint registry.
 pub struct InprocListener {
     listener_id: u64,
     endpoint: String,
@@ -37,6 +38,7 @@ pub struct InprocListener {
 }
 
 impl InprocListener {
+    /// Binds an in-process listener to `endpoint`.
     pub fn bind(endpoint: impl Into<String>) -> std::io::Result<Self> {
         let endpoint = endpoint.into();
         let listener_id = next_listener_id();
@@ -105,6 +107,7 @@ impl Drop for InprocListener {
     }
 }
 
+/// Connects to an in-process endpoint.
 pub fn connect_inproc(endpoint: &str) -> std::io::Result<InprocStream> {
     let (client, server) = tokio::io::duplex(64 * 1024);
     let state = REGISTRY

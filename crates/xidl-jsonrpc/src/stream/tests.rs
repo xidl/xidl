@@ -112,7 +112,7 @@ async fn duplex_stream_round_trips_and_splits() {
         let n = server.read(&mut request).await.unwrap();
         assert_eq!(
             std::str::from_utf8(&request[..n]).unwrap(),
-            "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"stream\",\"params\":null}\n"
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"stream\",\"params\":null}\n"
         );
         server
             .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n")
@@ -147,7 +147,7 @@ async fn open_server_stream_client_reads_streamed_values() {
         let n = server.read(&mut request).await.unwrap();
         assert_eq!(
             std::str::from_utf8(&request[..n]).unwrap(),
-            "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"events\",\"params\":{\"start\":true}}\n"
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"events\",\"params\":{\"start\":true}}\n"
         );
         server
             .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n")

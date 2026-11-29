@@ -140,6 +140,54 @@ async fn concurrent_client_routes_server_error_responses() {
 }
 
 #[tokio::test]
+async fn concurrent_client_rejects_invalid_response_version() {
+    let (client_side, server_side) = duplex(1024);
+    let (server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        let mut line = Vec::new();
+        let mut server_read = BufReader::new(server_read);
+        server_read.read_until(b'\n', &mut line).await.unwrap();
+        server_write
+            .write_all(b"{\"id\":1,\"result\":true}\n")
+            .await
+            .unwrap();
+    });
+
+    let client = ConcurrentClient::new(client_side);
+    assert!(matches!(
+        client.call::<_, serde_json::Value>("sum", json!({})).await,
+        Err(Error::Protocol("invalid JSON-RPC response version"))
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn concurrent_client_rejects_result_and_error_together() {
+    let (client_side, server_side) = duplex(1024);
+    let (server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        let mut line = Vec::new();
+        let mut server_read = BufReader::new(server_read);
+        server_read.read_until(b'\n', &mut line).await.unwrap();
+        server_write
+            .write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":true,\"error\":{\"code\":-32000,\"message\":\"boom\"}}\n",
+            )
+            .await
+            .unwrap();
+    });
+
+    let client = ConcurrentClient::new(client_side);
+    assert!(matches!(
+        client.call::<_, serde_json::Value>("sum", json!({})).await,
+        Err(Error::Protocol(
+            "JSON-RPC response must contain exactly one result or error"
+        ))
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn concurrent_client_notify_write_failure_marks_closed() {
     let written = Arc::new(Mutex::new(Vec::new()));
     let fail_writes = Arc::new(AtomicBool::new(false));

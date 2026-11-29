@@ -3,19 +3,27 @@ mod test;
 
 use serde_json::Value;
 
+/// Standard and custom JSON-RPC error codes.
 #[derive(Debug, Clone, Copy)]
 pub enum ErrorCode {
+    /// Invalid JSON was received by the server.
     ParseError,
+    /// The JSON sent is not a valid request object.
     InvalidRequest,
+    /// The requested method does not exist.
     MethodNotFound,
+    /// Method parameters are invalid.
     InvalidParams,
+    /// Internal server error.
     InternalError,
+    /// Generic server-defined error.
     ServerError,
     /// A JSON-RPC error code outside the reserved range.
     Custom(i64),
 }
 
 impl ErrorCode {
+    /// Returns the numeric JSON-RPC error code.
     pub fn code(self) -> i64 {
         match self {
             Self::ParseError => -32700,
@@ -50,10 +58,14 @@ impl From<i64> for ErrorCode {
     }
 }
 
+/// Error type returned by clients, servers, and transports.
 #[derive(Debug)]
 pub enum Error {
+    /// An underlying I/O operation failed.
     Io(std::io::Error),
+    /// JSON serialization or deserialization failed.
     Json(serde_json::Error),
+    /// MessagePack serialization or deserialization failed.
     #[cfg(feature = "msgpack")]
     Msgpack(String),
     /// Indicates a wire frame exceeded the configured maximum length.
@@ -61,6 +73,7 @@ pub enum Error {
         max: usize,
         framing: &'static str,
     },
+    /// A JSON-RPC error returned by the peer.
     Rpc {
         code: ErrorCode,
         message: String,
@@ -111,6 +124,7 @@ impl From<serde_json::Error> for Error {
 }
 
 impl Error {
+    /// Creates a method-not-found error for `method`.
     pub fn method_not_found(method: &str) -> Self {
         Self::Rpc {
             code: ErrorCode::MethodNotFound,
@@ -119,6 +133,7 @@ impl Error {
         }
     }
 
+    /// Creates an invalid-params error with `message`.
     pub fn invalid_params(message: impl Into<String>) -> Self {
         Self::Rpc {
             code: ErrorCode::InvalidParams,
@@ -127,6 +142,7 @@ impl Error {
         }
     }
 
+    /// Returns whether this error is a method-not-found error.
     pub fn is_method_not_found(&self) -> bool {
         matches!(
             self,

@@ -1,11 +1,12 @@
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use dashmap::DashMap;
 use s2n_quic::client::Connect;
 use tokio::sync::{Mutex, mpsc};
 
-use super::tls_config::TransportUrl;
+use super::tls_config::{TransportUrl, io_other};
 use super::{Listener, Stream};
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
@@ -52,23 +53,21 @@ impl QuicConfig {
     }
 }
 
-fn io_other<E: std::fmt::Display>(err: E) -> std::io::Error {
-    std::io::Error::other(err.to_string())
-}
-
+/// QUIC transport listener backed by a background accept loop.
 pub struct QuicListener {
     rx: Mutex<mpsc::UnboundedReceiver<(DynStream, SocketAddr)>>,
     _accept_task: tokio::task::JoinHandle<()>,
 }
 
 impl QuicListener {
+    /// Binds a QUIC listener to `endpoint`.
     pub fn bind(endpoint: &str) -> std::io::Result<Self> {
         let cfg = QuicConfig::parse(endpoint)?;
         let cert = cfg.cert_path();
         let key = cfg.key_path();
         let addr = cfg.addr()?;
         let mut server = s2n_quic::Server::builder()
-            .with_tls((cert.as_str(), key.as_str()))
+            .with_tls((Path::new(&cert), Path::new(&key)))
             .map_err(io_other)?
             .with_io(addr.as_str())
             .map_err(io_other)?
@@ -98,6 +97,12 @@ impl QuicListener {
     }
 }
 
+impl Drop for QuicListener {
+    fn drop(&mut self) {
+        self._accept_task.abort();
+    }
+}
+
 #[async_trait::async_trait]
 impl Listener for QuicListener {
     async fn accept(&self) -> std::io::Result<(DynStream, SocketAddr)> {
@@ -122,18 +127,20 @@ static CONNECTIONS: LazyLock<ConnectionCache> = LazyLock::new(DashMap::new);
 /// would each establish a separate QUIC connection.
 static CONNECT_LOCKS: LazyLock<DashMap<String, Arc<Mutex<()>>>> = LazyLock::new(DashMap::new);
 
+/// Connects to a QUIC endpoint, reusing a cached connection when possible.
 pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
     let key = endpoint.to_string();
 
     // Fast path: reuse an established QUIC connection when it can still open
     // streams. A dead connection is evicted so a later call reconnects.
-    if let Some(entry) = CONNECTIONS.get(&key) {
-        let mut connection = entry.connection.lock().await;
+    let cached_connection = CONNECTIONS.get(&key).map(|entry| Arc::clone(entry.value()));
+    if let Some(cached) = cached_connection {
+        let mut connection = cached.connection.lock().await;
         match connection.open_bidirectional_stream().await {
             Ok(stream) => return Ok(Box::new(stream)),
             Err(_) => {
                 drop(connection);
-                CONNECTIONS.remove(&key);
+                CONNECTIONS.remove_if(&key, |_, existing| Arc::ptr_eq(existing, &cached));
             }
         }
     }
@@ -146,8 +153,9 @@ pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
     let _guard = endpoint_lock.lock().await;
 
     // Another task may have established the connection while we waited.
-    if let Some(entry) = CONNECTIONS.get(&key) {
-        let mut connection = entry.connection.lock().await;
+    let cached_connection = CONNECTIONS.get(&key).map(|entry| Arc::clone(entry.value()));
+    if let Some(connection) = cached_connection {
+        let mut connection = connection.connection.lock().await;
         let stream = connection
             .open_bidirectional_stream()
             .await
@@ -156,8 +164,9 @@ pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
     }
 
     let cfg = QuicConfig::parse(endpoint)?;
+    let ca = cfg.ca_path();
     let client = s2n_quic::Client::builder()
-        .with_tls(cfg.ca_path().as_str())
+        .with_tls(Path::new(&ca))
         .map_err(io_other)?
         .with_io(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))
         .map_err(io_other)?
@@ -177,3 +186,6 @@ pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
     CONNECTIONS.insert(key, shared);
     Ok(Box::new(stream))
 }
+
+#[cfg(test)]
+mod tests;

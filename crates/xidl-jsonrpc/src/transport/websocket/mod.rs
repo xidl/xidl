@@ -20,6 +20,7 @@ enum ServerTls {
     Enabled(tokio_rustls::TlsAcceptor),
 }
 
+/// WebSocket transport listener backed by a background accept loop.
 pub struct WebSocketListener {
     rx: Mutex<mpsc::UnboundedReceiver<(DynStream, SocketAddr)>>,
     frame_kind: Arc<AtomicU8>,
@@ -27,6 +28,7 @@ pub struct WebSocketListener {
 }
 
 impl WebSocketListener {
+    /// Binds a WebSocket listener to `endpoint`.
     pub async fn bind(endpoint: &str) -> std::io::Result<Self> {
         let endpoint = TransportUrl::parse(endpoint, &["ws", "wss"])?;
         let tls = if endpoint.scheme() == "wss" {
@@ -88,6 +90,12 @@ impl WebSocketListener {
     }
 }
 
+impl Drop for WebSocketListener {
+    fn drop(&mut self) {
+        self._accept_task.abort();
+    }
+}
+
 #[async_trait::async_trait]
 impl Listener for WebSocketListener {
     async fn accept(&self) -> std::io::Result<(DynStream, SocketAddr)> {
@@ -103,6 +111,7 @@ impl Listener for WebSocketListener {
     }
 }
 
+/// Connects to a WebSocket endpoint.
 pub async fn connect_websocket(endpoint: &str) -> std::io::Result<DynStream> {
     let endpoint = TransportUrl::parse(endpoint, &["ws", "wss"])?;
     let connector = if endpoint.scheme() == "wss" {
@@ -120,6 +129,7 @@ pub async fn connect_websocket(endpoint: &str) -> std::io::Result<DynStream> {
     Ok(Box::new(WebSocketIo::new(ws)))
 }
 
+/// Adapts a WebSocket stream to the byte-stream transport traits.
 pub struct WebSocketIo<S> {
     ws: tokio_tungstenite::WebSocketStream<S>,
     frame_kind: FrameKind,
@@ -268,3 +278,6 @@ fn decode_frame_kind(value: u8) -> FrameKind {
         FrameKind::Text
     }
 }
+
+#[cfg(test)]
+mod tests;
