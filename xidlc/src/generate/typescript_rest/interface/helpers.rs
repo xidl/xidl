@@ -1,5 +1,5 @@
 use super::super::model::{SecurityContext, ValueParamContext};
-use crate::error::{IdlcError, IdlcResult};
+use crate::error::IdlcResult;
 use crate::generate::typescript::definition::TypeRefTarget;
 use crate::generate::typescript::definition::contexts::{
     ClientParamContext, ParamDeclContext, TsType,
@@ -8,11 +8,12 @@ use crate::generate::typescript::definition::names::{scoped_name, ts_ident, ts_p
 use crate::generate::typescript::definition::type_expr::{
     ts_type_for_type_spec, zod_schema_for_type_spec_with_prefix,
 };
+use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::{
     HttpInputBinding, HttpOperation, HttpOutputBinding, HttpOutputSource, HttpRequestBodyShape,
     HttpResponseBodyShape,
-    semantics::{HttpSecurityRequirement, HttpStreamCodec, HttpStreamKind},
+    semantics::{HttpSecurityRequirement, HttpStreamKind},
 };
 
 /// The parameter positions that arrive as text: scalar transports always,
@@ -76,12 +77,7 @@ pub(super) fn build_response_fields(
                     module_path,
                     Some("models"),
                 ),
-                optional: param.annotations.iter().any(|a| {
-                    matches!(
-                        a,
-                        xidl_parser::rest_hir::HttpSignatureParamAnnotation::Optional
-                    )
-                }),
+                optional: param.is_optional,
                 doc: Vec::new(),
             });
         }
@@ -118,12 +114,7 @@ pub(super) fn build_client_params(
             } else {
                 ts_type_for_type_spec(&p.ty, module_path, TypeRefTarget::Client)
             };
-            let optional = p.annotations.iter().any(|a| {
-                matches!(
-                    a,
-                    xidl_parser::rest_hir::HttpSignatureParamAnnotation::Optional
-                )
-            });
+            let optional = p.is_optional;
             let ty = if optional {
                 TsType::Optional(Box::new(base))
             } else {
@@ -200,15 +191,11 @@ pub(super) fn build_client_stream_ty(
         ..
     } = &op.http.request.body.shape
     {
-        let was_flattened = op.signature.params.iter().any(|p| {
-            p.name == *source_param
-                && p.annotations.iter().any(|a| {
-                    matches!(
-                        a,
-                        xidl_parser::rest_hir::HttpSignatureParamAnnotation::Flatten
-                    )
-                })
-        });
+        let was_flattened = op
+            .signature
+            .params
+            .iter()
+            .any(|p| p.name == *source_param && p.is_flatten);
 
         let is_byte_stream =
             op.http.request.body.content_type.as_deref() == Some("application/octet-stream");
@@ -236,38 +223,15 @@ pub(super) fn build_response_body_mode(op: &HttpOperation) -> &'static str {
 }
 
 pub(super) fn validate_stream_support(op: &HttpOperation) -> IdlcResult<()> {
-    match op.meta.stream.kind {
-        Some(HttpStreamKind::Server) if op.meta.stream.codec != HttpStreamCodec::Sse => {
-            Err(IdlcError::rpc(format!(
-                "typescript-rest currently supports only SSE for @server_stream methods: '{}'",
-                op.meta.name
-            )))
-        }
-        Some(HttpStreamKind::Client) if op.meta.stream.codec != HttpStreamCodec::Ndjson => {
-            Err(IdlcError::rpc(format!(
-                "typescript-rest currently supports only NDJSON for @client_stream methods: '{}'",
-                op.meta.name
-            )))
-        }
-        Some(HttpStreamKind::Bidi) => match op.meta.websocket.as_ref().map(|cfg| cfg.codec) {
-            None | Some(xidl_parser::rest_hir::WebSocketCodec::Json) => Ok(()),
-            Some(_) => Err(IdlcError::rpc(format!(
-                "typescript-rest currently supports only codec = \"json\" for WebSocket methods: '{}'",
-                op.meta.name
-            ))),
+    validate_rest_stream_target(
+        op,
+        RestStreamSupport {
+            target: "typescript-rest",
+            supports_bidi: true,
+            requires_json_websocket: true,
+            supports_raw_upgrade: false,
         },
-        _ => Ok(()),
-    }?;
-    if matches!(
-        op.meta.upgrade_mode,
-        Some(xidl_parser::rest_hir::UpgradeMode::Raw)
-    ) {
-        return Err(IdlcError::rpc(format!(
-            "typescript-rest currently does not support raw @upgrade methods: '{}'",
-            op.meta.name
-        )));
-    }
-    Ok(())
+    )
 }
 
 pub(super) fn only_direct_return(op: &HttpOperation) -> bool {

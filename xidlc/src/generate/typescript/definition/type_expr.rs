@@ -1,8 +1,8 @@
 use xidl_parser::hir;
 
 use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodCoercion, ZodSchema};
-use super::method::TypeRefTarget;
 use super::names::{declarator_name, ts_ident, ts_prop_name, ts_scoped_name, zod_schema_ref};
+use super::type_target::TypeRefTarget;
 
 pub(crate) fn ts_type_for_decl(
     ty: &hir::TypeSpec,
@@ -226,16 +226,10 @@ pub(crate) fn zod_schema_for_type_spec_with_prefix(
     zod_schema_for_type_spec_impl(ty, module_path, prefix, ZodCoercion::Strict)
 }
 
+/// Builds text-coercing schemas referencing another generated model file.
+///
 /// Scalar transports (path, query, header, cookie) carry every value as text,
 /// so only those positions coerce text into the declared type.
-pub(crate) fn zod_coerced_schema_for_type_spec(
-    ty: &hir::TypeSpec,
-    module_path: &[String],
-) -> ZodSchema {
-    zod_schema_for_type_spec_impl(ty, module_path, None, ZodCoercion::Coerce)
-}
-
-/// Builds text-coercing schemas referencing another generated model file.
 #[cfg(feature = "gen-typescript-rest")]
 pub(crate) fn zod_coerced_schema_for_type_spec_with_prefix(
     ty: &hir::TypeSpec,

@@ -1,7 +1,7 @@
 use convert_case::{Case, Casing};
 use xidl_parser::hir;
 
-use super::method::TypeRefTarget;
+use super::type_target::TypeRefTarget;
 
 /// Builds the TypeScript parts for a scoped-name reference.
 ///
@@ -224,17 +224,6 @@ pub(crate) fn scoped_name(module_path: &[String], ident: &str) -> String {
         parts.push(ts_ident(ident));
         parts.join(".")
     }
-}
-
-pub(crate) fn default_path(
-    module_path: &[String],
-    interface_name: &str,
-    method_name: &str,
-) -> String {
-    let mut parts = module_path.to_vec();
-    parts.push(interface_name.to_string());
-    parts.push(method_name.to_string());
-    format!("/{}", parts.join("/"))
 }
 
 pub(crate) fn indent_block(value: &str, level: usize) -> String {

@@ -100,7 +100,7 @@ pub(super) fn render_bidi_stream_handler(
     if !method.handshake_params.is_empty() {
         let mut bindings = String::new();
         for param in &method.handshake_params {
-            definition::emit_bidi_request_bind(&mut bindings, param)?;
+            definition::emit_request_bind(&mut bindings, param, renderer)?;
         }
         binding_lines = bindings.lines().map(str::to_owned).collect();
     }

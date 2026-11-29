@@ -2,36 +2,21 @@ use crate::error::IdlcResult;
 
 pub use crate::generate::typescript::renderer::TypescriptRenderer;
 
+/// Model and schema files emitted by the TypeScript target.
 #[derive(Default)]
 pub struct TypescriptRenderOutput {
+    /// TypeScript declaration file content.
     pub types: String,
+    /// Zod schema file content.
     pub zod: String,
-    pub client: String,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub enum TsMode {
-    #[default]
-    All,
-    InterfaceOnly,
-    TypesOnly,
-}
-
-impl TsMode {
-    pub fn allows_interfaces(self) -> bool {
-        matches!(self, TsMode::All | TsMode::InterfaceOnly)
-    }
-
-    pub fn allows_types(self) -> bool {
-        matches!(self, TsMode::All | TsMode::TypesOnly)
-    }
-}
-
+/// Renders a specification into the TypeScript model target.
 pub trait TypescriptRender {
+    /// Renders the specification's models and schemas.
     fn render(
         &self,
         file_stem: &str,
         renderer: &TypescriptRenderer,
-        mode: TsMode,
     ) -> IdlcResult<TypescriptRenderOutput>;
 }

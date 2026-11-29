@@ -15,11 +15,3 @@ pub(crate) fn ts_deprecation(
 ) -> IdlcResult<Option<DeprecatedInfo>> {
     deprecated_info(annotations).map_err(|reason| IdlcError::rpc(format!("@deprecated: {reason}")))
 }
-
-pub(crate) fn has_annotation(annotations: &[hir::Annotation], target: &str) -> bool {
-    hir::has_annotation(annotations, target)
-}
-
-pub(crate) fn has_optional_annotation(annotations: &[hir::Annotation]) -> bool {
-    hir::has_optional_annotation(annotations)
-}

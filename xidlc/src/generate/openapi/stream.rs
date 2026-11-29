@@ -1,3 +1,4 @@
+use crate::error::{IdlcError, IdlcResult};
 use crate::openapi::RefOr;
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::Schema;
@@ -13,18 +14,24 @@ pub(crate) struct OpenApiStreamPatch {
     pub(crate) item_schema: Value,
 }
 
-pub(crate) fn request_stream_content_type(request_body: &Option<RequestBody>) -> String {
+pub(crate) fn request_stream_content_type(
+    request_body: &Option<RequestBody>,
+) -> IdlcResult<String> {
     request_body
         .as_ref()
         .and_then(|body| body.content.keys().next().cloned())
-        .unwrap_or_else(|| panic!("stream request body is missing content"))
+        .ok_or_else(|| IdlcError::fmt("openapi stream request body is missing content"))
 }
 
-pub(crate) fn stream_patch_item_schema(schema: &RefOr<Schema>, direction: &str) -> Value {
-    match serde_json::to_value(schema) {
-        Ok(value) => value,
-        Err(err) => panic!("failed to serialize {direction} stream schema: {err}"),
-    }
+pub(crate) fn stream_patch_item_schema(
+    schema: &RefOr<Schema>,
+    direction: &str,
+) -> IdlcResult<Value> {
+    serde_json::to_value(schema).map_err(|err| {
+        IdlcError::fmt(format!(
+            "openapi failed to serialize {direction} stream schema: {err}"
+        ))
+    })
 }
 
 pub(crate) fn patch_openapi_stream_content(doc: &mut Value, patch: &OpenApiStreamPatch) {

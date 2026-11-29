@@ -1,43 +1,18 @@
-use crate::error::{IdlcError, IdlcResult};
+use crate::error::IdlcResult;
 use crate::generate::go_rest::HttpMethod;
-use xidl_parser::rest_hir::{
-    HttpMethod as RestHirMethod, HttpOperation,
-    semantics::{HttpStreamCodec, HttpStreamKind},
-};
+use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
+use xidl_parser::rest_hir::{HttpMethod as RestHirMethod, HttpOperation};
 
 pub(super) fn validate_stream_support(op: &HttpOperation) -> IdlcResult<()> {
-    match op.meta.stream.kind {
-        Some(HttpStreamKind::Server) if op.meta.stream.codec != HttpStreamCodec::Sse => {
-            Err(IdlcError::rpc(format!(
-                "go-rest currently supports only SSE for @server_stream methods: '{}'",
-                op.meta.name
-            )))
-        }
-        Some(HttpStreamKind::Client) if op.meta.stream.codec != HttpStreamCodec::Ndjson => {
-            Err(IdlcError::rpc(format!(
-                "go-rest currently supports only NDJSON for @client_stream methods: '{}'",
-                op.meta.name
-            )))
-        }
-        Some(HttpStreamKind::Bidi) => match op.meta.websocket.as_ref().map(|cfg| cfg.codec) {
-            None | Some(xidl_parser::rest_hir::WebSocketCodec::Json) => Ok(()),
-            Some(_) => Err(IdlcError::rpc(format!(
-                "go-rest currently supports only codec = \"json\" for WebSocket methods: '{}'",
-                op.meta.name
-            ))),
+    validate_rest_stream_target(
+        op,
+        RestStreamSupport {
+            target: "go-rest",
+            supports_bidi: true,
+            requires_json_websocket: true,
+            supports_raw_upgrade: false,
         },
-        _ => Ok(()),
-    }?;
-    if matches!(
-        op.meta.upgrade_mode,
-        Some(xidl_parser::rest_hir::UpgradeMode::Raw)
-    ) {
-        return Err(IdlcError::rpc(format!(
-            "go-rest currently does not support raw @upgrade methods: '{}'",
-            op.meta.name
-        )));
-    }
-    Ok(())
+    )
 }
 
 pub(super) struct DeprecatedContext {

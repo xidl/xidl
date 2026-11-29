@@ -19,18 +19,6 @@ pub(super) fn doc_text(annotations: &[hir::Annotation]) -> Option<String> {
     }
 }
 
-pub(super) fn has_annotation(annotations: &[hir::Annotation], target: &str) -> bool {
-    annotations.iter().any(|annotation| match annotation {
-        hir::Annotation::Builtin { name, .. } => name.eq_ignore_ascii_case(target),
-        hir::Annotation::ScopedName { name, .. } => name
-            .name
-            .last()
-            .map(|value| value.eq_ignore_ascii_case(target))
-            .unwrap_or(false),
-        _ => false,
-    })
-}
-
 pub(super) fn stream_extension_direct(kind: StreamKind) -> Value {
     json!({
         "mode": stream_mode_name(kind),

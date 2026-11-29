@@ -3,9 +3,9 @@ use xidl_parser::jsonrpc_hir::{
     JsonRpcField, JsonRpcMethod, JsonRpcMethodKind, JsonRpcMethodSource,
 };
 
-use super::annotations::{StreamKind, doc_text, has_annotation, stream_extension_direct};
+use super::annotations::{StreamKind, doc_text, stream_extension_direct};
 use super::schema_types::schema_for_type;
-pub(super) fn render_method(method: &JsonRpcMethod) -> Value {
+pub(super) fn render_method(method: &JsonRpcMethod, is_watch_getter: bool) -> Value {
     let params = method
         .request_fields
         .iter()
@@ -23,7 +23,7 @@ pub(super) fn render_method(method: &JsonRpcMethod) -> Value {
         rendered["description"] = Value::String(description);
     }
     if let Some(extension) =
-        stream_extension(method.kind).or_else(|| attribute_stream_extension(method))
+        stream_extension(method.kind).or_else(|| watch_stream_extension(method, is_watch_getter))
     {
         rendered["x-xidl-stream"] = extension;
     }
@@ -70,9 +70,10 @@ fn stream_extension(kind: JsonRpcMethodKind) -> Option<Value> {
     Some(stream_extension_direct(stream_kind))
 }
 
-fn attribute_stream_extension(method: &JsonRpcMethod) -> Option<Value> {
-    if matches!(method.source, JsonRpcMethodSource::AttributeGet)
-        && has_annotation(&method.annotations, "server_stream")
+fn watch_stream_extension(method: &JsonRpcMethod, is_watch_getter: bool) -> Option<Value> {
+    if is_watch_getter
+        && matches!(method.source, JsonRpcMethodSource::AttributeGet)
+        && matches!(method.kind, JsonRpcMethodKind::Unary)
     {
         return Some(stream_extension_direct(StreamKind::Server));
     }

@@ -97,6 +97,11 @@ impl OpenRpcContext {
     }
 
     fn collect_interface(&mut self, interface: &JsonRpcInterface) {
+        let watch_getters = interface
+            .watch_methods
+            .iter()
+            .map(|method| method.getter_name.as_str())
+            .collect::<std::collections::HashSet<_>>();
         for method in &interface.methods {
             if matches!(
                 method.source,
@@ -104,7 +109,10 @@ impl OpenRpcContext {
             ) {
                 continue;
             }
-            self.methods.push(render_method(method));
+            self.methods.push(render_method(
+                method,
+                watch_getters.contains(method.name.as_str()),
+            ));
         }
     }
 }

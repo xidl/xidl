@@ -1,4 +1,6 @@
-use crate::generate::rust_axum::interface::{ApiKeyContext, DeprecatedContext, HttpMethod};
+use crate::generate::rust_axum::interface::{
+    ApiKeyContext, CorsLayerContext, DeprecatedContext, HttpMethod,
+};
 use xidl_parser::hir;
 use xidl_parser::hir::HttpParameterLocation;
 use xidl_parser::rest_hir::{
@@ -35,13 +37,17 @@ pub(crate) fn deprecated_context_from_http(http_op: &HttpOperation) -> Deprecate
     }
 }
 
-pub(crate) fn cors_layer(http_op: &HttpOperation) -> Option<String> {
+pub(crate) fn cors_layer(http_op: &HttpOperation) -> Option<CorsLayerContext> {
     let cors = http_op.meta.cors.as_ref()?;
-    Some(format!(
-        ".layer(::xidl_rust_axum::tower_http::cors::CorsLayer::new().allow_origin({}).allow_headers(::xidl_rust_axum::tower_http::cors::Any).allow_methods([::xidl_rust_axum::axum::http::Method::{}]))",
-        cors_origin_value(cors),
-        reqwest_method_code(http_method_from_hir(http_op.meta.method))
-    ))
+    let (any_origin, origins) = match cors {
+        HttpCorsProfile::Any => (true, Vec::new()),
+        HttpCorsProfile::Origins(origins) => (false, origins.clone()),
+    };
+    Some(CorsLayerContext {
+        any_origin,
+        origins,
+        method: reqwest_method_code(http_method_from_hir(http_op.meta.method)),
+    })
 }
 
 pub(crate) fn attr_operation_names(attr: &hir::AttrDcl) -> Vec<String> {
@@ -189,21 +195,5 @@ pub(crate) fn reqwest_method_code(method: HttpMethod) -> String {
         HttpMethod::Delete => "DELETE".to_string(),
         HttpMethod::Head => "HEAD".to_string(),
         HttpMethod::Options => "OPTIONS".to_string(),
-    }
-}
-
-fn cors_origin_value(cors: &HttpCorsProfile) -> String {
-    match cors {
-        HttpCorsProfile::Any => "::xidl_rust_axum::tower_http::cors::Any".to_string(),
-        HttpCorsProfile::Origins(origins) => format!(
-            "[{}]",
-            origins
-                .iter()
-                .map(|origin| format!(
-                    "::xidl_rust_axum::axum::http::HeaderValue::from_static({origin:?})"
-                ))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
     }
 }

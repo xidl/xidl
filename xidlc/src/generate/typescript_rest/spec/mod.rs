@@ -121,7 +121,13 @@ pub(crate) fn render_spec(
     rest_hir: &RestHirDocument,
 ) -> IdlcResult<TsHttpOutput> {
     let text_aliases = super::interface::text_aliases::TextAliases::collect(spec);
-    let blocks = render_defs(&spec.0, &[], renderer, rest_hir, &text_aliases)?;
+    let blocks = render_defs(RenderDefsInput {
+        defs: &spec.0,
+        module_path: &[],
+        renderer,
+        rest_hir,
+        text_aliases: &text_aliases,
+    })?;
     let mut model_exports = ZodImportCollector::collect_exported_names(spec);
     model_exports.extend(renderer.imported_units());
     let mut zod_imports = Vec::new();
@@ -257,22 +263,35 @@ pub(crate) fn render_spec(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_defs(
-    defs: &[hir::Definition],
-    module_path: &[String],
-    renderer: &TypescriptRestRenderer,
-    rest_hir: &RestHirDocument,
-    text_aliases: &super::interface::text_aliases::TextAliases,
-) -> IdlcResult<TsHttpBlocks> {
+struct RenderDefsInput<'a> {
+    defs: &'a [hir::Definition],
+    module_path: &'a [String],
+    renderer: &'a TypescriptRestRenderer,
+    rest_hir: &'a RestHirDocument,
+    text_aliases: &'a super::interface::text_aliases::TextAliases,
+}
+
+fn render_defs(input: RenderDefsInput<'_>) -> IdlcResult<TsHttpBlocks> {
+    let RenderDefsInput {
+        defs,
+        module_path,
+        renderer,
+        rest_hir,
+        text_aliases,
+    } = input;
     let mut out = TsHttpBlocks::default();
     for def in defs {
         match def {
             hir::Definition::ModuleDcl(module) => {
                 let mut next = module_path.to_vec();
                 next.push(module.ident.clone());
-                let body =
-                    render_defs(&module.definition, &next, renderer, rest_hir, text_aliases)?;
+                let body = render_defs(RenderDefsInput {
+                    defs: &module.definition,
+                    module_path: &next,
+                    renderer,
+                    rest_hir,
+                    text_aliases,
+                })?;
                 if !body.is_empty() {
                     let ident =
                         crate::generate::typescript::definition::names::ts_ident(&module.ident);

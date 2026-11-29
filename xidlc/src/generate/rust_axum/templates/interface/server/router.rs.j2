@@ -3,7 +3,7 @@
         xidl_rust_axum::axum::Router::new()
         {% for method in methods %}
             {% for path in method.paths %}
-                .route("{{ path }}", xidl_rust_axum::axum::routing::{{ method.http_method_fn }}(Self::{{ method.name }}){% if method.cors_layer %}{{ method.cors_layer }}{% endif %})
+                .route("{{ path }}", xidl_rust_axum::axum::routing::{{ method.http_method_fn }}(Self::{{ method.name }}){% if method.cors_layer %}.layer(::xidl_rust_axum::tower_http::cors::CorsLayer::new().allow_origin({% if method.cors_layer.any_origin %}::xidl_rust_axum::tower_http::cors::Any{% else %}[{% for origin in method.cors_layer.origins %}::xidl_rust_axum::axum::http::HeaderValue::from_static({{ origin | tojson }}){% if not loop.last %}, {% endif %}{% endfor %}]{% endif %}).allow_headers(::xidl_rust_axum::tower_http::cors::Any).allow_methods([::xidl_rust_axum::axum::http::Method::{{ method.cors_layer.method }}])){% endif %})
             {% endfor %}
         {% endfor %}
         .with_state(_svc)

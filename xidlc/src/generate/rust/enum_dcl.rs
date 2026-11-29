@@ -46,9 +46,9 @@ impl RustRender for hir::EnumDcl {
             .collect::<Vec<_>>();
         if !has_default {
             if let Some(v) = members.iter_mut().next() {
-                v.as_object_mut()
-                    .unwrap()
-                    .insert("is_default".into(), true.into());
+                if let Some(object) = v.as_object_mut() {
+                    object.insert("is_default".into(), true.into());
+                }
             }
         }
         let derive = rust_derive_info_with_extra(&self.annotations, &self.annotations);

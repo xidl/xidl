@@ -69,7 +69,6 @@ pub(crate) fn render_interface(
                 .as_ref()
                 .is_some_and(|parameter| parameter.location == hir::HttpParameterLocation::Cookie),
         },
-        version_parameter.as_ref().zip(api_version.as_deref()),
     )?);
     let (ws_client_helpers, ws_server_helpers) = websocket_helpers::WebsocketHelpers::render(
         &methods,

@@ -8,7 +8,6 @@ use super::contexts::{
     EnumTypeContext, EnumZodContext, FieldTypeContext, FieldZodContext, StructTypeContext,
     StructZodContext, TypedefTypeContext, TypedefZodContext, UnionTypeContext, UnionZodContext,
 };
-use super::method::TypeRefTarget;
 use super::names::{declarator_name, ts_ident};
 use super::output::TsRenderOutput;
 use super::struct_fields::struct_fields;
@@ -17,6 +16,7 @@ use super::type_expr::{
     zod_schema_for_constr_inline, zod_schema_for_decl,
 };
 use super::type_render_helpers::{render_bit_number, render_native};
+use super::type_target::TypeRefTarget;
 
 pub(crate) fn render_constr_type(
     constr: &hir::ConstrTypeDcl,
@@ -183,7 +183,6 @@ fn render_struct(
     Ok(TsRenderOutput {
         types: vec![types],
         zod: vec![zod],
-        client: Vec::new(),
     })
 }
 
@@ -229,7 +228,6 @@ fn render_enum(def: &hir::EnumDcl, renderer: &TypescriptRenderer) -> IdlcResult<
                 },
             )?,
         ],
-        client: Vec::new(),
     })
 }
 
@@ -265,7 +263,6 @@ fn render_union(
                 file_stem: ctx.file_stem.to_string(),
             },
         )?],
-        client: Vec::new(),
     })
 }
 

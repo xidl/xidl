@@ -53,7 +53,7 @@ pub(crate) struct MethodContext {
     pub(crate) reqwest_method: String,
     pub(crate) path: String,
     pub(crate) paths: Vec<String>,
-    pub(crate) cors_layer: Option<String>,
+    pub(crate) cors_layer: Option<CorsLayerContext>,
     pub(crate) struct_prefix: String,
     pub(crate) path_params: Vec<ParamContext>,
     pub(crate) query_params: Vec<ParamContext>,
@@ -116,6 +116,14 @@ pub(crate) struct MethodContext {
     /// The operation's error type: the per-operation enum when `raises` is
     /// non-empty, otherwise the runtime [`xidl_rust_axum::Error`].
     pub(crate) error_ty: Option<String>,
+}
+
+/// One route's CORS layer, rendered by the router template.
+#[derive(Serialize, Clone)]
+pub(crate) struct CorsLayerContext {
+    pub(crate) any_origin: bool,
+    pub(crate) origins: Vec<String>,
+    pub(crate) method: String,
 }
 
 /// One representation of an `@http` union response.

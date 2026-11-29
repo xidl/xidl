@@ -51,21 +51,3 @@ fn included_business_contract_renders_all_stream_exception_paths() {
         insta::assert_snapshot!(format!("ledger_stream_{target}"), output);
     }
 }
-
-#[test]
-fn ordinary_typescript_target_uses_the_shared_terminal_aware_reader() {
-    use xidlc::generate::typescript::{TsMode, TypescriptRender, TypescriptRenderer};
-    let ast = xidl_parser::parser::parser_text("interface Api { @server_stream int32 ticks(); };")
-        .unwrap();
-    let spec = xidl_parser::hir::Specification::from(ast);
-    let mut renderer = TypescriptRenderer::new().unwrap();
-    renderer.extend(&HashMap::new());
-    let output = spec
-        .render("ticks", &renderer, TsMode::InterfaceOnly)
-        .unwrap();
-    assert!(output.client.contains("sseJsonStream"));
-    assert!(
-        !output.client.contains("sseJsonStreamLegacy")
-            && !output.client.contains("ndjsonBodyLegacy")
-    );
-}

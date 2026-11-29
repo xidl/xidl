@@ -1,6 +1,7 @@
 {% from "macros.j2" import render_type, render_zod %}
 {% macro response_value_specs(params) %}[{% for param in params %}{ name: "{{ param.raw_name }}", key: "{{ param.key_name }}", optional: {{ param.optional | lower }}, isMulti: {{ param.is_multi | lower }}{% if param.item_is_string %}, decode: value => value{% endif %} }{% if not loop.last %}, {% endif %}{% endfor %}]{% endmacro %}
     export class {{ client_name }}Client {
+{% if version_parameter and api_version %}{% include "version_client_static.ts.j2" %}{% endif -%}
         private readonly baseUrl: string;
         private readonly fetchImpl: FetchLike;
         private readonly defaultHeaders: Record<string, string>;
@@ -27,6 +28,7 @@
                 {% for param in method.cookie_params %}appendCookie(cookies, "{{ param.raw_name }}", {{ param.access }}, {{ param.optional | lower }}, {{ param.is_multi | lower }});
                 {% endfor %}applyCookies(headers, cookies);
                 applyClientAuth(xidlPath, query, headers, this.auth, [{% for security in method.security %}{ kind: "{{ security.kind }}"{% if security.location %}, location: "{{ security.location }}"{% endif %}{% if security.name %}, name: "{{ security.name }}"{% endif %}{% if security.realm %}, realm: "{{ security.realm }}"{% endif %} }{% if not loop.last %}, {% endif %}{% endfor %}]);
+{% if version_parameter and api_version %}{% include "version_client_pin.ts.j2" %}{% endif -%}
                 const queryString = query.toString();
                 if (queryString.length > 0) {
                     xidlPath = `${xidlPath}?${queryString}`;

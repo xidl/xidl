@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use crate::generate::typescript::TypescriptRenderer;
-use xidl_parser::rest_hir::RestHirDocument;
 
 /// Shared render state threaded through the TypeScript generator.
 ///
@@ -15,7 +14,6 @@ pub(crate) struct TsRenderCtx<'a> {
     pub(crate) renderer: &'a TypescriptRenderer,
     pub(crate) file_stem: &'a str,
     pub(crate) recursive: &'a HashSet<Vec<String>>,
-    pub(crate) rest_hir: Option<&'a RestHirDocument>,
 }
 
 #[derive(Serialize)]
@@ -25,12 +23,6 @@ pub(crate) struct TypesFileContext {
     pub(crate) import_suffix: String,
     pub(crate) root_import: bool,
     pub(crate) file_stem: String,
-}
-
-#[derive(Serialize)]
-pub(crate) struct ClientFileContext {
-    pub(crate) file_stem: String,
-    pub(crate) blocks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -225,78 +217,9 @@ pub(crate) struct RequestZodContext {
     pub(crate) params: Vec<ParamDeclContext>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct ClientClassContext {
-    pub(crate) client_name: String,
-    pub(crate) methods: Vec<ClientMethodContext>,
-}
-
-#[derive(Serialize)]
-pub(crate) struct ClientMethodContext {
-    pub(crate) name: String,
-    pub(crate) params: Vec<ClientParamContext>,
-    pub(crate) return_ty: TsType,
-    pub(crate) return_schema_ref: Option<String>,
-    pub(crate) stream_item_ty: Option<TsType>,
-    pub(crate) client_stream_item_ty: Option<TsType>,
-    pub(crate) request_schema_ref: Option<String>,
-    pub(crate) body_schema_ref: Option<String>,
-    pub(crate) request_payload: Vec<RequestPayloadEntry>,
-    pub(crate) path: String,
-    pub(crate) http_method: String,
-    pub(crate) path_params: Vec<PathParamContext>,
-    pub(crate) query_params: Vec<QueryParamContext>,
-    pub(crate) header_params: Vec<HeaderParamContext>,
-    pub(crate) cookie_params: Vec<CookieParamContext>,
-    pub(crate) body_params: Vec<BodyParamContext>,
-    pub(crate) body_single: Option<BodyParamContext>,
-    pub(crate) is_server_stream: bool,
-    pub(crate) is_client_stream: bool,
-    pub(crate) doc: Vec<String>,
-}
-
 #[derive(Serialize, Clone)]
 pub(crate) struct ClientParamContext {
     pub(crate) name: String,
     pub(crate) key_name: String,
     pub(crate) ty: TsType,
-}
-
-#[derive(Serialize)]
-pub(crate) struct RequestPayloadEntry {
-    pub(crate) raw_name: String,
-    pub(crate) name: String,
-}
-
-#[derive(Serialize)]
-pub(crate) struct PathParamContext {
-    pub(crate) template_name: String,
-    pub(crate) catch_all: bool,
-    pub(crate) access: String,
-}
-
-#[derive(Serialize)]
-pub(crate) struct QueryParamContext {
-    pub(crate) raw_name: String,
-    pub(crate) access: String,
-}
-
-#[derive(Serialize)]
-pub(crate) struct HeaderParamContext {
-    pub(crate) raw_name: String,
-    pub(crate) access: String,
-    pub(crate) is_multi: bool,
-}
-
-#[derive(Serialize)]
-pub(crate) struct CookieParamContext {
-    pub(crate) raw_name: String,
-    pub(crate) access: String,
-    pub(crate) is_multi: bool,
-}
-
-#[derive(Serialize)]
-pub(crate) struct BodyParamContext {
-    pub(crate) raw_name: String,
-    pub(crate) access: String,
 }

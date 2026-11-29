@@ -1,12 +1,12 @@
 use super::annotations::ts_doc_lines;
 use crate::error::IdlcResult;
-use crate::generate::typescript::definition::annotations::has_annotation;
 use xidl_parser::hir;
+use xidl_parser::hir::has_annotation;
 
 use super::contexts::{TsType, XjsonMeta, ZodSchema};
-use super::method::TypeRefTarget;
 use super::names::{declarator_name, ts_prop_name};
 use super::type_expr::{ts_type_for_decl, zod_schema_for_decl};
+use super::type_target::TypeRefTarget;
 
 pub(crate) fn struct_fields(
     members: &[hir::Member],

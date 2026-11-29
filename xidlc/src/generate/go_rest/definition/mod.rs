@@ -7,9 +7,9 @@ use convert_case::Casing;
 use super::HttpMethod;
 
 pub(crate) use self::definition_emit::{
-    emit_bidi_request_bind, emit_cookie_encode, emit_header_encode, emit_query_encode,
-    emit_request_bind, emit_response_cookie_decode, emit_response_cookie_encode,
-    emit_response_header_decode, emit_response_header_encode,
+    emit_cookie_encode, emit_header_encode, emit_query_encode, emit_request_bind,
+    emit_response_cookie_decode, emit_response_cookie_encode, emit_response_header_decode,
+    emit_response_header_encode,
 };
 pub(crate) use self::definition_format::{model_spec, render_format_path_fn};
 

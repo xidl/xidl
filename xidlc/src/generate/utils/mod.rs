@@ -17,6 +17,12 @@ pub mod filter;
 ))]
 pub mod scope;
 #[cfg(any(
+    feature = "gen-go-rest",
+    feature = "gen-typescript-rest",
+    feature = "gen-openapi"
+))]
+pub(crate) mod stream;
+#[cfg(any(
     feature = "gen-rust",
     feature = "gen-typescript",
     feature = "gen-go",
@@ -33,14 +39,6 @@ pub(crate) mod union_wire;
 pub use doc::doc_lines_from_annotations;
 #[cfg(feature = "gen-rust")]
 pub use filter::rust_format_filter;
-
-#[cfg(any(
-    feature = "gen-rust",
-    feature = "gen-openapi",
-    feature = "gen-typescript",
-    feature = "gen-go"
-))]
-use xidl_parser::hir;
 
 /// Imported units that `definitions` reference, by their prefixes.
 ///
@@ -101,15 +99,7 @@ pub fn imported_units(properties: &xidl_parser::hir::ParserProperties) -> Vec<St
     feature = "gen-typescript",
     feature = "gen-go"
 ))]
-pub fn has_annotation(annotations: &[hir::Annotation], target: &str) -> bool {
-    annotations.iter().any(|annotation| match annotation {
-        hir::Annotation::Builtin { name, .. } => name == target,
-        hir::Annotation::ScopedName { name, .. } => {
-            name.name.last().map(String::as_str) == Some(target)
-        }
-        _ => false,
-    })
-}
+pub use xidl_parser::hir::has_annotation;
 
 #[cfg(feature = "gen-go")]
 use convert_case::{Case, Casing};

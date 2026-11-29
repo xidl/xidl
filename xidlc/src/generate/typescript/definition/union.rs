@@ -1,11 +1,12 @@
 //! Type and schema projections of an IDL union's shared wire layout.
 
 use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodSchema};
-use super::method::TypeRefTarget;
 use super::names::{declarator_name, ts_prop_name};
 use super::type_expr::{ts_type_for_element, zod_schema_for_element};
-use crate::generate::utils::{has_annotation, union_wire::UnionWire};
+use super::type_target::TypeRefTarget;
+use crate::generate::utils::union_wire::UnionWire;
 use xidl_parser::hir;
+use xidl_parser::hir::has_annotation;
 
 pub(super) struct TsUnion<'a> {
     pub(super) definition: &'a hir::UnionDef,
