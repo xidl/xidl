@@ -6,7 +6,6 @@ use self::shared::SharedImport;
 use crate::error::{IdlcError, IdlcResult};
 use crate::fmt::format_idl_source;
 use crate::units::{Unit, UnitGraph};
-use crate::version_diff::LoadedContract;
 use std::collections::{BTreeMap, BTreeSet};
 use xidl_parser::hir::printer::IdlPrinter;
 use xidl_parser::hir::{Definition, ScopedName, Specification, VisitScopedNames};
@@ -33,8 +32,9 @@ impl VersionedImport {
         match version {
             Some(version) => {
                 let id = self.record.resolve_version(version)?;
-                let projected = self.record.project(&self.spec, id)?;
-                Ok(Specification(LoadedContract::unwrap_projected(projected)))
+                Ok(Specification(
+                    self.record.project_unwrapped(&self.spec, id)?,
+                ))
             }
             None => Ok(self.spec.clone()),
         }
