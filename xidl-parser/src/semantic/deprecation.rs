@@ -1,8 +1,8 @@
 //! Module-level `@deprecated` inheritance for the declarations inside it.
 
 use crate::hir::{
-    Annotation, ConstrTypeDcl, Declarator, Definition, ElementSpecTy, ScopedName, Specification,
-    TypeDcl, TypeSpec, TypedefType, annotation_name,
+    Annotation, ConstrTypeDcl, Definition, ElementSpecTy, ScopedName, Specification, TypeDcl,
+    TypeSpec, TypedefType, annotation_name,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -160,7 +160,7 @@ fn collect_deprecated(
                 if deprecated(&alias.annotations).is_some() {
                     for decl in &alias.decl {
                         let mut path = scope.to_vec();
-                        path.push(alias_name(decl).to_string());
+                        path.push(decl.name().to_string());
                         out.insert(path);
                     }
                 }
@@ -277,23 +277,9 @@ fn references_deprecated(
     }
 }
 
-fn alias_name(value: &Declarator) -> &str {
-    match value {
-        Declarator::SimpleDeclarator(value) => &value.0,
-        Declarator::ArrayDeclarator(value) => &value.ident,
-    }
-}
-
 fn resolve(scope: &[String], name: &ScopedName, deprecated: &HashSet<Vec<String>>) -> bool {
-    if name.is_root {
-        return deprecated.contains(&name.name);
-    }
-    for depth in (0..=scope.len()).rev() {
-        let mut candidate = scope[..depth].to_vec();
-        candidate.extend(name.name.iter().cloned());
-        if deprecated.contains(&candidate) {
-            return true;
-        }
-    }
-    false
+    name.resolve_in_scope(scope, |candidate| {
+        deprecated.contains(candidate).then_some(())
+    })
+    .is_some()
 }

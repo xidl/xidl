@@ -7,19 +7,9 @@ pub(super) fn resolve_struct_path(
     scoped_name: &ScopedName,
     names: &HashSet<Vec<String>>,
 ) -> Option<Vec<String>> {
-    if scoped_name.is_root {
-        let path = scoped_name.name.clone();
-        return names.contains(&path).then_some(path);
-    }
-
-    for depth in (0..=module_path.len()).rev() {
-        let mut candidate = module_path[..depth].to_vec();
-        candidate.extend(scoped_name.name.iter().cloned());
-        if names.contains(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
+    scoped_name.resolve_in_scope(module_path, |candidate| {
+        names.contains(candidate).then(|| candidate.to_vec())
+    })
 }
 
 pub(super) fn struct_path(module_path: &[String], ident: &str) -> Vec<String> {

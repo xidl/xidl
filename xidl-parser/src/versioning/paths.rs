@@ -9,14 +9,6 @@ pub(crate) fn join(path: &str, ident: &str) -> String {
     }
 }
 
-/// Name of one declarator, including array declarators.
-pub(crate) fn declarator_name(declarator: &crate::hir::Declarator) -> String {
-    match declarator {
-        crate::hir::Declarator::SimpleDeclarator(simple) => simple.0.clone(),
-        crate::hir::Declarator::ArrayDeclarator(array) => array.ident.clone(),
-    }
-}
-
 /// Name of an interface attribute, including every declarator.
 pub(crate) fn attribute_name(attribute: &crate::hir::AttrDcl) -> String {
     use crate::hir::{AttrDclInner, AttrDeclarator};
@@ -43,7 +35,7 @@ pub(crate) fn attribute_name(attribute: &crate::hir::AttrDcl) -> String {
 pub(crate) fn declarators_name(declarators: &[crate::hir::Declarator]) -> String {
     declarators
         .iter()
-        .map(declarator_name)
+        .map(|declarator| declarator.name().to_string())
         .collect::<Vec<_>>()
         .join(", ")
 }

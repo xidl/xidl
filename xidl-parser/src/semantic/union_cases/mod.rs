@@ -116,14 +116,10 @@ impl<'a> UnionCaseLabels<'a> {
     }
 
     fn is_constant(&self, name: &ScopedName, scope: &[String]) -> bool {
-        if name.is_root {
-            return self.constants.contains(&name.name);
-        }
-        (0..=scope.len()).rev().any(|depth| {
-            let mut path = scope[..depth].to_vec();
-            path.extend_from_slice(&name.name);
-            self.constants.contains(&path)
+        name.resolve_in_scope(scope, |candidate| {
+            self.constants.contains(candidate).then_some(())
         })
+        .is_some()
     }
 
     fn path(scope: &[String], ident: &str) -> Vec<String> {

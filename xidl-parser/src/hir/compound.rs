@@ -216,7 +216,7 @@ impl From<crate::typed_ast::UnionDef> for UnionDef {
         let mut next_field_id = 1u32;
 
         for case in &mut cases {
-            let name = declarator_name(&case.element.value).to_string();
+            let name = case.element.value.name().to_string();
             if let Some(id) = case.element.field_id {
                 let entry = member_ids.entry(name.clone()).or_insert(id);
                 case.element.field_id = Some(*entry);
@@ -375,12 +375,5 @@ impl From<crate::typed_ast::BitValue> for BitValue {
             annotations: expand_annotations(value.annotations),
             ident: value.ident.0,
         }
-    }
-}
-
-fn declarator_name(value: &Declarator) -> &str {
-    match value {
-        Declarator::SimpleDeclarator(value) => &value.0,
-        Declarator::ArrayDeclarator(value) => &value.ident,
     }
 }

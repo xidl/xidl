@@ -19,20 +19,7 @@ pub(super) fn render_switch_type(value: &hir::SwitchTypeSpec) -> String {
 }
 
 fn render_integer_type(value: &hir::IntegerType) -> String {
-    match value {
-        hir::IntegerType::Char => "char",
-        hir::IntegerType::UChar => "unsigned char",
-        hir::IntegerType::Octet => "octet",
-        hir::IntegerType::U8 => "uint8",
-        hir::IntegerType::U16 => "unsigned short",
-        hir::IntegerType::U32 => "unsigned long",
-        hir::IntegerType::U64 => "unsigned long long",
-        hir::IntegerType::I8 => "int8",
-        hir::IntegerType::I16 => "short",
-        hir::IntegerType::I32 => "long",
-        hir::IntegerType::I64 => "long long",
-    }
-    .to_string()
+    value.idl_name().to_string()
 }
 
 pub(super) fn render_bitfield_type(value: &hir::BitFieldType) -> String {
@@ -46,16 +33,8 @@ pub(super) fn render_bitfield_type(value: &hir::BitFieldType) -> String {
 }
 
 pub(super) fn render_scoped_name(value: &hir::ScopedName) -> String {
-    let prefix = if value.is_root { "::" } else { "" };
-    format!("{prefix}{}", value.name.join("::"))
+    value.idl_name()
 }
-pub(super) fn declarator_ident(value: &hir::Declarator) -> &str {
-    match value {
-        hir::Declarator::SimpleDeclarator(value) => &value.0,
-        hir::Declarator::ArrayDeclarator(value) => &value.ident,
-    }
-}
-
 pub(super) fn declarator_facts(value: &hir::Declarator) -> BTreeMap<String, Value> {
     match value {
         hir::Declarator::SimpleDeclarator(value) => {
@@ -88,18 +67,7 @@ pub(super) fn render_element_type(value: &hir::ElementSpecTy) -> String {
 
 pub(crate) fn render_type(value: &TypeSpec) -> String {
     match value {
-        TypeSpec::IntegerType(value) => match value {
-            hir::IntegerType::Char => "char",
-            hir::IntegerType::UChar | hir::IntegerType::Octet | hir::IntegerType::U8 => "uint8",
-            hir::IntegerType::U16 => "unsigned short",
-            hir::IntegerType::U32 => "unsigned long",
-            hir::IntegerType::U64 => "unsigned long long",
-            hir::IntegerType::I8 => "int8",
-            hir::IntegerType::I16 => "short",
-            hir::IntegerType::I32 => "long",
-            hir::IntegerType::I64 => "long long",
-        }
-        .to_string(),
+        TypeSpec::IntegerType(value) => value.idl_name().to_string(),
         TypeSpec::FloatingPtType => "double".to_string(),
         TypeSpec::CharType => "char".to_string(),
         TypeSpec::WideCharType => "wchar".to_string(),
@@ -164,7 +132,7 @@ fn render_positive_int(value: &hir::PositiveIntConst) -> String {
 fn render_const_expr(value: &hir::ConstExpr) -> String {
     match value {
         hir::ConstExpr::ScopedName(value) => render_scoped_name(value),
-        hir::ConstExpr::Literal(value) => render_literal(value),
+        hir::ConstExpr::Literal(value) => value.render_lexical(),
         hir::ConstExpr::UnaryExpr(operator, value) => {
             format!(
                 "{}{}",
@@ -178,23 +146,6 @@ fn render_const_expr(value: &hir::ConstExpr) -> String {
             render_binary_operator(operator),
             render_const_expr(right)
         ),
-    }
-}
-
-fn render_literal(value: &hir::Literal) -> String {
-    match value {
-        hir::Literal::IntegerLiteral(value) => value.0.clone(),
-        hir::Literal::FloatingPtLiteral(value) => format!(
-            "{}{}.{}",
-            value.sign.as_ref().map_or("", hir::IntegerSign::as_str),
-            value.integer.0,
-            value.fraction.0
-        ),
-        hir::Literal::CharLiteral(value)
-        | hir::Literal::WideCharacterLiteral(value)
-        | hir::Literal::StringLiteral(value)
-        | hir::Literal::WideStringLiteral(value) => value.clone(),
-        hir::Literal::BooleanLiteral(value) => value.to_string(),
     }
 }
 

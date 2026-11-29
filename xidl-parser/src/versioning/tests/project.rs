@@ -71,6 +71,28 @@ fn projection_wraps_the_version_and_sets_the_document_version() {
 }
 
 #[test]
+fn unwrapped_projection_removes_the_artifact_module_and_version_pragma() {
+    let (spec, record) = analyze(VERSIONED);
+    let version = project_ids(&record)[0];
+    let definitions = record
+        .project_unwrapped(&spec, version)
+        .expect("unwrapped projection");
+
+    assert!(definitions.iter().all(|definition| {
+        !matches!(
+            definition,
+            Definition::ModuleDcl(_)
+                | Definition::Pragma(crate::hir::Pragma::XidlcOpenApiVersion(_))
+        )
+    }));
+    assert!(definitions.iter().any(|definition| matches!(
+        definition,
+        Definition::TypeDcl(TypeDcl::ConstrTypeDcl(ConstrTypeDcl::StructDcl(value)))
+            if value.ident == "Pet"
+    )));
+}
+
+#[test]
 fn projection_removes_the_version_enum_and_lifecycle_annotations() {
     let (spec, record) = analyze(VERSIONED);
     let version = project_ids(&record)[1];

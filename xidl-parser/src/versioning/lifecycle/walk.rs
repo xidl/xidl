@@ -1,6 +1,6 @@
 //! Structural walk over every annotation-carrying site of a specification.
 
-use super::super::paths::{attribute_name, declarator_name, declarators_name, join};
+use super::super::paths::{attribute_name, declarators_name, join};
 use super::availability::{Availability, Site, SiteKind, VersionVisitor};
 use crate::error::ParserResult;
 use crate::hir::{ConstrTypeDcl, Definition, Export, InterfaceDclInner, TypeDcl};
@@ -275,7 +275,7 @@ fn walk_constr<V: VersionVisitor>(
                     visitor,
                     Site::new(
                         SiteKind::Member,
-                        &join(&here, &declarator_name(&case.element.value)),
+                        &join(&here, case.element.value.name()),
                         &here,
                         &case.element.annotations,
                     ),

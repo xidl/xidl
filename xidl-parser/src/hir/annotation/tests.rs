@@ -130,7 +130,7 @@ fn render_annotation_const_expr_covers_literals_and_operators() {
         name: vec!["pkg".to_string(), "Value".to_string()],
         is_root: true,
     });
-    assert_eq!(render_annotation_const_expr(&scoped), "::pkg::Value");
+    assert_eq!(scoped.render_annotation(), "::pkg::Value");
 
     let literals = [
         (
@@ -147,19 +147,13 @@ fn render_annotation_const_expr_covers_literals_and_operators() {
         (Literal::BooleanLiteral(true), "true"),
     ];
     for (literal, expected) in literals {
-        assert_eq!(
-            render_annotation_const_expr(&ConstExpr::Literal(literal)),
-            expected
-        );
+        assert_eq!(ConstExpr::Literal(literal).render_annotation(), expected);
     }
 
     let one = ConstExpr::Literal(Literal::IntegerLiteral(IntegerLiteral("1".to_string())));
     let two = ConstExpr::Literal(Literal::IntegerLiteral(IntegerLiteral("2".to_string())));
     assert_eq!(
-        render_annotation_const_expr(&ConstExpr::UnaryExpr(
-            UnaryOperator::Not,
-            Box::new(one.clone()),
-        )),
+        ConstExpr::UnaryExpr(UnaryOperator::Not, Box::new(one.clone()),).render_annotation(),
         "(~1)"
     );
 
@@ -177,11 +171,8 @@ fn render_annotation_const_expr_covers_literals_and_operators() {
     ];
     for (operator, expected) in operators {
         assert_eq!(
-            render_annotation_const_expr(&ConstExpr::BinaryExpr(
-                operator,
-                Box::new(one.clone()),
-                Box::new(two.clone()),
-            )),
+            ConstExpr::BinaryExpr(operator, Box::new(one.clone()), Box::new(two.clone()),)
+                .render_annotation(),
             expected
         );
     }

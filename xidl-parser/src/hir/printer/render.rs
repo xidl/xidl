@@ -102,19 +102,7 @@ impl IdlPrinter {
     }
 
     pub(super) fn render_integer_type(value: &IntegerType) -> String {
-        match value {
-            IntegerType::Char => "char",
-            IntegerType::UChar | IntegerType::U8 => "uint8",
-            IntegerType::Octet => "octet",
-            IntegerType::U16 => "unsigned short",
-            IntegerType::U32 => "unsigned long",
-            IntegerType::U64 => "unsigned long long",
-            IntegerType::I8 => "int8",
-            IntegerType::I16 => "short",
-            IntegerType::I32 => "long",
-            IntegerType::I64 => "long long",
-        }
-        .to_string()
+        value.idl_name().to_string()
     }
 
     pub(super) fn render_switch_type(value: &SwitchTypeSpec) -> String {
@@ -217,8 +205,7 @@ impl IdlPrinter {
     }
 
     pub(super) fn render_scoped(value: &ScopedName) -> String {
-        let prefix = if value.is_root { "::" } else { "" };
-        format!("{}{}", prefix, value.name.join("::"))
+        value.idl_name()
     }
 
     pub(super) fn render_expr(value: &ConstExpr) -> String {

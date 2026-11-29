@@ -29,6 +29,26 @@ fn lookup_matches_canonical_case_and_hyphenated_spellings() {
 }
 
 #[test]
+fn http_predicate_covers_transport_annotations_without_a_parallel_name_list() {
+    for name in [
+        "get",
+        "path",
+        "body",
+        "http_basic",
+        "request",
+        "server_stream",
+        "stream_codec",
+        "upgrade",
+        "cors",
+    ] {
+        let kind = AnnotationKind::from_name(name).expect("known HTTP annotation");
+        assert!(kind.is_http(), "{name}");
+    }
+    assert!(!AnnotationKind::Optional.is_http());
+    assert!(!AnnotationKind::Deprecated.is_http());
+}
+
+#[test]
 fn passthrough_matches_target_prefixes_case_insensitively() {
     for name in [
         "rust-derive",

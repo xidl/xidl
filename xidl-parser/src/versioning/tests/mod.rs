@@ -1,6 +1,6 @@
 use crate::hir::{
-    Annotation, ConstrTypeDcl, Declarator, Definition, Enumerator, ModuleDcl, ParserProperties,
-    Pragma, ScopedName, Specification, TypeDcl,
+    Annotation, ConstrTypeDcl, Definition, Enumerator, ModuleDcl, ParserProperties, Pragma,
+    ScopedName, Specification, TypeDcl,
 };
 use serde_json::Value;
 
@@ -109,13 +109,6 @@ pub(super) fn properties(pairs: &[(&str, &str)]) -> ParserProperties {
         .collect()
 }
 
-fn declarator_name(declarator: &Declarator) -> String {
-    match declarator {
-        Declarator::SimpleDeclarator(simple) => simple.0.clone(),
-        Declarator::ArrayDeclarator(array) => array.ident.clone(),
-    }
-}
-
 fn projected_module(spec: &Specification) -> &ModuleDcl {
     spec.0
         .iter()
@@ -135,7 +128,7 @@ fn struct_members(spec: &Specification, ident: &str) -> Vec<String> {
                 return value
                     .member
                     .iter()
-                    .map(|member| declarator_name(&member.ident[0]))
+                    .map(|member| member.ident[0].name().to_string())
                     .collect();
             }
         }

@@ -1,7 +1,7 @@
 use crate::hir;
 use std::collections::HashMap;
 
-use super::annotation_parse::{parse_raw_params, render_const_expr, trim_quotes};
+use super::annotation_parse::render_const_expr;
 
 #[cfg(test)]
 mod tests;
@@ -10,47 +10,11 @@ pub use crate::hir::{
     annotation_name, annotation_params, find_annotation, has_annotation, has_optional_annotation,
 };
 
+/// Normalizes REST annotation parameters with the shared HIR argument rules.
+///
+/// REST expression values keep their established snake-cased scoped names.
 pub fn normalize_annotation_params(params: &hir::AnnotationParams) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    match params {
-        hir::AnnotationParams::Raw(value) => {
-            for (key, value) in parse_raw_params(value) {
-                out.insert(key.to_ascii_lowercase(), value);
-            }
-        }
-        hir::AnnotationParams::Params(values) => {
-            for value in values {
-                let raw = value
-                    .value
-                    .as_ref()
-                    .map(render_const_expr)
-                    .unwrap_or_default();
-                out.insert(
-                    value.ident.to_ascii_lowercase(),
-                    trim_quotes(&raw).unwrap_or(raw),
-                );
-            }
-        }
-        hir::AnnotationParams::ConstExpr(expr) => {
-            let rendered = render_const_expr(expr);
-            out.insert(
-                "value".to_string(),
-                trim_quotes(&rendered).unwrap_or(rendered),
-            );
-        }
-        hir::AnnotationParams::Positional(values) => {
-            let rendered = values
-                .iter()
-                .map(render_const_expr)
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.insert(
-                "value".to_string(),
-                trim_quotes(&rendered).unwrap_or(rendered),
-            );
-        }
-    }
-    out
+    params.normalize_with(&render_const_expr)
 }
 
 pub fn effective_media_type(

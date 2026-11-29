@@ -7,24 +7,25 @@ fn test_build_http_mapping_covers_bindings_streams_and_codecs() {
         kind: Some(HttpStreamKind::Client),
         codec: HttpStreamCodec::Ndjson,
     };
-    let mapping = build_http_mapping(
+    let mapping = http_mapping(
         HttpMethod::Post,
         &client_stream,
-        Some("application/msgpack"),
-        Some("application/x-custom"),
-        &[
-            string_param("id", HttpParamKind::Path),
-            string_param("q", HttpParamKind::Query),
-            string_param("trace", HttpParamKind::Header),
-            string_param("session", HttpParamKind::Cookie),
-            string_param("item", HttpParamKind::Body),
-        ],
-        &[
-            string_param("etag", HttpParamKind::Header),
-            string_param("token", HttpParamKind::Cookie),
-            string_param("ignored", HttpParamKind::Query),
-        ],
-        &None,
+        (Some("application/msgpack"), Some("application/x-custom")),
+        (
+            &[
+                string_param("id", HttpParamKind::Path),
+                string_param("q", HttpParamKind::Query),
+                string_param("trace", HttpParamKind::Header),
+                string_param("session", HttpParamKind::Cookie),
+                string_param("item", HttpParamKind::Body),
+            ],
+            &[
+                string_param("etag", HttpParamKind::Header),
+                string_param("token", HttpParamKind::Cookie),
+                string_param("ignored", HttpParamKind::Query),
+            ],
+            &None,
+        ),
     );
 
     assert_eq!(mapping.request.path[0].source_param, "id");
@@ -51,14 +52,14 @@ fn test_build_http_mapping_covers_bindings_streams_and_codecs() {
         kind: Some(HttpStreamKind::Server),
         codec: HttpStreamCodec::Sse,
     };
-    let mapping = build_http_mapping(
+    let mapping = http_mapping(
         HttpMethod::Get,
         &server_stream,
-        Some("application/x-www-form-urlencoded"),
-        Some("application/msgpack"),
-        &[],
-        &[string_param("events", HttpParamKind::Body)],
-        &None,
+        (
+            Some("application/x-www-form-urlencoded"),
+            Some("application/msgpack"),
+        ),
+        (&[], &[string_param("events", HttpParamKind::Body)], &None),
     );
     assert_eq!(
         mapping.response.body.content_type.as_deref(),
@@ -73,17 +74,21 @@ fn test_build_http_mapping_covers_bindings_streams_and_codecs() {
         }
     ));
 
-    let explicit = build_http_mapping(
+    let explicit = http_mapping(
         HttpMethod::Head,
         &HttpStreamConfig {
             kind: None,
             codec: HttpStreamCodec::Ndjson,
         },
-        Some("application/x-www-form-urlencoded"),
-        Some("application/msgpack"),
-        &[string_param("form", HttpParamKind::Body)],
-        &[string_param("value", HttpParamKind::Body)],
-        &None,
+        (
+            Some("application/x-www-form-urlencoded"),
+            Some("application/msgpack"),
+        ),
+        (
+            &[string_param("form", HttpParamKind::Body)],
+            &[string_param("value", HttpParamKind::Body)],
+            &None,
+        ),
     );
     assert_eq!(
         explicit.request.body.codec,
@@ -95,17 +100,14 @@ fn test_build_http_mapping_covers_bindings_streams_and_codecs() {
 
 #[test]
 fn test_build_http_mapping_covers_empty_stream_and_single_output_body() {
-    let client_stream_without_body = build_http_mapping(
+    let client_stream_without_body = http_mapping(
         HttpMethod::Post,
         &HttpStreamConfig {
             kind: Some(HttpStreamKind::Client),
             codec: HttpStreamCodec::Sse,
         },
-        None,
-        None,
-        &[],
-        &[],
-        &None,
+        (None, None),
+        (&[], &[], &None),
     );
     assert!(matches!(
         client_stream_without_body.request.body.shape,
@@ -113,17 +115,14 @@ fn test_build_http_mapping_covers_empty_stream_and_single_output_body() {
     ));
     assert_eq!(client_stream_without_body.request.body.content_type, None);
 
-    let server_stream_without_body = build_http_mapping(
+    let server_stream_without_body = http_mapping(
         HttpMethod::Get,
         &HttpStreamConfig {
             kind: Some(HttpStreamKind::Server),
             codec: HttpStreamCodec::Ndjson,
         },
-        None,
-        None,
-        &[],
-        &[],
-        &None,
+        (None, None),
+        (&[], &[], &None),
     );
     assert!(matches!(
         server_stream_without_body.response.body.shape,
@@ -131,17 +130,14 @@ fn test_build_http_mapping_covers_empty_stream_and_single_output_body() {
     ));
     assert_eq!(server_stream_without_body.response.status, "204");
 
-    let single_output = build_http_mapping(
+    let single_output = http_mapping(
         HttpMethod::Post,
         &HttpStreamConfig {
             kind: None,
             codec: HttpStreamCodec::Ndjson,
         },
-        None,
-        None,
-        &[],
-        &[string_param("value", HttpParamKind::Body)],
-        &None,
+        (None, None),
+        (&[], &[string_param("value", HttpParamKind::Body)], &None),
     );
     assert!(matches!(
         single_output.response.body.shape,

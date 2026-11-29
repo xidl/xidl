@@ -22,6 +22,7 @@ mod type_dcl;
 mod types;
 mod version;
 
+pub(crate) use annotation::trim_annotation_quotes;
 pub use annotation::*;
 pub use annotation_dcl::*;
 pub use compound::*;

@@ -1,3 +1,4 @@
+use super::trim_annotation_quotes;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -74,14 +75,7 @@ pub(crate) fn parse_xidlc_pragma(call: &crate::typed_ast::PreprocCall) -> Option
 
 pub(crate) fn trim_pragma_value(value: &str) -> String {
     let value = value.trim();
-    if value.len() >= 2 {
-        if let (Some(first), Some(last)) = (value.chars().next(), value.chars().last()) {
-            if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-                return value[1..value.len() - 1].to_string();
-            }
-        }
-    }
-    value.to_string()
+    trim_annotation_quotes(value).unwrap_or_else(|| value.to_string())
 }
 
 fn parse_nested_openapi_pragma(rest: &str) -> Option<Pragma> {

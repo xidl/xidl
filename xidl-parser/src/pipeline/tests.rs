@@ -321,6 +321,28 @@ fn diagnose_source_collects_multiple_jsonrpc_protocol_errors_in_one_pass() {
 }
 
 #[test]
+fn diagnose_source_auto_detects_rest_stream_annotations() {
+    let source = r#"
+        interface Api {
+            @server_stream @post string invalid_stream();
+        };
+    "#;
+    let mut resolver = FsIncludeResolver;
+    let bag = Pipeline::diagnose_source(source, DiagnoseOptions::new("stream.idl"), &mut resolver);
+    let messages: Vec<&str> = bag
+        .as_slice()
+        .iter()
+        .map(|item| item.message.as_str())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("@server_stream method 'invalid_stream' must use GET")),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn diagnose_source_allows_disjoint_versioned_http_routes_and_combines_ast_and_hir_passes() {
     let valid_versioned = r#"
         @version enum Versions { v1, v2 };

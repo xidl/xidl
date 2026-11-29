@@ -1,4 +1,20 @@
 use super::*;
+
+fn project_attribute(
+    attr: &hir::AttrDcl,
+    interface_name: &str,
+    module_path: &[String],
+    emit_watch: bool,
+) -> Vec<HttpOperation> {
+    AttributeProjection {
+        interface_name,
+        module_path,
+        security: None,
+        deprecated: None,
+        emit_watch,
+    }
+    .project(attr)
+}
 use crate::hir::{
     AttrDcl, AttrDclInner, AttrDeclarator, AttrSpec, ReadonlyAttrDeclarator, ReadonlyAttrSpec,
     SimpleDeclarator, StringType, TypeSpec,
@@ -19,7 +35,7 @@ fn projects_readonly_and_watch_attributes() {
             )]),
         }),
     };
-    let ops = project_attribute("DeviceApi", &["iot".to_string()], &attr, None, None, true);
+    let ops = project_attribute(&attr, "DeviceApi", &["iot".to_string()], true);
     assert_eq!(ops.len(), 2);
     assert_eq!(ops[0].meta.source, HttpOperationSource::AttributeGet);
     assert_eq!(ops[0].meta.routes[0].path, "/attribute/statusFlag");
@@ -39,7 +55,7 @@ fn projects_readwrite_and_with_raises_attributes() {
             ]),
         }),
     };
-    let ops = project_attribute("SensorApi", &["api".to_string()], &attr, None, None, false);
+    let ops = project_attribute(&attr, "SensorApi", &["api".to_string()], false);
     assert_eq!(ops.len(), 4);
     assert_eq!(ops[1].meta.source, HttpOperationSource::AttributeSet);
     assert_eq!(ops[1].signature.params[0].name, "temperature_celsius");
@@ -60,7 +76,7 @@ fn projects_readwrite_and_with_raises_attributes() {
             },
         }),
     };
-    let ops = project_attribute("SensorApi", &[], &with_raises, None, None, true);
+    let ops = project_attribute(&with_raises, "SensorApi", &[], true);
     assert_eq!(ops.len(), 3);
     assert_eq!(ops[2].meta.name, "watch_attribute_mode");
     assert_eq!(ops[2].meta.operation_id, "SensorApi.watch_attribute_mode");

@@ -31,10 +31,11 @@ fn annotation_helpers_cover_names_presence_and_values() {
 #[test]
 fn normalize_annotation_params_handles_all_param_forms() {
     let raw = normalize_annotation_params(&AnnotationParams::Raw(
-        r#"VALUE="json", Name="X-Trace""#.to_string(),
+        r#"VALUE="json", Name="X-Trace", /* trivia */ escaped="a\,b""#.to_string(),
     ));
     assert_eq!(raw.get("value").map(String::as_str), Some("json"));
     assert_eq!(raw.get("name").map(String::as_str), Some("X-Trace"));
+    assert_eq!(raw.get("escaped").map(String::as_str), Some("a,b"));
 
     let params = normalize_annotation_params(&AnnotationParams::Params(vec![AnnotationParam {
         ident: "MediaType".to_string(),

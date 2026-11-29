@@ -27,6 +27,23 @@ fn sequence_ty() -> hir::TypeSpec {
     })
 }
 
+fn http_mapping(
+    method: HttpMethod,
+    stream: &HttpStreamConfig,
+    content_types: (Option<&str>, Option<&str>),
+    params: (&[HttpParam], &[HttpParam], &Option<hir::TypeSpec>),
+) -> HttpOperationHttpMapping {
+    build_http_mapping(HttpMappingInput {
+        method,
+        stream,
+        request_content_type: content_types.0,
+        response_content_type: content_types.1,
+        request_params: params.0,
+        response_params: params.1,
+        return_type: params.2,
+    })
+}
+
 #[test]
 fn test_build_operation_signature() {
     let spec = parse(
@@ -95,14 +112,11 @@ fn test_build_http_mapping_single_body() {
     let response_params = vec![];
     let return_type = Some(hir::TypeSpec::StringType(hir::StringType { bound: None }));
 
-    let mapping = build_http_mapping(
+    let mapping = http_mapping(
         HttpMethod::Post,
         &stream,
-        Some("application/json"),
-        Some("application/json"),
-        &request_params,
-        &response_params,
-        &return_type,
+        (Some("application/json"), Some("application/json")),
+        (&request_params, &response_params, &return_type),
     );
 
     match mapping.request.body.shape {
@@ -152,14 +166,11 @@ fn test_build_http_mapping_object_body() {
     }];
     let return_type = Some(hir::TypeSpec::StringType(hir::StringType { bound: None }));
 
-    let mapping = build_http_mapping(
+    let mapping = http_mapping(
         HttpMethod::Post,
         &stream,
-        Some("application/json"),
-        Some("application/json"),
-        &request_params,
-        &response_params,
-        &return_type,
+        (Some("application/json"), Some("application/json")),
+        (&request_params, &response_params, &return_type),
     );
 
     match mapping.request.body.shape {
@@ -198,14 +209,11 @@ fn test_build_http_mapping_flatten_body() {
     let response_params = vec![];
     let return_type = None;
 
-    let mapping = build_http_mapping(
+    let mapping = http_mapping(
         HttpMethod::Post,
         &stream,
-        Some("application/json"),
-        Some("application/json"),
-        &request_params,
-        &response_params,
-        &return_type,
+        (Some("application/json"), Some("application/json")),
+        (&request_params, &response_params, &return_type),
     );
 
     // Flattened single param stays SingleValue with flatten=true
@@ -229,7 +237,7 @@ fn test_build_http_mapping_defaults_empty_scalar_and_composite_content_types() {
         codec: HttpStreamCodec::Ndjson,
     };
 
-    let empty = build_http_mapping(HttpMethod::Post, &stream, None, None, &[], &[], &None);
+    let empty = http_mapping(HttpMethod::Post, &stream, (None, None), (&[], &[], &None));
     assert!(matches!(
         empty.request.body.shape,
         HttpRequestBodyShape::Empty
@@ -244,14 +252,15 @@ fn test_build_http_mapping_defaults_empty_scalar_and_composite_content_types() {
     assert_eq!(empty.response.body.codec, None);
     assert_eq!(empty.response.status, "204");
 
-    let scalar = build_http_mapping(
+    let scalar = http_mapping(
         HttpMethod::Post,
         &stream,
-        None,
-        None,
-        &[string_param("body", HttpParamKind::Body)],
-        &[],
-        &Some(hir::TypeSpec::StringType(hir::StringType { bound: None })),
+        (None, None),
+        (
+            &[string_param("body", HttpParamKind::Body)],
+            &[],
+            &Some(hir::TypeSpec::StringType(hir::StringType { bound: None })),
+        ),
     );
     assert_eq!(
         scalar.request.body.content_type.as_deref(),
@@ -265,17 +274,18 @@ fn test_build_http_mapping_defaults_empty_scalar_and_composite_content_types() {
     assert_eq!(scalar.response.body.codec, Some(HttpBodyCodec::Text));
     assert_eq!(scalar.response.status, "200");
 
-    let composite = build_http_mapping(
+    let composite = http_mapping(
         HttpMethod::Post,
         &stream,
-        None,
-        None,
-        &[HttpParam {
-            ty: sequence_ty(),
-            ..string_param("items", HttpParamKind::Body)
-        }],
-        &[],
-        &Some(sequence_ty()),
+        (None, None),
+        (
+            &[HttpParam {
+                ty: sequence_ty(),
+                ..string_param("items", HttpParamKind::Body)
+            }],
+            &[],
+            &Some(sequence_ty()),
+        ),
     );
     assert_eq!(
         composite.request.body.content_type.as_deref(),

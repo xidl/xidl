@@ -87,24 +87,44 @@ pub fn is_byte_sequence(ty: &hir::TypeSpec) -> bool {
     )
 }
 
-pub fn build_http_mapping(
-    method: HttpMethod,
-    stream: &HttpStreamConfig,
-    request_content_type: Option<&str>,
-    response_content_type: Option<&str>,
-    request_params: &[HttpParam],
-    response_params: &[HttpParam],
-    return_type: &Option<hir::TypeSpec>,
-) -> HttpOperationHttpMapping {
+/// Inputs shared by request and response HTTP mapping assembly.
+pub struct HttpMappingInput<'a> {
+    /// HTTP method selected by the operation.
+    pub method: HttpMethod,
+    /// Stream transport configuration.
+    pub stream: &'a HttpStreamConfig,
+    /// Explicit request media type.
+    pub request_content_type: Option<&'a str>,
+    /// Explicit response media type.
+    pub response_content_type: Option<&'a str>,
+    /// Input parameters in declaration order.
+    pub request_params: &'a [HttpParam],
+    /// Output parameters in declaration order.
+    pub response_params: &'a [HttpParam],
+    /// Declared return type, when the operation is not void.
+    pub return_type: &'a Option<hir::TypeSpec>,
+}
+
+/// Builds the concrete HTTP request and response mapping for one operation.
+pub fn build_http_mapping(input: HttpMappingInput<'_>) -> HttpOperationHttpMapping {
+    let HttpMappingInput {
+        method,
+        stream,
+        request_content_type,
+        response_content_type,
+        request_params,
+        response_params,
+        return_type,
+    } = input;
     HttpOperationHttpMapping {
         request: build_request_mapping(stream, request_content_type, request_params),
-        response: build_response_mapping(
+        response: build_response_mapping(ResponseMappingInput {
             method,
             stream,
-            response_content_type,
-            response_params,
+            content_type: response_content_type,
+            params: response_params,
             return_type,
-        ),
+        }),
     }
 }
 
@@ -234,13 +254,22 @@ fn build_request_mapping(
     }
 }
 
-fn build_response_mapping(
+struct ResponseMappingInput<'a> {
     method: HttpMethod,
-    stream: &HttpStreamConfig,
-    content_type: Option<&str>,
-    params: &[HttpParam],
-    return_type: &Option<hir::TypeSpec>,
-) -> HttpResponseMapping {
+    stream: &'a HttpStreamConfig,
+    content_type: Option<&'a str>,
+    params: &'a [HttpParam],
+    return_type: &'a Option<hir::TypeSpec>,
+}
+
+fn build_response_mapping(input: ResponseMappingInput<'_>) -> HttpResponseMapping {
+    let ResponseMappingInput {
+        method,
+        stream,
+        content_type,
+        params,
+        return_type,
+    } = input;
     let mut header = Vec::new();
     let mut cookie = Vec::new();
     let mut body_outputs = Vec::new();
@@ -295,9 +324,11 @@ fn build_response_mapping(
         }
     } else if return_type.is_none() && body_outputs.is_empty() {
         HttpResponseBodyShape::Empty
-    } else if return_type.is_some() && body_outputs.is_empty() {
+    } else if body_outputs.is_empty()
+        && let Some(return_type) = return_type
+    {
         HttpResponseBodyShape::ReturnOnly {
-            ty: return_type.as_ref().unwrap().clone(),
+            ty: return_type.clone(),
         }
     } else if return_type.is_none() && body_outputs.len() == 1 {
         HttpResponseBodyShape::SingleValue {

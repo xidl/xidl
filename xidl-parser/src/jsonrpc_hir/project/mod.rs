@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::convert::Infallible;
 
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::ParserResult;
@@ -16,7 +17,10 @@ mod tests;
 
 pub fn project(spec: &hir::Specification) -> ParserResult<JsonRpcHirDocument> {
     let mut interfaces = Vec::new();
-    collect_interfaces(&spec.0, &mut Vec::new(), &mut interfaces)?;
+    visit_interfaces(&spec.0, &mut Vec::new(), &mut |interface, path| {
+        interfaces.push(project_interface(interface, path)?);
+        Ok::<(), crate::error::ParseError>(())
+    })?;
     Ok(JsonRpcHirDocument {
         spec: spec.clone(),
         interfaces,
@@ -25,75 +29,65 @@ pub fn project(spec: &hir::Specification) -> ParserResult<JsonRpcHirDocument> {
 
 /// Collects all JSON-RPC protocol diagnostics across `spec` into `bag`.
 pub fn collect_diagnostics(spec: &hir::Specification, bag: &mut DiagnosticBag) {
-    collect_interface_diagnostics(&spec.0, &mut Vec::new(), bag);
+    if let Err(never) = visit_interfaces(&spec.0, &mut Vec::new(), &mut |interface, path| {
+        collect_interface_diagnostics(interface, path, bag);
+        Ok::<(), Infallible>(())
+    }) {
+        match never {}
+    }
 }
 
 fn collect_interface_diagnostics(
-    defs: &[hir::Definition],
-    module_path: &mut Vec<String>,
+    interface: &hir::InterfaceDcl,
+    module_path: &[String],
     bag: &mut DiagnosticBag,
 ) {
-    for def in defs {
-        match def {
-            hir::Definition::ModuleDcl(module) => {
-                module_path.push(module.ident.clone());
-                collect_interface_diagnostics(&module.definition, module_path, bag);
-                module_path.pop();
-            }
-            hir::Definition::InterfaceDcl(interface) => {
-                let hir::InterfaceDclInner::InterfaceDef(def) = &interface.decl else {
-                    continue;
-                };
-                let iface_path = module_path
-                    .iter()
-                    .map(String::as_str)
-                    .chain(std::iter::once(def.header.ident.as_str()))
-                    .collect::<Vec<_>>()
-                    .join("::");
-                let user_ops = collect_user_ops(def);
-                let Some(body) = &def.interface_body else {
-                    continue;
-                };
-                for export in &body.0 {
-                    match export {
-                        hir::Export::OpDcl(op) => {
-                            if let Err(err) = stream_kind(&op.annotations) {
-                                bag.push(
-                                    Diagnostic::error(
-                                        DiagnosticCode::ProtocolError,
-                                        0..0,
-                                        err.to_string(),
-                                    )
-                                    .with_location(format!("{iface_path}::{}", op.ident)),
-                                );
-                            }
-                        }
-                        hir::Export::AttrDcl(attr) => {
-                            collect_attr_diagnostics(attr, &iface_path, &user_ops, bag);
-                        }
-                        _ => {}
-                    }
+    let hir::InterfaceDclInner::InterfaceDef(def) = &interface.decl else {
+        return;
+    };
+    let iface_path = module_path
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once(def.header.ident.as_str()))
+        .collect::<Vec<_>>()
+        .join("::");
+    let user_ops = collect_user_ops(def);
+    let Some(body) = &def.interface_body else {
+        return;
+    };
+    for export in &body.0 {
+        match export {
+            hir::Export::OpDcl(op) => {
+                if let Err(err) = stream_kind(&op.annotations) {
+                    bag.push(
+                        Diagnostic::error(DiagnosticCode::ProtocolError, 0..0, err.to_string())
+                            .with_location(format!("{iface_path}::{}", op.ident)),
+                    );
                 }
+            }
+            hir::Export::AttrDcl(attr) => {
+                collect_attr_diagnostics(attr, &iface_path, &user_ops, bag);
             }
             _ => {}
         }
     }
 }
 
-fn collect_interfaces(
+fn visit_interfaces<E>(
     defs: &[hir::Definition],
     module_path: &mut Vec<String>,
-    interfaces: &mut Vec<JsonRpcInterface>,
-) -> ParserResult<()> {
+    visit: &mut impl FnMut(&hir::InterfaceDcl, &[String]) -> Result<(), E>,
+) -> Result<(), E> {
     for def in defs {
         match def {
             hir::Definition::ModuleDcl(module) => {
                 module_path.push(module.ident.clone());
-                collect_interfaces(&module.definition, module_path, interfaces)?;
+                let result = visit_interfaces(&module.definition, module_path, visit);
                 module_path.pop();
+                result?;
             }
             hir::Definition::InterfaceDcl(interface) => {
-                interfaces.push(project_interface(interface, module_path)?);
+                visit(interface, module_path)?;
             }
             _ => {}
         }
@@ -226,7 +220,7 @@ fn param_field(param: &hir::ParamDcl) -> JsonRpcField {
     }
 }
 
-fn return_field(ty: &hir::TypeSpec) -> JsonRpcField {
+pub(super) fn return_field(ty: &hir::TypeSpec) -> JsonRpcField {
     JsonRpcField {
         name: "return".to_string(),
         wire_name: "return".to_string(),
@@ -237,7 +231,11 @@ fn return_field(ty: &hir::TypeSpec) -> JsonRpcField {
     }
 }
 
-fn rpc_method_name(module_path: &[String], interface_name: &str, method_name: &str) -> String {
+pub(super) fn rpc_method_name(
+    module_path: &[String],
+    interface_name: &str,
+    method_name: &str,
+) -> String {
     let mut parts = module_path.to_vec();
     parts.push(interface_name.to_string());
     parts.push(method_name.to_string());

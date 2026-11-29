@@ -1,6 +1,6 @@
 //! Canonical declaration paths shared by semantic analysis and version projection.
 
-use super::{Declarator, ScopedName};
+use super::ScopedName;
 use crate::hir::{ConstrTypeDcl, Definition, Export, InterfaceDclInner, TypeDcl, TypedefType};
 use std::collections::BTreeSet;
 
@@ -39,18 +39,16 @@ impl DeclarationNames {
 
     /// Resolves a known reference without rebinding it in a consumer's scope.
     pub fn resolve(&self, scope: &[String], name: &ScopedName) -> Option<ScopedName> {
-        let depth = if name.is_root { 0 } else { scope.len() };
-        for depth in (0..=depth).rev() {
-            let mut candidate = scope[..depth].to_vec();
-            candidate.extend(name.name.iter().cloned());
+        name.resolve_in_scope(scope, |candidate| {
             if self.0.contains(&candidate.join("::")) {
-                return Some(ScopedName {
+                Some(ScopedName {
                     is_root: true,
-                    name: candidate,
-                });
+                    name: candidate.to_vec(),
+                })
+            } else {
+                None
             }
-        }
-        None
+        })
     }
 
     /// Visits the path of every named declaration in source order.
@@ -120,10 +118,7 @@ impl DeclarationNames {
                     Self::constr(constr, path, visit);
                 }
                 for declarator in &typedef.decl {
-                    visit(
-                        &Self::join(path, Self::declarator_name(declarator)),
-                        DeclarationKind::Type,
-                    );
+                    visit(&Self::join(path, declarator.name()), DeclarationKind::Type);
                 }
             }
             TypeDcl::NativeDcl(native) => {
@@ -171,13 +166,6 @@ impl DeclarationNames {
             ident.to_string()
         } else {
             format!("{path}::{ident}")
-        }
-    }
-
-    fn declarator_name(declarator: &Declarator) -> &str {
-        match declarator {
-            Declarator::SimpleDeclarator(simple) => &simple.0,
-            Declarator::ArrayDeclarator(array) => &array.ident,
         }
     }
 }

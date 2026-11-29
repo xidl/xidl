@@ -1,4 +1,5 @@
 mod attr;
+mod collect;
 pub(crate) mod diagnostics;
 mod exceptions;
 pub mod mapping;

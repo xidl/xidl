@@ -4,6 +4,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::ParserResult;
 use crate::hir;
 
+use super::project::{return_field, rpc_method_name};
 use super::semantics::{has_annotation, validate_attr_collision};
 use super::{
     JsonRpcField, JsonRpcFieldSource, JsonRpcMethod, JsonRpcMethodKind, JsonRpcMethodSource,
@@ -13,28 +14,43 @@ use super::{
 #[cfg(test)]
 mod tests;
 
+struct AttributeProjection<'a, 'b> {
+    interface_name: &'a str,
+    module_path: &'a [String],
+    user_ops: &'a HashSet<&'b str>,
+}
+
+#[derive(Clone, Copy)]
+struct AttributeShape<'a> {
+    ty: &'a hir::TypeSpec,
+    annotations: &'a [hir::Annotation],
+}
+
 pub(super) fn project_attr(
     attr: &hir::AttrDcl,
     interface_name: &str,
     module_path: &[String],
     user_ops: &HashSet<&str>,
 ) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
+    let projection = AttributeProjection {
+        interface_name,
+        module_path,
+        user_ops,
+    };
     match &attr.decl {
-        hir::AttrDclInner::ReadonlyAttrSpec(spec) => project_readonly_attr(
+        hir::AttrDclInner::ReadonlyAttrSpec(spec) => projection.readonly(
             spec,
-            &spec.ty,
-            &attr.annotations,
-            interface_name,
-            module_path,
-            user_ops,
+            AttributeShape {
+                ty: &spec.ty,
+                annotations: &attr.annotations,
+            },
         ),
-        hir::AttrDclInner::AttrSpec(spec) => project_readwrite_attr(
+        hir::AttrDclInner::AttrSpec(spec) => projection.readwrite(
             spec,
-            &spec.ty,
-            &attr.annotations,
-            interface_name,
-            module_path,
-            user_ops,
+            AttributeShape {
+                ty: &spec.ty,
+                annotations: &attr.annotations,
+            },
         ),
     }
 }
@@ -73,157 +89,111 @@ pub(super) fn collect_attr_diagnostics(
     }
 }
 
-fn project_readonly_attr(
-    spec: &hir::ReadonlyAttrSpec,
-    ty: &hir::TypeSpec,
-    annotations: &[hir::Annotation],
-    interface_name: &str,
-    module_path: &[String],
-    user_ops: &HashSet<&str>,
-) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
-    let mut methods = Vec::new();
-    let mut watch_methods = Vec::new();
-    for decl in readonly_names(spec) {
-        let getter = format!("get_attribute_{decl}");
-        validate_attr_collision(user_ops, &decl, &getter, "")?;
-        methods.push(getter_method(
-            &getter,
-            ty,
-            annotations,
-            interface_name,
-            module_path,
-        ));
-        if has_annotation(annotations, "server_stream") {
-            let stream_name = format!("set_attribute_{decl}");
-            methods.push(stream_source_method(
-                &stream_name,
-                ty,
-                annotations,
-                interface_name,
-                module_path,
-            ));
-            watch_methods.push(JsonRpcWatchMethod {
-                getter_name: getter,
-                item_ty: ty.clone(),
-                stream_rpc_name: rpc_method_name(module_path, interface_name, &stream_name),
-            });
+impl AttributeProjection<'_, '_> {
+    fn readonly(
+        &self,
+        spec: &hir::ReadonlyAttrSpec,
+        shape: AttributeShape<'_>,
+    ) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
+        let mut methods = Vec::new();
+        let mut watch_methods = Vec::new();
+        for decl in readonly_names(spec) {
+            let getter = format!("get_attribute_{decl}");
+            validate_attr_collision(self.user_ops, &decl, &getter, "")?;
+            methods.push(self.getter(&getter, shape));
+            if has_annotation(shape.annotations, "server_stream") {
+                let stream_name = format!("set_attribute_{decl}");
+                methods.push(self.stream_source(&stream_name, shape));
+                watch_methods.push(JsonRpcWatchMethod {
+                    getter_name: getter,
+                    item_ty: shape.ty.clone(),
+                    stream_rpc_name: rpc_method_name(
+                        self.module_path,
+                        self.interface_name,
+                        &stream_name,
+                    ),
+                });
+            }
+        }
+        Ok((methods, watch_methods))
+    }
+
+    fn readwrite(
+        &self,
+        spec: &hir::AttrSpec,
+        shape: AttributeShape<'_>,
+    ) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
+        let mut methods = Vec::new();
+        let mut watch_methods = Vec::new();
+        for decl in attr_names(spec) {
+            let getter = format!("get_attribute_{decl}");
+            let setter = format!("set_attribute_{decl}");
+            validate_attr_collision(self.user_ops, &decl, &getter, &setter)?;
+            methods.push(self.getter(&getter, shape));
+            methods.push(self.setter(&decl, &setter, shape));
+            if has_annotation(shape.annotations, "server_stream") {
+                methods.push(self.stream_source(&setter, shape));
+                watch_methods.push(JsonRpcWatchMethod {
+                    getter_name: getter,
+                    item_ty: shape.ty.clone(),
+                    stream_rpc_name: rpc_method_name(
+                        self.module_path,
+                        self.interface_name,
+                        &setter,
+                    ),
+                });
+            }
+        }
+        Ok((methods, watch_methods))
+    }
+
+    fn getter(&self, getter: &str, shape: AttributeShape<'_>) -> JsonRpcMethod {
+        JsonRpcMethod {
+            source: JsonRpcMethodSource::AttributeGet,
+            kind: JsonRpcMethodKind::Unary,
+            name: getter.to_string(),
+            rpc_name: rpc_method_name(self.module_path, self.interface_name, getter),
+            annotations: shape.annotations.to_vec(),
+            request_fields: Vec::new(),
+            response_fields: vec![return_field(shape.ty)],
+            response_kind: JsonRpcResponseKind::SingleReturn,
+            stream_item: None,
         }
     }
-    Ok((methods, watch_methods))
-}
 
-fn project_readwrite_attr(
-    spec: &hir::AttrSpec,
-    ty: &hir::TypeSpec,
-    annotations: &[hir::Annotation],
-    interface_name: &str,
-    module_path: &[String],
-    user_ops: &HashSet<&str>,
-) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
-    let mut methods = Vec::new();
-    let mut watch_methods = Vec::new();
-    for decl in attr_names(spec) {
-        let getter = format!("get_attribute_{decl}");
-        let setter = format!("set_attribute_{decl}");
-        validate_attr_collision(user_ops, &decl, &getter, &setter)?;
-        methods.push(getter_method(
-            &getter,
-            ty,
-            annotations,
-            interface_name,
-            module_path,
-        ));
-        methods.push(setter_method(
-            &decl,
-            &setter,
-            ty,
-            annotations,
-            interface_name,
-            module_path,
-        ));
-        if has_annotation(annotations, "server_stream") {
-            methods.push(stream_source_method(
-                &setter,
-                ty,
-                annotations,
-                interface_name,
-                module_path,
-            ));
-            watch_methods.push(JsonRpcWatchMethod {
-                getter_name: getter,
-                item_ty: ty.clone(),
-                stream_rpc_name: rpc_method_name(module_path, interface_name, &setter),
-            });
+    fn setter(&self, field_name: &str, setter: &str, shape: AttributeShape<'_>) -> JsonRpcMethod {
+        JsonRpcMethod {
+            source: JsonRpcMethodSource::AttributeSet,
+            kind: JsonRpcMethodKind::Unary,
+            name: setter.to_string(),
+            rpc_name: rpc_method_name(self.module_path, self.interface_name, setter),
+            annotations: shape.annotations.to_vec(),
+            request_fields: vec![JsonRpcField {
+                name: field_name.to_string(),
+                wire_name: field_name.to_string(),
+                ty: shape.ty.clone(),
+                annotations: shape.annotations.to_vec(),
+                required: true,
+                source: JsonRpcFieldSource::Param,
+            }],
+            response_fields: Vec::new(),
+            response_kind: JsonRpcResponseKind::Empty,
+            stream_item: None,
         }
     }
-    Ok((methods, watch_methods))
-}
 
-fn getter_method(
-    getter: &str,
-    ty: &hir::TypeSpec,
-    annotations: &[hir::Annotation],
-    interface_name: &str,
-    module_path: &[String],
-) -> JsonRpcMethod {
-    JsonRpcMethod {
-        source: JsonRpcMethodSource::AttributeGet,
-        kind: JsonRpcMethodKind::Unary,
-        name: getter.to_string(),
-        rpc_name: rpc_method_name(module_path, interface_name, getter),
-        annotations: annotations.to_vec(),
-        request_fields: Vec::new(),
-        response_fields: vec![return_field(ty)],
-        response_kind: JsonRpcResponseKind::SingleReturn,
-        stream_item: None,
-    }
-}
-
-fn setter_method(
-    field_name: &str,
-    setter: &str,
-    ty: &hir::TypeSpec,
-    annotations: &[hir::Annotation],
-    interface_name: &str,
-    module_path: &[String],
-) -> JsonRpcMethod {
-    JsonRpcMethod {
-        source: JsonRpcMethodSource::AttributeSet,
-        kind: JsonRpcMethodKind::Unary,
-        name: setter.to_string(),
-        rpc_name: rpc_method_name(module_path, interface_name, setter),
-        annotations: annotations.to_vec(),
-        request_fields: vec![JsonRpcField {
-            name: field_name.to_string(),
-            wire_name: field_name.to_string(),
-            ty: ty.clone(),
-            annotations: annotations.to_vec(),
-            required: true,
-            source: JsonRpcFieldSource::Param,
-        }],
-        response_fields: Vec::new(),
-        response_kind: JsonRpcResponseKind::Empty,
-        stream_item: None,
-    }
-}
-
-fn stream_source_method(
-    name: &str,
-    ty: &hir::TypeSpec,
-    annotations: &[hir::Annotation],
-    interface_name: &str,
-    module_path: &[String],
-) -> JsonRpcMethod {
-    JsonRpcMethod {
-        source: JsonRpcMethodSource::AttributeStreamSource,
-        kind: JsonRpcMethodKind::StreamSource,
-        name: name.to_string(),
-        rpc_name: rpc_method_name(module_path, interface_name, name),
-        annotations: annotations.to_vec(),
-        request_fields: Vec::new(),
-        response_fields: Vec::new(),
-        response_kind: JsonRpcResponseKind::Empty,
-        stream_item: Some(ty.clone()),
+    fn stream_source(&self, name: &str, shape: AttributeShape<'_>) -> JsonRpcMethod {
+        JsonRpcMethod {
+            source: JsonRpcMethodSource::AttributeStreamSource,
+            kind: JsonRpcMethodKind::StreamSource,
+            name: name.to_string(),
+            rpc_name: rpc_method_name(self.module_path, self.interface_name, name),
+            annotations: shape.annotations.to_vec(),
+            request_fields: Vec::new(),
+            response_fields: Vec::new(),
+            response_kind: JsonRpcResponseKind::Empty,
+            stream_item: Some(shape.ty.clone()),
+        }
     }
 }
 
@@ -242,22 +212,4 @@ fn attr_names(spec: &hir::AttrSpec) -> Vec<String> {
         }
         hir::AttrDeclarator::WithRaises { declarator, .. } => vec![declarator.0.clone()],
     }
-}
-
-fn return_field(ty: &hir::TypeSpec) -> JsonRpcField {
-    JsonRpcField {
-        name: "return".to_string(),
-        wire_name: "return".to_string(),
-        ty: ty.clone(),
-        annotations: Vec::new(),
-        required: true,
-        source: JsonRpcFieldSource::Return,
-    }
-}
-
-fn rpc_method_name(module_path: &[String], interface_name: &str, method_name: &str) -> String {
-    let mut parts = module_path.to_vec();
-    parts.push(interface_name.to_string());
-    parts.push(method_name.to_string());
-    parts.join(".")
 }

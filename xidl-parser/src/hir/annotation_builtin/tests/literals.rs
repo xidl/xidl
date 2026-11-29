@@ -17,53 +17,51 @@ fn renders_all_literal_forms_when_converting_builtin_values() {
         .as_deref(),
         Some("0o77")
     );
-    let float = render_hir_const_expr(&ConstExpr::Literal(Literal::FloatingPtLiteral(
-        FloatingPtLiteral {
-            sign: Some(IntegerSign::Minus),
-            integer: DecNumber("12".to_string()),
-            fraction: DecNumber("5".to_string()),
-        },
-    )));
+    let float = ConstExpr::Literal(Literal::FloatingPtLiteral(FloatingPtLiteral {
+        sign: Some(IntegerSign::Minus),
+        integer: DecNumber("12".to_string()),
+        fraction: DecNumber("5".to_string()),
+    }))
+    .render_annotation();
     assert_eq!(float, "-12.5");
     assert_eq!(
-        render_hir_const_expr(&ConstExpr::Literal(Literal::CharLiteral("'x'".to_string()))),
+        ConstExpr::Literal(Literal::CharLiteral("'x'".to_string())).render_annotation(),
         "'x'"
     );
     assert_eq!(
-        render_hir_const_expr(&ConstExpr::Literal(Literal::WideCharacterLiteral(
-            "L'x'".to_string()
-        ))),
+        ConstExpr::Literal(Literal::WideCharacterLiteral("L'x'".to_string())).render_annotation(),
         "L'x'"
     );
     assert_eq!(
-        render_hir_const_expr(&ConstExpr::Literal(Literal::WideStringLiteral(
-            "L\"wide\"".to_string()
-        ))),
+        ConstExpr::Literal(Literal::WideStringLiteral("L\"wide\"".to_string())).render_annotation(),
         "L\"wide\""
     );
     assert_eq!(
-        render_hir_const_expr(&ConstExpr::ScopedName(ScopedName {
+        ConstExpr::ScopedName(ScopedName {
             name: vec!["pkg".to_string(), "Value".to_string()],
             is_root: true,
-        })),
+        })
+        .render_annotation(),
         "::pkg::Value"
     );
     assert_eq!(
-        render_hir_const_expr(&ConstExpr::UnaryExpr(
+        ConstExpr::UnaryExpr(
             UnaryOperator::Add,
             Box::new(ConstExpr::Literal(Literal::IntegerLiteral(IntegerLiteral(
                 "1".to_string(),
             )))),
-        )),
+        )
+        .render_annotation(),
         "(+1)"
     );
     assert_eq!(
-        render_hir_const_expr(&ConstExpr::UnaryExpr(
+        ConstExpr::UnaryExpr(
             UnaryOperator::Not,
             Box::new(ConstExpr::Literal(Literal::IntegerLiteral(IntegerLiteral(
                 "1".to_string(),
             )))),
-        )),
+        )
+        .render_annotation(),
         "(~1)"
     );
     for (op, expected) in [
@@ -79,7 +77,7 @@ fn renders_all_literal_forms_when_converting_builtin_values() {
         (BinaryOperator::Mod, "(1 % 2)"),
     ] {
         assert_eq!(
-            render_hir_const_expr(&ConstExpr::BinaryExpr(
+            ConstExpr::BinaryExpr(
                 op,
                 Box::new(ConstExpr::Literal(Literal::IntegerLiteral(IntegerLiteral(
                     "1".to_string(),
@@ -87,7 +85,8 @@ fn renders_all_literal_forms_when_converting_builtin_values() {
                 Box::new(ConstExpr::Literal(Literal::IntegerLiteral(IntegerLiteral(
                     "2".to_string(),
                 )))),
-            )),
+            )
+            .render_annotation(),
             expected
         );
     }

@@ -16,6 +16,16 @@ pub struct ArrayDeclarator {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SimpleDeclarator(pub String);
 
+impl Declarator {
+    /// Returns the identifier introduced by this declarator.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::SimpleDeclarator(simple) => &simple.0,
+            Self::ArrayDeclarator(array) => &array.ident,
+        }
+    }
+}
+
 impl From<crate::typed_ast::Declarator> for Declarator {
     fn from(value: crate::typed_ast::Declarator) -> Self {
         match value {

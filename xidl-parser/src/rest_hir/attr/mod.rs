@@ -18,234 +18,165 @@ use crate::error::{ParseError, ParserResult};
 #[cfg(test)]
 mod tests;
 
-pub(super) fn project_attribute(
-    interface_name: &str,
-    module_path: &[String],
-    attr: &hir::AttrDcl,
+struct AttributeProjection<'a> {
+    interface_name: &'a str,
+    module_path: &'a [String],
     security: Option<HttpSecurityProfile>,
     deprecated: Option<DeprecatedInfo>,
     emit_watch: bool,
-) -> Vec<HttpOperation> {
-    let mut operations = Vec::new();
-    match &attr.decl {
-        hir::AttrDclInner::ReadonlyAttrSpec(spec) => {
-            for raw_name in readonly_attr_names(spec) {
-                operations.push(attribute_get_operation(
-                    interface_name,
-                    module_path,
-                    &raw_name,
-                    &spec.ty,
-                    security.clone(),
-                    deprecated.clone(),
-                ));
-                if emit_watch {
-                    operations.push(attribute_watch_operation(
-                        interface_name,
-                        module_path,
-                        &raw_name,
-                        &spec.ty,
-                        security.clone(),
-                        deprecated.clone(),
-                    ));
+}
+
+#[derive(Clone, Copy)]
+struct AttributeType<'a> {
+    ty: &'a hir::TypeSpec,
+}
+
+impl AttributeProjection<'_> {
+    fn project(&self, attr: &hir::AttrDcl) -> Vec<HttpOperation> {
+        let ty = AttributeType {
+            ty: match &attr.decl {
+                hir::AttrDclInner::ReadonlyAttrSpec(spec) => &spec.ty,
+                hir::AttrDclInner::AttrSpec(spec) => &spec.ty,
+            },
+        };
+        let mut operations = Vec::new();
+        match &attr.decl {
+            hir::AttrDclInner::ReadonlyAttrSpec(spec) => {
+                for raw_name in readonly_attr_names(spec) {
+                    operations.push(self.get(&raw_name, ty));
+                    if self.emit_watch {
+                        operations.push(self.watch(&raw_name, ty));
+                    }
                 }
             }
+            hir::AttrDclInner::AttrSpec(spec) => match &spec.declarator {
+                hir::AttrDeclarator::SimpleDeclarator(values) => {
+                    for decl in values {
+                        operations.extend(self.rw_operations(&decl.0, ty));
+                    }
+                }
+                hir::AttrDeclarator::WithRaises { declarator, .. } => {
+                    operations.extend(self.rw_operations(&declarator.0, ty));
+                }
+            },
         }
-        hir::AttrDclInner::AttrSpec(spec) => match &spec.declarator {
-            hir::AttrDeclarator::SimpleDeclarator(values) => {
-                for decl in values {
-                    operations.extend(attribute_rw_operations(
-                        interface_name,
-                        module_path,
-                        &decl.0,
-                        &spec.ty,
-                        security.clone(),
-                        deprecated.clone(),
-                        emit_watch,
-                    ));
-                }
-            }
-            hir::AttrDeclarator::WithRaises { declarator, .. } => {
-                operations.extend(attribute_rw_operations(
-                    interface_name,
-                    module_path,
-                    &declarator.0,
-                    &spec.ty,
-                    security,
-                    deprecated,
-                    emit_watch,
-                ));
-            }
-        },
+        operations
     }
-    operations
-}
 
-fn attribute_rw_operations(
-    interface_name: &str,
-    module_path: &[String],
-    raw_name: &str,
-    ty: &hir::TypeSpec,
-    security: Option<HttpSecurityProfile>,
-    deprecated: Option<DeprecatedInfo>,
-    emit_watch: bool,
-) -> Vec<HttpOperation> {
-    let mut ops = vec![
-        attribute_get_operation(
-            interface_name,
-            module_path,
-            raw_name,
-            ty,
-            security.clone(),
-            deprecated.clone(),
-        ),
-        attribute_set_operation(
-            interface_name,
-            module_path,
-            raw_name,
-            ty,
-            security.clone(),
-            deprecated.clone(),
-        ),
-    ];
-    if emit_watch {
-        ops.push(attribute_watch_operation(
-            interface_name,
-            module_path,
-            raw_name,
-            ty,
-            security,
-            deprecated,
-        ));
+    fn rw_operations(&self, raw_name: &str, attr: AttributeType<'_>) -> Vec<HttpOperation> {
+        let mut ops = vec![self.get(raw_name, attr), self.set(raw_name, attr)];
+        if self.emit_watch {
+            ops.push(self.watch(raw_name, attr));
+        }
+        ops
     }
-    ops
-}
 
-fn attribute_get_operation(
-    interface_name: &str,
-    module_path: &[String],
-    raw_name: &str,
-    ty: &hir::TypeSpec,
-    security: Option<HttpSecurityProfile>,
-    deprecated: Option<DeprecatedInfo>,
-) -> HttpOperation {
-    let name = format!("get_attribute_{raw_name}");
-    let signature = HttpOperationSignature {
-        params: Vec::new(),
-        return_type: Some(ty.clone()),
-    };
-    base_attribute_operation(AttributeOperationArgs {
-        interface_name,
-        module_path,
-        name: &name,
-        source: HttpOperationSource::AttributeGet,
-        method: HttpMethod::Get,
-        routes: vec![HttpRoute {
-            path: attribute_path(raw_name),
-            path_params: Vec::new(),
-            query_params: Vec::new(),
-        }],
-        stream: HttpStreamConfig {
-            kind: None,
-            codec: HttpStreamCodec::Ndjson,
-        },
-        security,
-        deprecated,
-        request_params: Vec::new(),
-        response_params: Vec::new(),
-        return_type: Some(ty.clone()),
-        signature,
-    })
-}
+    fn get(&self, raw_name: &str, attr: AttributeType<'_>) -> HttpOperation {
+        let name = format!("get_attribute_{raw_name}");
+        let signature = HttpOperationSignature {
+            params: Vec::new(),
+            return_type: Some(attr.ty.clone()),
+        };
+        base_attribute_operation(AttributeOperationArgs {
+            interface_name: self.interface_name,
+            module_path: self.module_path,
+            name: &name,
+            source: HttpOperationSource::AttributeGet,
+            method: HttpMethod::Get,
+            routes: vec![HttpRoute {
+                path: attribute_path(raw_name),
+                path_params: Vec::new(),
+                query_params: Vec::new(),
+            }],
+            stream: HttpStreamConfig {
+                kind: None,
+                codec: HttpStreamCodec::Ndjson,
+            },
+            security: self.security.clone(),
+            deprecated: self.deprecated.clone(),
+            request_params: Vec::new(),
+            response_params: Vec::new(),
+            return_type: Some(attr.ty.clone()),
+            signature,
+        })
+    }
 
-fn attribute_set_operation(
-    interface_name: &str,
-    module_path: &[String],
-    raw_name: &str,
-    ty: &hir::TypeSpec,
-    security: Option<HttpSecurityProfile>,
-    deprecated: Option<DeprecatedInfo>,
-) -> HttpOperation {
-    let name = format!("set_attribute_{raw_name}");
-    let param_name = raw_name.to_case(Case::Snake);
-    let value = HttpParam {
-        name: param_name.clone(),
-        wire_name: raw_name.to_string(),
-        ty: ty.clone(),
-        kind: HttpParamKind::Body,
-        optional: false,
-        flatten: false,
-    };
-    let signature = HttpOperationSignature {
-        params: vec![HttpSignatureParam {
-            name: param_name,
-            ty: ty.clone(),
-            direction: HttpSignatureParamDirection::In,
-            is_optional: false,
-            is_flatten: false,
-            annotations: vec![HttpSignatureParamAnnotation::Body],
-            deprecated: None,
-        }],
-        return_type: None,
-    };
-    base_attribute_operation(AttributeOperationArgs {
-        interface_name,
-        module_path,
-        name: &name,
-        source: HttpOperationSource::AttributeSet,
-        method: HttpMethod::Post,
-        routes: vec![HttpRoute {
-            path: attribute_path(raw_name),
-            path_params: Vec::new(),
-            query_params: Vec::new(),
-        }],
-        stream: HttpStreamConfig {
-            kind: None,
-            codec: HttpStreamCodec::Ndjson,
-        },
-        security,
-        deprecated,
-        request_params: vec![value],
-        response_params: Vec::new(),
-        return_type: None,
-        signature,
-    })
-}
+    fn set(&self, raw_name: &str, attr: AttributeType<'_>) -> HttpOperation {
+        let name = format!("set_attribute_{raw_name}");
+        let param_name = raw_name.to_case(Case::Snake);
+        let value = HttpParam {
+            name: param_name.clone(),
+            wire_name: raw_name.to_string(),
+            ty: attr.ty.clone(),
+            kind: HttpParamKind::Body,
+            optional: false,
+            flatten: false,
+        };
+        let signature = HttpOperationSignature {
+            params: vec![HttpSignatureParam {
+                name: param_name,
+                ty: attr.ty.clone(),
+                direction: HttpSignatureParamDirection::In,
+                is_optional: false,
+                is_flatten: false,
+                annotations: vec![HttpSignatureParamAnnotation::Body],
+                deprecated: None,
+            }],
+            return_type: None,
+        };
+        base_attribute_operation(AttributeOperationArgs {
+            interface_name: self.interface_name,
+            module_path: self.module_path,
+            name: &name,
+            source: HttpOperationSource::AttributeSet,
+            method: HttpMethod::Post,
+            routes: vec![HttpRoute {
+                path: attribute_path(raw_name),
+                path_params: Vec::new(),
+                query_params: Vec::new(),
+            }],
+            stream: HttpStreamConfig {
+                kind: None,
+                codec: HttpStreamCodec::Ndjson,
+            },
+            security: self.security.clone(),
+            deprecated: self.deprecated.clone(),
+            request_params: vec![value],
+            response_params: Vec::new(),
+            return_type: None,
+            signature,
+        })
+    }
 
-fn attribute_watch_operation(
-    interface_name: &str,
-    module_path: &[String],
-    raw_name: &str,
-    ty: &hir::TypeSpec,
-    security: Option<HttpSecurityProfile>,
-    deprecated: Option<DeprecatedInfo>,
-) -> HttpOperation {
-    let name = format!("watch_attribute_{raw_name}");
-    let signature = HttpOperationSignature {
-        params: Vec::new(),
-        return_type: Some(ty.clone()),
-    };
-    base_attribute_operation(AttributeOperationArgs {
-        interface_name,
-        module_path,
-        name: &name,
-        source: HttpOperationSource::AttributeWatch,
-        method: HttpMethod::Get,
-        routes: vec![HttpRoute {
-            path: default_path(module_path, interface_name, &name),
-            path_params: Vec::new(),
-            query_params: Vec::new(),
-        }],
-        stream: HttpStreamConfig {
-            kind: Some(HttpStreamKind::Server),
-            codec: HttpStreamCodec::Sse,
-        },
-        security,
-        deprecated,
-        request_params: Vec::new(),
-        response_params: Vec::new(),
-        return_type: Some(ty.clone()),
-        signature,
-    })
+    fn watch(&self, raw_name: &str, attr: AttributeType<'_>) -> HttpOperation {
+        let name = format!("watch_attribute_{raw_name}");
+        let signature = HttpOperationSignature {
+            params: Vec::new(),
+            return_type: Some(attr.ty.clone()),
+        };
+        base_attribute_operation(AttributeOperationArgs {
+            interface_name: self.interface_name,
+            module_path: self.module_path,
+            name: &name,
+            source: HttpOperationSource::AttributeWatch,
+            method: HttpMethod::Get,
+            routes: vec![HttpRoute {
+                path: default_path(self.module_path, self.interface_name, &name),
+                path_params: Vec::new(),
+                query_params: Vec::new(),
+            }],
+            stream: HttpStreamConfig {
+                kind: Some(HttpStreamKind::Server),
+                codec: HttpStreamCodec::Sse,
+            },
+            security: self.security.clone(),
+            deprecated: self.deprecated.clone(),
+            request_params: Vec::new(),
+            response_params: Vec::new(),
+            return_type: Some(attr.ty.clone()),
+            signature,
+        })
+    }
 }
 
 fn base_attribute_operation(args: AttributeOperationArgs<'_>) -> HttpOperation {
@@ -265,15 +196,15 @@ fn base_attribute_operation(args: AttributeOperationArgs<'_>) -> HttpOperation {
         signature,
     } = args;
 
-    let http = mapping::build_http_mapping(
+    let http = mapping::build_http_mapping(mapping::HttpMappingInput {
         method,
-        &stream,
-        None,
-        None,
-        &request_params,
-        &response_params,
-        &return_type,
-    );
+        stream: &stream,
+        request_content_type: None,
+        response_content_type: None,
+        request_params: &request_params,
+        response_params: &response_params,
+        return_type: &return_type,
+    });
 
     HttpOperation {
         meta: HttpOperationMeta {
@@ -335,14 +266,14 @@ pub(super) fn project_attribute_group(
         .map_err(ParseError::Message)?;
     let security = effective_security_with_origin(interface_annotations, &attr.annotations)
         .map_err(ParseError::Message)?;
-    let mut operations = project_attribute(
+    let mut operations = AttributeProjection {
         interface_name,
         module_path,
-        attr,
         security,
         deprecated,
-        has_annotation(&attr.annotations, "server_stream"),
-    );
+        emit_watch: has_annotation(&attr.annotations, "server_stream"),
+    }
+    .project(attr);
     for operation in &mut operations {
         operation.meta.cors = cors.clone();
         operation.meta.publication =
