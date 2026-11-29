@@ -1,6 +1,7 @@
 use crate::cli::Cli;
 use crate::driver::ArgsGenerate;
 use crate::error::{IdlcError, IdlcResult};
+use crate::jsonrpc::Plugin;
 use clap::{Args, CommandFactory, Subcommand};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -85,6 +86,8 @@ pub(super) enum GenLang {
     #[cfg(feature = "gen-openrpc")]
     #[command(name = "openrpc", alias = "open-rpc")]
     Openrpc(FilesArgs),
+    #[command(name = "version-map", alias = "version_map", hide = true)]
+    VersionMap(FilesArgs),
     #[command(external_subcommand)]
     External(Vec<OsString>),
 }
@@ -171,38 +174,43 @@ impl ArgsGen {
 impl GenLang {
     fn into_driver_args(self, shared: SharedGenArgs) -> IdlcResult<ArgsGenerate> {
         match self {
-            Self::Hir(args) => Ok(shared.into_plain("hir", args.files)),
-            Self::RestHir(args) => Ok(shared.into_plain("rest-hir", args.files)),
-            Self::JsonRpcHir(args) => Ok(shared.into_plain("jsonrpc-hir", args.files)),
-            Self::TypedAst(args) => Ok(shared.into_plain("typed-ast", args.files)),
+            Self::Hir(args) => Ok(shared.into_plain(Plugin::Hir, args.files)),
+            Self::RestHir(args) => Ok(shared.into_plain(Plugin::RestHir, args.files)),
+            Self::JsonRpcHir(args) => Ok(shared.into_plain(Plugin::JsonRpcHir, args.files)),
+            Self::TypedAst(args) => Ok(shared.into_plain(Plugin::TypedAst, args.files)),
             #[cfg(feature = "gen-rust")]
-            Self::Rust(args) => Ok(shared.into_client_server("rust", args)),
+            Self::Rust(args) => Ok(shared.into_client_server(Plugin::Rust, args)),
             #[cfg(feature = "gen-rust-jsonrpc")]
-            Self::RustJsonRpc(args) => Ok(shared.into_client_server("rust-jsonrpc", args)),
+            Self::RustJsonRpc(args) => Ok(shared.into_client_server(Plugin::RustJsonRpc, args)),
             #[cfg(feature = "gen-rust-axum")]
-            Self::RustAxum(args) => Ok(shared.into_client_server("rust-axum", args)),
+            Self::RustAxum(args) => Ok(shared.into_client_server(Plugin::Axum, args)),
             #[cfg(feature = "gen-rust-axum-adapters")]
-            Self::RustAxumAdapters(args) => Ok(shared.into_plain("rust-axum-adapters", args.files)),
+            Self::RustAxumAdapters(args) => {
+                Ok(shared.into_plain(Plugin::RustAxumAdapters, args.files))
+            }
             #[cfg(feature = "gen-typescript")]
-            Self::Typescript(args) => Ok(shared.into_client_server("typescript", args)),
+            Self::Typescript(args) => Ok(shared.into_client_server(Plugin::Typescript, args)),
             #[cfg(feature = "gen-typescript-rest")]
-            Self::TypescriptRest(args) => Ok(shared.into_client_server("typescript-rest", args)),
+            Self::TypescriptRest(args) => {
+                Ok(shared.into_client_server(Plugin::TypescriptRest, args))
+            }
             #[cfg(feature = "gen-typescript-rest-adapters")]
             Self::TypescriptRestAdapters(args) => {
-                Ok(shared.into_plain("typescript-rest-adapters", args.files))
+                Ok(shared.into_plain(Plugin::TypescriptRestAdapters, args.files))
             }
             #[cfg(feature = "gen-go")]
-            Self::Go(args) => Ok(shared.into_client_server("go", args)),
+            Self::Go(args) => Ok(shared.into_client_server(Plugin::Go, args)),
             #[cfg(feature = "gen-go-rest")]
-            Self::GoRest(args) => Ok(shared.into_client_server("go-rest", args)),
+            Self::GoRest(args) => Ok(shared.into_client_server(Plugin::GoRest, args)),
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(args) => {
-                let mut generate = shared.into_plain("openapi", args.files);
+                let mut generate = shared.into_plain(Plugin::Openapi, args.files);
                 generate.openapi_version = args.version.property();
                 Ok(generate)
             }
             #[cfg(feature = "gen-openrpc")]
-            Self::Openrpc(args) => Ok(shared.into_plain("openrpc", args.files)),
+            Self::Openrpc(args) => Ok(shared.into_plain(Plugin::Openrpc, args.files)),
+            Self::VersionMap(args) => Ok(shared.into_plain(Plugin::VersionMap, args.files)),
             Self::External(values) => shared.into_external(values),
         }
     }
@@ -242,6 +250,7 @@ impl GenLang {
             Self::Openapi(_) => gen_cmd.find_subcommand_mut("openapi"),
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(_) => gen_cmd.find_subcommand_mut("openrpc"),
+            Self::VersionMap(_) => gen_cmd.find_subcommand_mut("version-map"),
             Self::External(_) => None,
         };
         if let Some(subcommand) = subcommand {
@@ -279,15 +288,16 @@ impl GenLang {
             Self::Openapi(_) => "xidlc gen openapi [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(_) => "xidlc gen openrpc [FILES]...",
+            Self::VersionMap(_) => "xidlc gen version-map [FILES]...",
             Self::External(_) => "xidlc gen <lang> [FILES]...",
         }
     }
 }
 
 impl SharedGenArgs {
-    fn into_plain(self, lang: impl Into<String>, files: Vec<PathBuf>) -> ArgsGenerate {
+    fn into_plain(self, plugin: Plugin, files: Vec<PathBuf>) -> ArgsGenerate {
         ArgsGenerate {
-            lang: lang.into(),
+            lang: plugin.canonical_name().to_owned(),
             out_dir: self.out_dir,
             client: false,
             server: true,
@@ -309,19 +319,14 @@ impl SharedGenArgs {
         feature = "gen-go",
         feature = "gen-go-rest",
     ))]
-    fn into_client_server(self, lang: impl Into<String>, args: ClientServerArgs) -> ArgsGenerate {
-        let lang = lang.into();
+    fn into_client_server(self, plugin: Plugin, args: ClientServerArgs) -> ArgsGenerate {
         let (client, server) = if !args.client && !args.server {
-            if lang == "typescript-rest" {
-                (true, false)
-            } else {
-                (false, true)
-            }
+            plugin.default_client_server()
         } else {
             (args.client, args.server)
         };
         ArgsGenerate {
-            lang,
+            lang: plugin.canonical_name().to_owned(),
             out_dir: self.out_dir,
             client,
             server,
@@ -343,6 +348,6 @@ impl SharedGenArgs {
             return Err(IdlcError::fmt("invalid utf-8 generator language"));
         };
         let files = values.map(PathBuf::from).collect::<Vec<_>>();
-        Ok(self.into_plain(lang, files))
+        Ok(self.into_plain(Plugin::from_name(lang), files))
     }
 }

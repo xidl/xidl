@@ -20,7 +20,7 @@ impl<'a> OpenApiFingerprints<'a> {
     /// Prepares the generator with the same inputs used for IDL projection.
     pub(super) fn new(graph: &'a UnitGraph, resolved: &ResolvedInputs) -> IdlcResult<Self> {
         if !cfg!(feature = "gen-openapi") {
-            return Err(IdlcError::fmt(
+            return Err(IdlcError::lock(
                 "version lock: the OpenAPI artifact requires the gen-openapi feature",
             ));
         }
@@ -39,13 +39,13 @@ impl<'a> OpenApiFingerprints<'a> {
     /// Hashes the generated document for one version and the schemas it references.
     pub(super) fn fingerprint(&mut self, version: &str) -> IdlcResult<String> {
         let root = self.graph.units().last().ok_or_else(|| {
-            IdlcError::fmt("version lock: OpenAPI generation requires one root unit")
+            IdlcError::lock("version lock: OpenAPI generation requires one root unit")
         })?;
         let mut props = self.props.clone();
         props.insert(API_VERSION_PROPERTY.to_owned(), version.into());
         let files = self.generator.generate_unit(self.graph, root, props)?;
         let [file] = files.as_slice() else {
-            return Err(IdlcError::fmt(format!(
+            return Err(IdlcError::lock(format!(
                 "version lock: expected one OpenAPI artifact for version '{version}'"
             )));
         };
@@ -64,7 +64,7 @@ impl<'a> OpenApiFingerprints<'a> {
                 return Ok(None);
             };
             if matches.next().is_some() {
-                return Err(IdlcError::fmt(format!(
+                return Err(IdlcError::lock(format!(
                     "version lock: OpenAPI artifact '{document}' matches multiple units"
                 )));
             }
@@ -86,7 +86,7 @@ impl<'a> OpenApiFingerprints<'a> {
 
     fn decode(file: &File) -> IdlcResult<Value> {
         serde_json::from_str(file.content()).map_err(|error| {
-            IdlcError::fmt(format!(
+            IdlcError::lock(format!(
                 "version lock: invalid generated OpenAPI in '{}': {error}",
                 file.path()
             ))

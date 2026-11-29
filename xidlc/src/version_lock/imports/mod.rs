@@ -6,11 +6,10 @@ use self::shared::SharedImport;
 use crate::error::{IdlcError, IdlcResult};
 use crate::fmt::format_idl_source;
 use crate::units::{Unit, UnitGraph};
-use crate::version_diff::VersionDiff;
+use crate::version_diff::LoadedContract;
 use std::collections::{BTreeMap, BTreeSet};
 use xidl_parser::hir::printer::IdlPrinter;
 use xidl_parser::hir::{Definition, ScopedName, Specification, VisitScopedNames};
-use xidl_parser::parser::IncludeResolver;
 use xidl_parser::versioning::VersioningRecord;
 
 type ImportReference = (String, String);
@@ -35,7 +34,7 @@ impl VersionedImport {
             Some(version) => {
                 let id = self.record.resolve_version(version)?;
                 let projected = self.record.project(&self.spec, id)?;
-                Ok(Specification(VersionDiff::unwrap_projected(projected)))
+                Ok(Specification(LoadedContract::unwrap_projected(projected)))
             }
             None => Ok(self.spec.clone()),
         }
@@ -48,11 +47,13 @@ enum Reachable<'a> {
 }
 
 impl ImportedUnits {
-    pub(super) fn load(graph: &UnitGraph, resolver: &mut dyn IncludeResolver) -> IdlcResult<Self> {
-        let (root, dependencies) = graph
-            .units()
-            .split_last()
-            .ok_or_else(|| IdlcError::fmt("version lock: reachability requires a root unit"))?;
+    pub(super) fn load(
+        graph: &UnitGraph,
+        lowered: &BTreeMap<String, Specification>,
+    ) -> IdlcResult<Self> {
+        let (root, dependencies) = graph.units().split_last().ok_or_else(|| {
+            IdlcError::contract("version lock: reachability requires a root unit")
+        })?;
         let mut result = Self {
             root_bindings: Self::bindings(root),
             versioned: BTreeMap::new(),
@@ -75,7 +76,12 @@ impl ImportedUnits {
             }
         }
         for unit in dependencies {
-            let spec = VersionDiff::lower_unit(graph, unit, resolver)?;
+            let spec = lowered.get(unit.prefix()).cloned().ok_or_else(|| {
+                IdlcError::contract(format!(
+                    "version lock: imported unit '{}' was not lowered",
+                    unit.prefix()
+                ))
+            })?;
             let bindings = Self::bindings(unit);
             let path = unit.path().to_owned();
             if let Some(record) = VersioningRecord::analyze(&spec)? {

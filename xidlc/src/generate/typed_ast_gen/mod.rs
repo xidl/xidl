@@ -1,12 +1,23 @@
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 use xidl_parser::hir::ParserProperties;
 
-use crate::driver::lang::Plugin;
-use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir, RpcError};
+use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir, Plugin, RpcError};
 use crate::library::MOUNT_PROPERTY;
 
 pub struct TypedAstGen;
+
+impl TypedAstGen {
+    /// Emits an already-parsed typed AST without parsing the source again.
+    pub(crate) fn emit(
+        &self,
+        typed: &xidl_parser::typed_ast::Specification,
+        input: String,
+    ) -> Result<ArtifactFile, RpcError> {
+        Ok(ArtifactFile {
+            path: input,
+            content: serde_json::to_string(typed)?,
+        })
+    }
+}
 
 impl crate::jsonrpc::Codegen for TypedAstGen {
     fn get_engine_version(&self) -> Result<String, RpcError> {
@@ -30,22 +41,15 @@ impl crate::jsonrpc::Codegen for TypedAstGen {
         let source = required_string_prop(&props, "idl", "typed-ast")?;
         let target_lang = required_string_prop(&props, "target_lang", "typed-ast")?;
 
-        let mounts = props
-            .get(MOUNT_PROPERTY)
-            .and_then(|value| {
-                serde_json::from_value::<BTreeMap<String, PathBuf>>(value.clone()).ok()
-            })
-            .unwrap_or_default();
+        let mounts = crate::library::mounts_from_property(props.get(MOUNT_PROPERTY))
+            .map_err(|err| RpcError::invalid_params(err.to_string()))?;
         let mut resolver = crate::library::include_resolver(&mounts);
         let typed =
             xidl_parser::parser::parser_text_with_resolver(&source, Some(&input), &mut *resolver)
                 .map_err(|err| RpcError::new(format!("typed-ast parser: {err}")))?;
 
         if Plugin::from(target_lang.as_str()) == Plugin::TypedAst {
-            Ok(vec![Artifact::new_file(ArtifactFile {
-                path: input,
-                content: serde_json::to_string(&typed)?,
-            })])
+            Ok(vec![Artifact::new_file(self.emit(&typed, input)?)])
         } else {
             Ok(vec![Artifact::new_hir(ArtifactHir {
                 lang: target_lang,

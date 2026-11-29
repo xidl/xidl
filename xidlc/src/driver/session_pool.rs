@@ -1,6 +1,6 @@
 use crate::driver::generate_session::CodegenSession;
-use crate::driver::lang::Plugin;
 use crate::error::{IdlcError, IdlcResult};
+use crate::jsonrpc::Plugin;
 use std::collections::HashMap;
 use xidl_parser::hir::ParserProperties;
 
@@ -29,22 +29,15 @@ pub(super) struct SessionPool {
 impl SessionPool {
     /// Creates a pool that spawns built-in or external sessions on demand.
     pub(super) fn new() -> Self {
-        Self {
-            sessions: HashMap::new(),
-            properties: HashMap::new(),
-            spawn: Box::new(CodegenSession::spawn),
-        }
+        Self::with_spawner(Box::new(CodegenSession::spawn))
     }
 
-    #[cfg(test)]
-    pub(super) fn with_factory<F>(factory: F) -> Self
-    where
-        F: FnMut(&str) -> IdlcResult<CodegenSession> + Send + Sync + 'static,
-    {
+    /// Creates a pool that spawns sessions through `spawn`.
+    pub(super) fn with_spawner(spawn: Box<dyn SessionSpawner>) -> Self {
         Self {
             sessions: HashMap::new(),
             properties: HashMap::new(),
-            spawn: Box::new(factory),
+            spawn,
         }
     }
 

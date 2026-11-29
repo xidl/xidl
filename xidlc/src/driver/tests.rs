@@ -93,26 +93,28 @@ fn counting_generator(
     counts: Arc<Mutex<SessionCounts>>,
 ) -> Generator {
     let target = lang.to_owned();
-    Generator::with_session_factory(
+    Generator::with_sessions(
         lang.to_owned(),
-        move |session_lang: &str| -> IdlcResult<CodegenSession> {
-            {
-                let mut state = counts.lock().map_err(|err| {
-                    IdlcError::rpc(format!("test session counter poisoned: {err}"))
-                })?;
-                increment(&mut state.spawns, session_lang);
-            }
-            if session_lang == "hir" {
-                CodegenSession::spawn(session_lang)
-            } else {
-                let session_scope = (session_lang == target).then_some(scope).flatten();
-                Ok(fake_session(
-                    session_lang,
-                    session_scope,
-                    Arc::clone(&counts),
-                ))
-            }
-        },
+        SessionPool::with_spawner(Box::new(
+            move |session_lang: &str| -> IdlcResult<CodegenSession> {
+                {
+                    let mut state = counts.lock().map_err(|err| {
+                        IdlcError::rpc(format!("test session counter poisoned: {err}"))
+                    })?;
+                    increment(&mut state.spawns, session_lang);
+                }
+                if session_lang == "hir" {
+                    CodegenSession::spawn(session_lang)
+                } else {
+                    let session_scope = (session_lang == target).then_some(scope).flatten();
+                    Ok(fake_session(
+                        session_lang,
+                        session_scope,
+                        Arc::clone(&counts),
+                    ))
+                }
+            },
+        )),
     )
 }
 
@@ -175,7 +177,7 @@ fn compilation_scope_reuses_the_property_probe_session() {
 fn session_pool_reuses_sessions_for_aliased_language_names() {
     let counts = Arc::new(Mutex::new(SessionCounts::default()));
     let pool_counts = Arc::clone(&counts);
-    let mut pool = SessionPool::with_factory(move |lang: &str| {
+    let mut pool = SessionPool::with_spawner(Box::new(move |lang: &str| {
         {
             let mut state = pool_counts
                 .lock()
@@ -183,7 +185,7 @@ fn session_pool_reuses_sessions_for_aliased_language_names() {
             increment(&mut state.spawns, lang);
         }
         Ok(fake_session(lang, Some("unit"), Arc::clone(&pool_counts)))
-    });
+    }));
 
     let first = pool.properties("go").expect("query canonical properties");
     let second = pool.properties("golang").expect("query aliased properties");
@@ -206,7 +208,7 @@ fn session_pool_reuses_sessions_for_aliased_language_names() {
 fn session_pool_respawns_after_unreclaimed_drop_and_handles_reentrancy() {
     let counts = Arc::new(Mutex::new(SessionCounts::default()));
     let pool_counts = Arc::clone(&counts);
-    let mut pool = SessionPool::with_factory(move |lang: &str| {
+    let mut pool = SessionPool::with_spawner(Box::new(move |lang: &str| {
         {
             let mut state = pool_counts
                 .lock()
@@ -214,7 +216,7 @@ fn session_pool_respawns_after_unreclaimed_drop_and_handles_reentrancy() {
             increment(&mut state.spawns, lang);
         }
         Ok(fake_session(lang, None, Arc::clone(&pool_counts)))
-    });
+    }));
 
     let dropped = pool.checkout("go").expect("first checkout");
     drop(dropped);

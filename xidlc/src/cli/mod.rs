@@ -6,12 +6,13 @@ mod version;
 
 use crate::driver;
 use crate::error::IdlcResult;
-use crate::library::{LibraryLoader, Toolchain};
+use crate::library::{ResolvedInputs, Toolchain};
 use clap::{Args, Parser, Subcommand};
 #[cfg(test)]
 use generate::GenLang;
 use generate::{ArgsGen, FilesArgs};
 use std::ffi::OsString;
+#[cfg(test)]
 use std::path::PathBuf;
 
 /// Top-level command-line interface for `xidlc`.
@@ -53,10 +54,9 @@ enum ImportLang {
 /// A `compiler` range the running binary satisfies keeps the current process;
 /// otherwise the matching release is installed into the toolchain cache and
 /// executed with the same arguments, mirroring its exit status.
-fn switch_toolchain(files: &[PathBuf]) -> IdlcResult<()> {
-    let manifests = LibraryLoader::new().discover(files)?;
+fn switch_toolchain(resolved: &ResolvedInputs) -> IdlcResult<()> {
     let toolchain = Toolchain::new();
-    for loaded in manifests {
+    for loaded in resolved.manifests() {
         let Some(requirement) = loaded.manifest().compiler() else {
             continue;
         };

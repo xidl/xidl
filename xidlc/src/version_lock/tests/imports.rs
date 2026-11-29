@@ -214,3 +214,61 @@ fn explicitly_referenced_import_versions_contribute_idl_evidence() {
         [LockDrift::Changed { version, artifact: None, .. }] if version == "v2"
     ));
 }
+
+#[test]
+fn shared_import_pruning_keeps_exact_nested_declarations() {
+    let dir = tempfile::tempdir().unwrap();
+    let contract = dir.path().join("api.idl");
+    let shared = dir.path().join("shared.idl");
+    std::fs::write(
+        &contract,
+        r#"
+        import "shared.idl";
+        @version enum V { v1 };
+        const long A = shared::outer::SCALE;
+        const long B = shared::outer::Api::LIMIT;
+        struct Root { shared::outer::inner::Used used; };
+        "#,
+    )
+    .unwrap();
+    let source = r#"
+        module outer {
+            const long SCALE = 2;
+            module inner {
+                struct Used { long id; };
+                struct Unused { string note; };
+            };
+            interface Api {
+                const long LIMIT = 3;
+                const long UNUSED = 9;
+                inner::Used get();
+            };
+        };
+        struct UnusedTop { string note; };
+    "#;
+    std::fs::write(&shared, source).unwrap();
+    let fingerprint = || {
+        VersionLock::from_file(&contract)
+            .unwrap()
+            .document(|_| false)
+            .unwrap()
+    };
+    let original = fingerprint();
+
+    let unrelated = source
+        .replace("string note", "long note")
+        .replace("const long UNUSED = 9;", "const long UNUSED = 11;")
+        + "struct Other { long value; };\n";
+    std::fs::write(&shared, unrelated).unwrap();
+    assert_eq!(fingerprint().versions, original.versions);
+
+    std::fs::write(&shared, source.replace("long id", "string id")).unwrap();
+    assert_ne!(fingerprint().versions, original.versions);
+
+    std::fs::write(
+        &shared,
+        source.replace("const long SCALE = 2;", "const long SCALE = 4;"),
+    )
+    .unwrap();
+    assert_ne!(fingerprint().versions, original.versions);
+}

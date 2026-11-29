@@ -1,6 +1,7 @@
 //! Opt-in whole-compilation generation, reusing the ordinary semantic stage.
 
 use super::File;
+use super::properties::GenerationProperties;
 use super::session_pool::SessionPool;
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::hir_gen::HirGen;
@@ -8,7 +9,7 @@ use crate::jsonrpc::{
     Artifact, COMPILATION_FORMAT, CodegenInput, CompilationInput, CompilationUnit, UnitImport,
     VersionInput,
 };
-use crate::units::{IMPORT_PROPERTY, UNIT_PATH_PROPERTY, Unit, UnitGraph};
+use crate::units::{Unit, UnitGraph};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use xidl_parser::hir::ParserProperties;
@@ -70,22 +71,19 @@ impl<'a> CompilationGeneration<'a> {
         &self,
         graph: &UnitGraph,
         unit: &Unit,
-        mut props: ParserProperties,
+        props: ParserProperties,
     ) -> IdlcResult<CompilationUnit> {
         let input = unit.generation_input();
         let path = input.to_string_lossy().into_owned();
-        if !self.roots.contains(&std::fs::canonicalize(unit.file())?) {
+        let canonical = std::fs::canonicalize(unit.file())?;
+        let is_root = self.roots.contains(&canonical);
+        let mut props = props;
+        if !is_root {
             props.remove(xidl_parser::versioning::API_VERSION_PROPERTY);
             props.remove(xidl_parser::versioning::API_VERSIONS_PROPERTY);
         }
-        props.insert("idl".into(), unit.source().into());
-        props.insert("target_lang".into(), self.lang.into());
-        props.insert(IMPORT_PROPERTY.into(), graph.import_property(unit));
-        props.insert(UNIT_PATH_PROPERTY.into(), unit.path().into());
-        props.insert(
-            xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY.into(),
-            serde_json::to_value(graph.integer_imports(unit))?,
-        );
+        let mut props = GenerationProperties::metadata(self.lang, unit.source(), props);
+        GenerationProperties::apply_unit_imports(graph, unit, &mut props)?;
         let artifacts =
             HirGen.generate_typed_ast(unit.typed_ast().clone(), unit.source(), path, props)?;
         let mut version_map = None;
@@ -114,7 +112,7 @@ impl<'a> CompilationGeneration<'a> {
         }
         Ok(CompilationUnit {
             id: unit.prefix().to_owned(),
-            is_root: self.roots.contains(&std::fs::canonicalize(unit.file())?),
+            is_root,
             imports: serde_json::from_value::<Vec<UnitImport>>(graph.import_property(unit))?,
             version_map,
             inputs,

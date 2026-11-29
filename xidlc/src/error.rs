@@ -22,6 +22,10 @@ pub enum IdlcError {
     Template(String),
     /// RPC/validation error.
     Rpc(String),
+    /// Versioned contract resolution or projection error.
+    Contract(String),
+    /// Version lock file or artifact error.
+    Lock(String),
     /// Formatting error.
     Fmt(String),
     /// Library (`xidl.toml`) resolution error.
@@ -41,9 +45,11 @@ impl fmt::Display for IdlcError {
             Self::Io(err) => write!(f, "{err}"),
             Self::Parse(err) => write!(f, "{err}"),
             Self::Json(err) => write!(f, "{err}"),
-            Self::Template(message) | Self::Rpc(message) | Self::Fmt(message) => {
-                f.write_str(message)
-            }
+            Self::Template(message)
+            | Self::Rpc(message)
+            | Self::Contract(message)
+            | Self::Lock(message)
+            | Self::Fmt(message) => f.write_str(message),
             Self::Library(err) => write!(f, "{err}"),
             Self::Import(err) => write!(f, "{err}"),
             Self::Diagnostics(err) => write!(f, "{err}"),
@@ -72,6 +78,8 @@ impl Error for IdlcError {
             Self::LintFailed
             | Self::Template(_)
             | Self::Rpc(_)
+            | Self::Contract(_)
+            | Self::Lock(_)
             | Self::Fmt(_)
             | Self::CliExit { .. } => None,
         }
@@ -134,6 +142,16 @@ impl IdlcError {
     /// Create an RPC error.
     pub fn rpc(message: impl Into<String>) -> Self {
         Self::Rpc(message.into())
+    }
+
+    /// Create a versioned contract error.
+    pub fn contract(message: impl Into<String>) -> Self {
+        Self::Contract(message.into())
+    }
+
+    /// Create a version lock error.
+    pub fn lock(message: impl Into<String>) -> Self {
+        Self::Lock(message.into())
     }
 
     /// Create a formatting error.

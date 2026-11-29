@@ -458,7 +458,7 @@ pub struct PluginClient {
 }
 
 impl PluginClient {
-    pub fn spawn(exe: &str) -> std::io::Result<Self> {
+    pub fn spawn(exe: &str) -> Result<Self, RpcError> {
         use std::process::Stdio;
         let mut child = std::process::Command::new(exe)
             .stdin(Stdio::piped())
@@ -470,7 +470,9 @@ impl PluginClient {
         Ok(Self {
             child,
             stdin,
-            stdout: std::io::BufReader::new(stdout.expect("piped stdout")),
+            stdout: std::io::BufReader::new(
+                stdout.ok_or_else(|| RpcError::new("plugin process has no piped stdout"))?,
+            ),
             next_id: 1,
         })
     }

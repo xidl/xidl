@@ -67,6 +67,11 @@ pub enum LibraryError {
         /// Patterns that were searched.
         patterns: Vec<String>,
     },
+    /// The generator property that carries dependency mounts is malformed.
+    Mount {
+        /// Why the property was rejected.
+        reason: String,
+    },
 }
 
 impl fmt::Display for LibraryError {
@@ -114,6 +119,7 @@ impl fmt::Display for LibraryError {
                 dir.display(),
                 patterns.join(", ")
             ),
+            Self::Mount { reason } => write!(f, "invalid dependency mounts: {reason}"),
         }
     }
 }
@@ -129,7 +135,8 @@ impl Error for LibraryError {
             | Self::Command { .. }
             | Self::Toolchain { .. }
             | Self::CacheRoot
-            | Self::NoInputs { .. } => None,
+            | Self::NoInputs { .. }
+            | Self::Mount { .. } => None,
         }
     }
 }
