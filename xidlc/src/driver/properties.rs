@@ -1,0 +1,46 @@
+//! Shared generator-property assembly for unit and compilation generation.
+
+use crate::error::IdlcResult;
+use crate::units::{IMPORT_PROPERTY, UNIT_PATH_PROPERTY, Unit, UnitGraph};
+use xidl_parser::hir::ParserProperties;
+use xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY;
+
+/// Assembles the metadata and import facts every generation mode shares.
+pub(super) struct GenerationProperties;
+
+impl GenerationProperties {
+    /// Adds the compiler and target metadata to `props`.
+    pub(super) fn metadata(lang: &str, source: &str, props: ParserProperties) -> ParserProperties {
+        let mut metadata = ParserProperties::from([
+            ("idl".to_owned(), source.into()),
+            ("target_lang".to_owned(), lang.into()),
+            (
+                "xidlc_version".to_owned(),
+                option_env!("XIDLC_VERSION")
+                    .unwrap_or(env!("CARGO_PKG_VERSION"))
+                    .into(),
+            ),
+            (
+                "xidlc_shorthash".to_owned(),
+                option_env!("XIDLC_GIT_HASH").unwrap_or("unknown").into(),
+            ),
+        ]);
+        metadata.extend(props);
+        metadata
+    }
+
+    /// Adds the imports, integer imports, and unit path of `unit` to `props`.
+    pub(super) fn apply_unit_imports(
+        graph: &UnitGraph,
+        unit: &Unit,
+        props: &mut ParserProperties,
+    ) -> IdlcResult<()> {
+        props.insert(IMPORT_PROPERTY.to_owned(), graph.import_property(unit));
+        props.insert(
+            INTEGER_IMPORTS_PROPERTY.to_owned(),
+            serde_json::to_value(graph.integer_imports(unit))?,
+        );
+        props.insert(UNIT_PATH_PROPERTY.to_owned(), unit.path().into());
+        Ok(())
+    }
+}

@@ -5,8 +5,10 @@
 
 mod compilation;
 mod ipc;
+mod plugin;
 
 pub use compilation::{
     COMPILATION_FORMAT, CompilationInput, CompilationUnit, UnitImport, VersionInput,
 };
 pub use ipc::*;
+pub use plugin::*;

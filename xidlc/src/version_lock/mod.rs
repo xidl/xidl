@@ -9,9 +9,7 @@ mod report;
 mod wire;
 
 use crate::error::{IdlcError, IdlcResult};
-use crate::library::ResolvedInputs;
-use crate::units::UnitGraph;
-use crate::version_diff::VersionDiff;
+use crate::version_diff::LoadedContract;
 use crown::hash::sha256::sum256;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,12 +47,12 @@ impl LockDocument {
     fn requires_relock(&self, path: &Path, force: bool) -> IdlcResult<bool> {
         match self.algorithm_version {
             Some(version) if version == LOCK_ALGORITHM_VERSION => Ok(false),
-            Some(version) if version > LOCK_ALGORITHM_VERSION => Err(IdlcError::fmt(format!(
+            Some(version) if version > LOCK_ALGORITHM_VERSION => Err(IdlcError::lock(format!(
                 "version lock: algorithm_version {version} in '{}' requires a newer compiler",
                 path.display()
             ))),
             _ if force => Ok(true),
-            _ => Err(IdlcError::fmt(format!(
+            _ => Err(IdlcError::lock(format!(
                 "version lock: '{}' uses an older or missing algorithm version; regenerate it with version lock --force",
                 path.display()
             ))),
@@ -79,26 +77,22 @@ pub(crate) struct LockedVersion {
 
 /// Computes and verifies stable per-version fingerprints for a versioned IDL file.
 pub(crate) struct VersionLock {
-    diff: VersionDiff,
+    contract: LoadedContract,
     imported_units: ImportedUnits,
     versions: Option<BTreeSet<String>>,
-    graph: UnitGraph,
-    resolved: ResolvedInputs,
     artifact: Option<VersionArtifact>,
 }
 
 impl VersionLock {
     /// Resolves a versioned IDL contract using the same pipeline as `version diff`.
     pub(crate) fn from_file(path: &Path) -> IdlcResult<Self> {
-        let (diff, graph, resolved) = VersionDiff::load(path)?;
-        let mut resolver = crate::library::include_resolver(resolved.mounts());
-        let imported_units = ImportedUnits::load(&graph, &mut *resolver)?;
+        let contract = LoadedContract::load(path)?;
+        let lowered = contract.lower_import_units()?;
+        let imported_units = ImportedUnits::load(&contract.graph, &lowered)?;
         Ok(Self {
-            diff,
+            contract,
             imported_units,
             versions: None,
-            graph,
-            resolved,
             artifact: None,
         })
     }
@@ -132,7 +126,7 @@ impl VersionLock {
                     && !existing.is_some_and(|document| document.versions.contains_key(*value))
             })
         {
-            return Err(IdlcError::fmt(format!(
+            return Err(IdlcError::lock(format!(
                 "version selection: version '{unknown}' is not declared in the contract"
             )));
         }
@@ -166,7 +160,7 @@ impl VersionLock {
 
     /// Builds a deterministic lock document for the selected versions.
     fn document(&self, needs_openapi: impl Fn(&str) -> bool) -> IdlcResult<LockDocument> {
-        let record = self.diff.record();
+        let record = self.contract.record();
         let parameter_line = match record.parameter() {
             Some(param) => format!("{}:{}", param.location.as_str(), param.name),
             None => "none".to_string(),
@@ -177,9 +171,9 @@ impl VersionLock {
             if !self.selects(&definition.value) {
                 continue;
             }
-            let mut definitions = self.diff.project(version_id)?;
+            let mut definitions = self.contract.project(version_id)?;
             let imports = self.imported_units.canonical(&mut definitions)?;
-            let projection = self.diff.format_projection(definitions)?;
+            let projection = self.contract.format_projection(definitions)?;
             let mut canonical = format!(
                 "xidl-version-lock\nversion-value: {}\nversion-parameter: {}\n---\n{}",
                 definition.value, parameter_line, projection
@@ -191,7 +185,10 @@ impl VersionLock {
             let openapi_fingerprint = if needs_openapi(&definition.value) {
                 let generator = match &mut openapi {
                     Some(generator) => generator,
-                    slot => slot.insert(OpenApiFingerprints::new(&self.graph, &self.resolved)?),
+                    slot => slot.insert(OpenApiFingerprints::new(
+                        &self.contract.graph,
+                        &self.contract.resolved,
+                    )?),
                 };
                 Some(generator.fingerprint(&definition.value)?)
             } else {
@@ -243,7 +240,7 @@ impl VersionLock {
             .filter(|parent| !parent.as_os_str().is_empty());
         if let Some(parent) = parent {
             std::fs::create_dir_all(parent).map_err(|error| {
-                IdlcError::fmt(format!(
+                IdlcError::lock(format!(
                     "version lock: cannot create directory '{}': {error}",
                     parent.display()
                 ))
@@ -267,7 +264,7 @@ impl VersionLock {
         self.validate_selection(&current, Some(&existing))?;
         if self.versions.is_some() {
             let declared: BTreeSet<&str> = self
-                .diff
+                .contract
                 .record()
                 .timeline()
                 .iter()
@@ -290,7 +287,7 @@ impl VersionLock {
         match std::fs::read_to_string(lock_path) {
             Ok(raw) => Self::parse_document(lock_path, &raw).map(Some),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(IdlcError::fmt(format!(
+            Err(error) => Err(IdlcError::lock(format!(
                 "version lock: cannot read '{}': {error}",
                 lock_path.display()
             ))),
@@ -299,7 +296,7 @@ impl VersionLock {
 
     fn read_document(lock_path: &Path) -> IdlcResult<LockDocument> {
         let raw = std::fs::read_to_string(lock_path).map_err(|error| {
-            IdlcError::fmt(format!(
+            IdlcError::lock(format!(
                 "version lock: cannot read '{}': {error}",
                 lock_path.display()
             ))
@@ -309,13 +306,13 @@ impl VersionLock {
 
     fn parse_document(lock_path: &Path, raw: &str) -> IdlcResult<LockDocument> {
         let document: LockDocument = serde_json::from_str(raw).map_err(|error| {
-            IdlcError::fmt(format!(
+            IdlcError::lock(format!(
                 "version lock: invalid JSON in '{}': {error}",
                 lock_path.display()
             ))
         })?;
         if document.schema_version != LOCK_SCHEMA_VERSION {
-            return Err(IdlcError::fmt(format!(
+            return Err(IdlcError::lock(format!(
                 "version lock: unsupported schema_version {} in '{}' (expected {})",
                 document.schema_version,
                 lock_path.display(),
@@ -340,13 +337,13 @@ impl VersionLock {
             let _ = std::fs::remove_file(path);
         });
         std::fs::write(&temp_path, bytes).map_err(|error| {
-            IdlcError::fmt(format!(
+            IdlcError::lock(format!(
                 "version lock: cannot write '{}': {error}",
                 lock_path.display()
             ))
         })?;
         std::fs::rename(&temp_path, lock_path).map_err(|error| {
-            IdlcError::fmt(format!(
+            IdlcError::lock(format!(
                 "version lock: cannot replace '{}': {error}",
                 lock_path.display()
             ))

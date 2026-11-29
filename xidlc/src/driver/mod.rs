@@ -1,11 +1,11 @@
 mod generate;
-pub(crate) mod lang;
 pub use generate::Generator;
 
 mod compilation;
 mod compilation_output;
 mod generate_session;
 mod out_file;
+mod properties;
 mod session_pool;
 
 #[cfg(test)]
@@ -13,16 +13,12 @@ mod tests;
 
 use crate::driver::out_file::OutputTargetTrait;
 use crate::error::IdlcResult;
-use crate::library::{LibraryLoader, MOUNT_PROPERTY};
+use crate::library::{LibraryLoader, MOUNT_PROPERTY, ResolvedInputs};
 use crate::units::UnitGraph;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Generator property selecting the OpenAPI document version.
-///
-/// `auto` (the default) keeps the projection's own choice, `3.1` forces an
-/// OpenAPI 3.1 document. Set by the `openapi` target's `--version` option.
-pub const OPENAPI_VERSION_PROPERTY: &str = "openapi_version";
+pub use crate::jsonrpc::OPENAPI_VERSION_PROPERTY;
 
 #[derive(Debug, Clone)]
 pub struct ArgsGenerate {
@@ -99,18 +95,29 @@ impl Driver {
         args: ArgsGenerate,
         extra_props: HashMap<String, serde_json::Value>,
     ) -> IdlcResult<()> {
-        Self { args, extra_props }.execute()
+        let resolved = LibraryLoader::new().resolve(&args.files)?;
+        Self::run_resolved_with_props(args, resolved, extra_props)
     }
 
-    fn execute(self) -> IdlcResult<()> {
+    /// Runs generation with library inputs already expanded by the CLI.
+    pub fn run_resolved(args: ArgsGenerate, resolved: ResolvedInputs) -> IdlcResult<()> {
+        Self::run_resolved_with_props(args, resolved, HashMap::new())
+    }
+
+    fn run_resolved_with_props(
+        args: ArgsGenerate,
+        resolved: ResolvedInputs,
+        extra_props: HashMap<String, serde_json::Value>,
+    ) -> IdlcResult<()> {
+        Self { args, extra_props }.execute(resolved)
+    }
+
+    fn execute(self, resolved: ResolvedInputs) -> IdlcResult<()> {
         let output = match self.args.dry_run {
             true => out_file::OutputTarget::new_dummy(),
             false => out_file::OutputTarget::new_real(&self.args.out_dir)?,
         };
 
-        // Library arguments are expanded before generation, so a directory
-        // holding `xidl.toml` behaves like the list of files it declares.
-        let resolved = LibraryLoader::new().resolve(&self.args.files)?;
         resolved.check_compiler()?;
 
         let mut generator = generate::Generator::new(self.args.lang.clone());
@@ -147,4 +154,14 @@ impl Driver {
 
         Ok(())
     }
+}
+
+/// Generates target artifacts directly from an in-memory IDL source string.
+pub fn generate_from_source(
+    lang: &str,
+    idl: &str,
+    props: HashMap<String, serde_json::Value>,
+) -> IdlcResult<Vec<File>> {
+    let mut generator = Generator::new(lang.into());
+    generator.generate_from_idl(idl, Path::new("input.idl"), props)
 }

@@ -51,6 +51,23 @@ pub fn include_resolver(
     }
 }
 
+/// Reads dependency mounts from a generator property value.
+///
+/// # Errors
+///
+/// Returns [`LibraryError::Mount`] when the property is present but is not a
+/// `name -> path` object.
+pub fn mounts_from_property(
+    value: Option<&serde_json::Value>,
+) -> Result<BTreeMap<String, PathBuf>, LibraryError> {
+    let Some(value) = value else {
+        return Ok(BTreeMap::new());
+    };
+    serde_json::from_value(value.clone()).map_err(|error| LibraryError::Mount {
+        reason: format!("{MOUNT_PROPERTY} must map package names to paths: {error}"),
+    })
+}
+
 /// Inputs resolved from the command line once every manifest is expanded.
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedInputs {

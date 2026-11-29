@@ -2,8 +2,7 @@ use std::collections::HashMap;
 
 use xidl_parser::hir;
 
-use crate::driver::lang::Plugin;
-use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactJsonRpcHir};
+use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactJsonRpcHir, Plugin};
 
 pub(crate) struct JsonRpcHirCodegen;
 

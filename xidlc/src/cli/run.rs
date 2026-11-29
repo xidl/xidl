@@ -1,4 +1,5 @@
 use super::*;
+use std::path::PathBuf;
 
 impl Cli {
     /// Executes the selected compiler command and preserves its exit contract.
@@ -13,8 +14,9 @@ impl Cli {
                     println!();
                     return Ok(());
                 }
-                switch_toolchain(&args.files)?;
-                driver::Driver::run(args)
+                let resolved = crate::library::LibraryLoader::new().resolve(&args.files)?;
+                switch_toolchain(&resolved)?;
+                driver::Driver::run_resolved(args, resolved)
             }
             Command::Version(args) => args.execute(),
             Command::Fmt(args) => args.execute(),

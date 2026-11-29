@@ -14,8 +14,27 @@
 //   ← {"id":3,"result":[...]}
 //   ← {"id":3,"error":{"message":"..."}}
 //
-// Discriminated payloads use serde externally-tagged enums:
+// Discriminated payloads use serde's adjacent tagging:
+//   #[serde(tag = "kind", content = "value")]
 //   {"kind":"Hir","value":{...}} / {"kind":"File","value":{...}}
+// The tag strings are the Rust variant names below.
+enum ArtifactKind {
+    Hir,
+    RestHir,
+    JsonRpcHir,
+    File,
+};
+
+enum CodegenInputKind {
+    RpcHir,
+    RestHir,
+    JsonRpcHir,
+    Compilation,
+};
+
+struct RpcError {
+    string message;
+};
 @derive(Debug, Clone, Serialize, Deserialize)
 struct ArtifactHir {
     string lang;
@@ -42,7 +61,7 @@ struct ArtifactFile {
     string path;
     string content;
 };
-// kind: Hir | RestHir | JsonRpcHir | File  (serde tag = "kind", content = "value")
+// serde(tag = "kind", content = "value"); kind is an ArtifactKind payload name.
 union Artifact switch (ArtifactKind) {
     case ArtifactKind::Hir:
         ArtifactHir hir;
@@ -53,7 +72,7 @@ union Artifact switch (ArtifactKind) {
     case ArtifactKind::File:
         ArtifactFile file;
 };
-// kind: RpcHir | RestHir | JsonRpcHir | Compilation  (serde tag = "kind", content = "value")
+// serde(tag = "kind", content = "value"); kind is a CodegenInputKind payload name.
 union CodegenInput switch (CodegenInputKind) {
     case CodegenInputKind::RpcHir:
         ::xidl_parser::hir::Specification rpc_hir;

@@ -67,7 +67,7 @@ impl PreparedSource {
         source: &str,
         bindings: &BTreeMap<String, Option<String>>,
     ) -> Result<Self, ImportError> {
-        if bindings.is_empty() {
+        if bindings.is_empty() || !Self::may_contain_reference(source, bindings) {
             return Ok(Self {
                 source: source.to_string(),
                 refs: Vec::new(),
@@ -107,6 +107,18 @@ impl PreparedSource {
             source: qualified,
             refs,
         })
+    }
+
+    /// Cheap conservative check before paying for a second tree-sitter parse.
+    ///
+    /// A scoped reference needs both `::` and an imported prefix in the source.
+    /// Missing either means the file cannot reference an imported unit, so the
+    /// prepared source is identical to the input and its references are empty.
+    fn may_contain_reference(source: &str, bindings: &BTreeMap<String, Option<String>>) -> bool {
+        source.contains("::")
+            && bindings
+                .keys()
+                .any(|prefix| source.contains(prefix.as_str()))
     }
 
     /// The source with every bound version spelled out.

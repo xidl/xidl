@@ -88,7 +88,7 @@ struct ReferenceGraph<'a> {
 
 impl ReferenceGraph<'_> {
     fn unresolved(file: &str, pointer: &str) -> IdlcError {
-        IdlcError::fmt(format!(
+        IdlcError::lock(format!(
             "version lock: OpenAPI reference '{file}#{pointer}' does not resolve to a generated component"
         ))
     }

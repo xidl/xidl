@@ -5,12 +5,11 @@ use xidl_parser::typed_ast;
 use xidl_parser::versioning;
 
 use crate::diagnostic::DiagnosticRunner;
-use crate::driver::lang::Plugin;
 use crate::error::{IdlcError, IdlcResult};
-use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir, ArtifactJsonRpcHir, RpcError};
+use crate::jsonrpc::{
+    Artifact, ArtifactFile, ArtifactHir, ArtifactJsonRpcHir, ArtifactRestHir, Plugin, RpcError,
+};
 use crate::library::MOUNT_PROPERTY;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 /// Built-in HIR stage compiling IDL source into projected IR artifacts.
 pub struct HirGen;
@@ -52,7 +51,7 @@ impl HirGen {
     ) -> IdlcResult<Vec<Artifact>> {
         let target_lang = Self::required_string_prop(&props, "target_lang")
             .map_err(|err| IdlcError::rpc(err.to_string()))?;
-        let mut resolver = include_resolver(&props);
+        let mut resolver = include_resolver(&props)?;
         let diagnostics =
             |error| DiagnosticRunner::new_idl().from_parse_error(source, &input, error);
 
@@ -107,9 +106,10 @@ impl HirGen {
         source: &str,
         input: &str,
         props: &ParserProperties,
-    ) -> xidl_parser::error::ParserResult<typed_ast::Specification> {
-        let mut resolver = include_resolver(props);
+    ) -> IdlcResult<typed_ast::Specification> {
+        let mut resolver = include_resolver(props)?;
         parser_text_with_resolver(source, Some(input), &mut *resolver)
+            .map_err(|error| DiagnosticRunner::new_idl().from_parse_error(source, input, error))
     }
 
     fn required_string_prop(props: &ParserProperties, key: &str) -> Result<String, RpcError> {
@@ -128,12 +128,9 @@ impl HirGen {
 
 /// Picks the include resolver: dependency mounts when the driver supplied any,
 /// and plain filesystem resolution otherwise.
-fn include_resolver(props: &ParserProperties) -> Box<dyn IncludeResolver> {
-    let mounts = props
-        .get(MOUNT_PROPERTY)
-        .and_then(|value| serde_json::from_value::<BTreeMap<String, PathBuf>>(value.clone()).ok())
-        .unwrap_or_default();
-    crate::library::include_resolver(&mounts)
+fn include_resolver(props: &ParserProperties) -> IdlcResult<Box<dyn IncludeResolver>> {
+    let mounts = crate::library::mounts_from_property(props.get(MOUNT_PROPERTY))?;
+    Ok(crate::library::include_resolver(&mounts))
 }
 
 /// Adds the selected API version to the properties seen by the target.
@@ -183,33 +180,15 @@ fn projection_artifact(
                 })
             }
         }
-        ProjectedHir::Http(rest_hir) => {
-            if plugin == Plugin::RestHir {
-                Artifact::new_file(ArtifactFile {
-                    path: input.replace(".idl", ".rest_hir.json"),
-                    content: serde_json::to_string_pretty(&rest_hir)?,
-                })
-            } else {
-                Artifact::new_rest_hir(crate::jsonrpc::ArtifactRestHir {
-                    lang: target_lang.to_string(),
-                    rest_hir,
-                    props,
-                })
-            }
-        }
-        ProjectedHir::JsonRpc(jsonrpc_hir) => {
-            if plugin == Plugin::JsonRpcHir {
-                Artifact::new_file(ArtifactFile {
-                    path: input.replace(".idl", ".jsonrpc_hir.json"),
-                    content: serde_json::to_string_pretty(&jsonrpc_hir)?,
-                })
-            } else {
-                Artifact::new_jsonrpc_hir(ArtifactJsonRpcHir {
-                    lang: target_lang.to_string(),
-                    jsonrpc_hir,
-                    props,
-                })
-            }
-        }
+        ProjectedHir::Http(rest_hir) => Artifact::new_rest_hir(ArtifactRestHir {
+            lang: target_lang.to_string(),
+            rest_hir,
+            props,
+        }),
+        ProjectedHir::JsonRpc(jsonrpc_hir) => Artifact::new_jsonrpc_hir(ArtifactJsonRpcHir {
+            lang: target_lang.to_string(),
+            jsonrpc_hir,
+            props,
+        }),
     })
 }

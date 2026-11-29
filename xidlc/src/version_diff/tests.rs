@@ -26,7 +26,8 @@ fn distinct_versions_with_identical_contracts_have_no_diff() {
         assert_eq!(diff.compare(from, to).unwrap(), None);
     }
     let canonical = diff
-        .formatted_projection(diff.record.resolve_version("v1").unwrap())
+        .contract
+        .formatted_projection(diff.contract.record().resolve_version("v1").unwrap())
         .unwrap();
     assert!(canonical.contains("module models"));
     assert!(canonical.contains("#pragma xidlc package"));
@@ -86,7 +87,8 @@ fn imported_units_are_validated_and_their_binding_is_preserved() {
     .unwrap();
     let diff = VersionDiff::from_file(&root).unwrap();
     let source = diff
-        .formatted_projection(diff.record.resolve_version("v1").unwrap())
+        .contract
+        .formatted_projection(diff.contract.record().resolve_version("v1").unwrap())
         .unwrap();
     assert!(source.contains("import \"timestamp@v1\";"), "{source}");
     assert!(source.contains("timestamp::v1::Instant"), "{source}");
@@ -130,7 +132,8 @@ fn passthrough_annotations_ignore_trivia_and_preserve_quoted_values() {
         second.compare("v1", "v2").unwrap()
     );
     let canonical = first
-        .formatted_projection(first.record.resolve_version("v1").unwrap())
+        .contract
+        .formatted_projection(first.contract.record().resolve_version("v1").unwrap())
         .unwrap();
     assert!(canonical.contains(r#"@rename("a\\b[0]")"#), "{canonical}");
 }

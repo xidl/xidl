@@ -61,7 +61,7 @@ fn forced_31_keeps_stream_schemas_without_32_fields() {
 fn openapi_version_from_props_reads_the_documented_values() {
     let props = |value: &str| {
         HashMap::from([(
-            crate::driver::OPENAPI_VERSION_PROPERTY.to_string(),
+            crate::jsonrpc::OPENAPI_VERSION_PROPERTY.to_string(),
             serde_json::Value::String(value.to_string()),
         )])
     };
@@ -82,7 +82,7 @@ fn openapi_version_from_props_reads_the_documented_values() {
 #[test]
 fn openapi_version_from_props_rejects_unknown_values() {
     let props = HashMap::from([(
-        crate::driver::OPENAPI_VERSION_PROPERTY.to_string(),
+        crate::jsonrpc::OPENAPI_VERSION_PROPERTY.to_string(),
         serde_json::Value::String("3.0".to_string()),
     )]);
     let error = OpenApiVersion::from_props(&props).expect_err("unknown version");

@@ -109,7 +109,7 @@ impl LockCheckReport {
                     });
                 }
                 (Some(_), None) => {
-                    return Err(IdlcError::fmt(format!(
+                    return Err(IdlcError::lock(format!(
                         "version lock: OpenAPI fingerprint was not generated for version '{version}'"
                     )));
                 }

@@ -1,6 +1,7 @@
-use crate::driver::lang::Plugin;
 use crate::error::IdlcResult;
-use crate::jsonrpc::{Artifact, Codegen, CodegenInput, GenerateParams, PluginClient, RpcError};
+use crate::jsonrpc::{
+    Artifact, Codegen, CodegenInput, GenerateParams, Plugin, PluginClient, RpcError,
+};
 use crate::macros::log_info;
 use xidl_parser::hir::ParserProperties;
 
@@ -28,7 +29,6 @@ impl CodegenSession {
         Ok(session)
     }
 
-    #[cfg(test)]
     pub(super) fn from_codegen(generator: Box<dyn Codegen + Send + Sync>) -> Self {
         Self {
             inner: Inner::Builtin(generator),
@@ -74,8 +74,9 @@ impl CodegenSession {
     fn spawn_custom_session(lang: &str) -> IdlcResult<Self> {
         let exe = format!("xidl-{lang}");
         log_info!("{lang} is not a builtin supported language, try spawn {exe}");
-        let client = PluginClient::spawn(&exe)
-            .map_err(|err| std::io::Error::other(format!("cannot find plugin: {lang}, {err}")))?;
+        let client = PluginClient::spawn(&exe).map_err(|err| {
+            crate::error::IdlcError::rpc(format!("cannot find plugin: {lang}, {err}"))
+        })?;
         Ok(Self {
             inner: Inner::External(client),
         })
@@ -124,8 +125,6 @@ impl CodegenSession {
                 )));
             }
         };
-        Ok(Self {
-            inner: Inner::Builtin(generator),
-        })
+        Ok(Self::from_codegen(generator))
     }
 }

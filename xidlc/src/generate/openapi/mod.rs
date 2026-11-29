@@ -88,7 +88,7 @@ impl OpenApiVersion {
     /// Reads the requested version from the generator properties.
     fn from_props(props: &ParserProperties) -> IdlcResult<Self> {
         match props
-            .get(crate::driver::OPENAPI_VERSION_PROPERTY)
+            .get(crate::jsonrpc::OPENAPI_VERSION_PROPERTY)
             .and_then(serde_json::Value::as_str)
         {
             None | Some("auto") => Ok(Self::Auto),
