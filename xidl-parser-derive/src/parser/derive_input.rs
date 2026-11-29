@@ -2,6 +2,7 @@ use super::data::Data;
 use super::derive_field::DeriveField;
 use super::derived_variant::DerivedVariant;
 use super::fields::Fields;
+use super::ts_attr;
 use convert_case::{Case, Casing};
 use syn::LitStr;
 
@@ -18,54 +19,16 @@ pub(crate) struct DeriveInput {
 impl DeriveInput {
     pub(crate) fn from_derive_input(input: &syn::DeriveInput) -> syn::Result<Self> {
         let ident = input.ident.clone();
-        let mut id: Option<String> = None;
-        let mut transparent = false;
-        let mut mark = false;
+        let ts = ts_attr::parse(&input.attrs, "type")?;
+        let id = ts.id;
+        let transparent = ts.transparent;
+        let mark = ts.mark;
 
-        for attr in &input.attrs {
-            if !attr.path().is_ident("ts") {
-                continue;
-            }
-            attr.parse_nested_meta(|meta| {
-                if meta.path.is_ident("id") {
-                    let value = meta.value()?;
-                    let lit: LitStr = value.parse()?;
-                    id = Some(lit.value());
-                } else if meta.path.is_ident("name") {
-                    let value = meta.value()?;
-                    let _: LitStr = value.parse()?;
-                } else if meta.path.is_ident("text") {
-                    if meta.input.peek(syn::Token![=]) {
-                        let value = meta.value()?;
-                        let _: syn::LitBool = value.parse()?;
-                    }
-                } else if meta.path.is_ident("transparent") {
-                    if meta.input.peek(syn::Token![=]) {
-                        let value = meta.value()?;
-                        let lit: syn::LitBool = value.parse()?;
-                        transparent = lit.value();
-                    } else {
-                        transparent = true;
-                    }
-                } else if meta.path.is_ident("mark") {
-                    if meta.input.peek(syn::Token![=]) {
-                        let value = meta.value()?;
-                        let lit: syn::LitBool = value.parse()?;
-                        mark = lit.value();
-                    } else {
-                        mark = true;
-                    }
-                } else {
-                    return Err(meta.error(format!(
-                        "unknown ts attribute `{}`",
-                        meta.path
-                            .get_ident()
-                            .map(|i| i.to_string())
-                            .unwrap_or_default()
-                    )));
-                }
-                Ok(())
-            })?;
+        if mark && matches!(input.data, syn::Data::Enum(_)) {
+            return Err(syn::Error::new_spanned(
+                &input.ident,
+                "variant cannot be marked",
+            ));
         }
 
         let data = match &input.data {

@@ -1,7 +1,7 @@
 //! Bundle backend that runs the `xidlc` compiler in-process.
 
-use crate::builder::GenerateSpec;
 use crate::error::Error;
+use crate::spec::GenerateSpec;
 use xidlc::error::{DiagnosticError, DiagnosticListError, IdlcError};
 
 /// Runs generation by linking the `xidlc` compiler driver into this process.
@@ -10,6 +10,7 @@ pub(crate) struct BundleBackend;
 impl BundleBackend {
     /// Executes the compiler driver for the request and maps errors.
     pub(crate) fn run(&self, spec: &GenerateSpec) -> Result<(), Error> {
+        spec.validate_sides()?;
         let args = xidlc::driver::ArgsGenerate {
             lang: spec.lang.clone(),
             out_dir: spec.out_dir.to_string_lossy().into_owned(),

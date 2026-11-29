@@ -2,6 +2,7 @@
 
 use crate::error::Error;
 use crate::output::StagedOutput;
+use crate::spec::GenerateSpec;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,19 +12,6 @@ use crate::bundle::BundleBackend;
 
 #[cfg(not(feature = "bundle"))]
 use crate::cli::CliBackend;
-
-/// The generation request assembled by [`Builder`] and executed by one backend.
-pub(crate) struct GenerateSpec {
-    pub(crate) lang: String,
-    pub(crate) out_dir: PathBuf,
-    pub(crate) client: bool,
-    pub(crate) server: bool,
-    pub(crate) mock: bool,
-    pub(crate) api_version: Option<String>,
-    pub(crate) api_versions: Option<String>,
-    pub(crate) openapi_version: Option<String>,
-    pub(crate) inputs: Vec<PathBuf>,
-}
 
 /// Configures and runs IDL code generation from a Cargo build script.
 ///
@@ -170,28 +158,18 @@ impl Builder {
         self
     }
 
-    /// Runs the configured generator for the provided IDL input files.
+    /// Generates artifacts for the provided IDL input files.
     ///
-    /// If no output directory was configured with
-    /// [`with_out_dir`](Self::with_out_dir), this method requires Cargo's
-    /// `OUT_DIR` environment variable to be present.
-    ///
-    /// Without the `bundle` feature, generation runs through the `xidlc`
-    /// executable resolved from `PATH`; with `bundle`, the compiler runs
-    /// in-process.
-    ///
-    /// When [`with_output_filename`](Self::with_output_filename) is set, the
-    /// generated artifact is published from a private directory after successful
-    /// code generation. Other calls cannot consume its intermediate files.
+    /// Uses [`with_out_dir`](Self::with_out_dir) or Cargo's `OUT_DIR`, and
+    /// runs `xidlc` from `PATH` unless the `bundle` feature is enabled.
+    /// [`with_output_filename`](Self::with_output_filename) publishes a
+    /// single-file artifact atomically from a private directory.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
-    /// - `OUT_DIR` is required but missing
-    /// - the backend configuration cannot be executed
-    /// - the `xidlc` CLI is missing from `PATH` (default build)
-    /// - code generation fails
-    /// - the requested output rename is unsupported or cannot be completed
+    /// Returns an error when `OUT_DIR` is missing, the backend cannot run,
+    /// the `xidlc` CLI is unavailable, generation fails, or the requested
+    /// output rename cannot be completed.
     pub fn compile(&self, inputs: &[impl AsRef<Path>]) -> Result<(), Error> {
         let out_dir = match &self.out_dir {
             Some(path) => path.clone(),

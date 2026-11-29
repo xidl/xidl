@@ -6,26 +6,25 @@ mod sse;
 mod writer;
 
 pub use bidi::BidiClientStream;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 pub use bidi::BidiServerStream;
-#[cfg(all(not(tarpaulin_include), feature = "server"))]
+#[cfg(feature = "router")]
 pub use bidi::open_bidi_server;
-#[cfg(not(tarpaulin_include))]
 pub use bidi::{open_bidi_client, open_bidi_client_with_headers};
 #[cfg(feature = "client")]
 pub use bytes::open_byte_stream;
 pub use bytes::{ByteReader, boxed_bytes};
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 pub use bytes::{byte_stream_response, decode_bytes_body};
 pub use lifecycle::{StreamError, StreamException, StreamFailure, StreamOutcome};
 pub use ndjson::boxed_ndjson;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 pub use ndjson::decode_ndjson_body;
 #[cfg(feature = "client")]
 pub use ndjson::encode_ndjson_body;
 #[cfg(feature = "client")]
 pub use sse::open_sse;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 pub use sse::sse_response;
 pub use sse::{Reader, boxed_sse};
 pub use writer::ClientStreamWriter;

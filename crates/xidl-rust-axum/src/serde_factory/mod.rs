@@ -9,6 +9,7 @@ enum SerdeKind {
     #[cfg(feature = "msgpack")]
     Msgpack,
     Plain,
+    Unsupported,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,11 +32,23 @@ impl SerializeFactory {
     /// Supported values are `application/json`,
     /// `application/x-www-form-urlencoded`, `text/plain`, and
     /// `application/msgpack` when the `msgpack` feature is enabled.
+    /// Unsupported values defer the failure to [`to_vec`](Self::to_vec);
+    /// use [`try_new`](Self::try_new) for eager validation.
     pub const fn new(mime: &'static str) -> Self {
         Self {
             mime,
-            kind: supported_kind_from_mime(mime),
+            kind: match supported_kind_from_mime(mime) {
+                Some(kind) => kind,
+                None => SerdeKind::Unsupported,
+            },
         }
+    }
+
+    /// Creates a serializer, rejecting unsupported MIME types.
+    pub fn try_new(mime: &'static str) -> Result<Self> {
+        let kind = supported_kind_from_mime(mime)
+            .ok_or_else(|| Error::new(415, format!("unsupported mime type: {mime}")))?;
+        Ok(Self { mime, kind })
     }
 
     /// Returns the configured MIME type.
@@ -60,6 +73,10 @@ impl SerializeFactory {
             SerdeKind::Plain => serde_plain::to_string(value)
                 .map(|value| value.into_bytes())
                 .map_err(|err| Error::new(500, format!("serialize {} failed: {err}", self.mime))),
+            SerdeKind::Unsupported => Err(Error::new(
+                415,
+                format!("serialize unsupported mime type: {}", self.mime),
+            )),
         }
     }
 }
@@ -83,8 +100,18 @@ impl DeserializeFactory {
     pub const fn new(mime: &'static str) -> Self {
         Self {
             mime,
-            kind: supported_kind_from_mime(mime),
+            kind: match supported_kind_from_mime(mime) {
+                Some(kind) => kind,
+                None => SerdeKind::Unsupported,
+            },
         }
+    }
+
+    /// Creates a deserializer, rejecting unsupported MIME types.
+    pub fn try_new(mime: &'static str) -> Result<Self> {
+        let kind = supported_kind_from_mime(mime)
+            .ok_or_else(|| Error::new(415, format!("unsupported mime type: {mime}")))?;
+        Ok(Self { mime, kind })
     }
 
     /// Returns the configured MIME type.
@@ -113,30 +140,32 @@ impl DeserializeFactory {
                     Error::new(400, format!("deserialize {} failed: {err}", self.mime))
                 })
             }
+            SerdeKind::Unsupported => Err(Error::new(
+                415,
+                format!("deserialize unsupported mime type: {}", self.mime),
+            )),
         }
     }
 }
 
-const fn supported_kind_from_mime(mime: &str) -> SerdeKind {
+const fn supported_kind_from_mime(mime: &str) -> Option<SerdeKind> {
     if eq_ignore_ascii_case(mime, crate::http::ContentType::Json.as_str()) {
-        SerdeKind::Json
+        Some(SerdeKind::Json)
     } else if eq_ignore_ascii_case(mime, "application/x-www-form-urlencoded") {
-        SerdeKind::Form
+        Some(SerdeKind::Form)
     } else if eq_ignore_ascii_case(mime, crate::http::ContentType::Text.as_str()) {
-        SerdeKind::Plain
-    } else if cfg!(feature = "msgpack") && eq_ignore_ascii_case(mime, "application/msgpack") {
+        Some(SerdeKind::Plain)
+    } else if eq_ignore_ascii_case(mime, "application/msgpack") {
         #[cfg(feature = "msgpack")]
         {
-            SerdeKind::Msgpack
+            Some(SerdeKind::Msgpack)
         }
         #[cfg(not(feature = "msgpack"))]
         {
-            panic!("unsupported mime type")
+            None
         }
-    } else if eq_ignore_ascii_case(mime, "application/msgpack") {
-        panic!("unsupported mime type")
     } else {
-        panic!("unsupported mime type")
+        None
     }
 }
 

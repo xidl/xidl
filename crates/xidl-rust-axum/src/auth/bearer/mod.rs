@@ -1,59 +1,13 @@
 #[cfg(feature = "router")]
 use axum_extra::headers::{Error as HeaderError, Header};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use http::HeaderMap;
 #[cfg(feature = "router")]
 use http::HeaderValue;
+#[cfg(feature = "router")]
 use http::header::AUTHORIZATION;
 #[cfg(feature = "router")]
 use http::header::HeaderName;
 
-/// Parsed HTTP Basic auth credentials.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct BasicAuth {
-    /// Username portion of the credential.
-    pub username: String,
-    /// Optional password portion of the credential.
-    pub password: Option<String>,
-}
-
-/// Errors returned while parsing Basic auth credentials.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BasicAuthError {
-    /// No `Authorization` header was present.
-    Missing,
-    /// The header existed but was malformed.
-    Invalid,
-}
-
-/// Extracts Basic auth credentials from request headers.
-pub fn extract_basic_auth(headers: &HeaderMap) -> Result<BasicAuth, BasicAuthError> {
-    let value = headers.get(AUTHORIZATION).ok_or(BasicAuthError::Missing)?;
-    let value = value.to_str().map_err(|_| BasicAuthError::Invalid)?;
-    parse_basic_auth(value)
-}
-
-/// Parses an `Authorization: Basic ...` header value.
-pub fn parse_basic_auth(value: &str) -> Result<BasicAuth, BasicAuthError> {
-    let value = value.trim();
-    let (scheme, token) = value.split_once(' ').ok_or(BasicAuthError::Invalid)?;
-    if !scheme.eq_ignore_ascii_case("Basic") {
-        return Err(BasicAuthError::Invalid);
-    }
-    if token.is_empty() {
-        return Err(BasicAuthError::Invalid);
-    }
-    let decoded = STANDARD
-        .decode(token.as_bytes())
-        .map_err(|_| BasicAuthError::Invalid)?;
-    let decoded = String::from_utf8(decoded).map_err(|_| BasicAuthError::Invalid)?;
-    let (username, password) = match decoded.split_once(':') {
-        Some((user, pass)) => (user.to_string(), Some(pass.to_string())),
-        None => (decoded, None),
-    };
-    Ok(BasicAuth { username, password })
-}
+pub use crate::auth::basic::{BasicAuth, BasicAuthError, extract_basic_auth, parse_basic_auth};
 
 /// Serializable bearer token payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

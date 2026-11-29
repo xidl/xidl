@@ -31,7 +31,7 @@ pub use client::{Client, ClientAuthRequirement};
 mod server;
 #[cfg(feature = "server")]
 /// Server-side builder for listening on native HTTP connections.
-pub use server::Server;
+pub use server::{Server, ServerBuilder};
 
 #[cfg(feature = "router")]
 mod service;
