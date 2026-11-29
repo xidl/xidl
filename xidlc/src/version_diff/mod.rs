@@ -6,7 +6,7 @@ use similar::TextDiff;
 use std::collections::BTreeMap;
 use std::path::Path;
 use xidl_parser::hir::printer::IdlPrinter;
-use xidl_parser::hir::{Definition, ParserProperties, Pragma, Specification};
+use xidl_parser::hir::{Definition, ParserProperties, Specification};
 use xidl_parser::pipeline::Pipeline;
 use xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY;
 use xidl_parser::versioning::{VersionId, VersioningRecord};
@@ -89,9 +89,7 @@ impl LoadedContract {
 
     /// Builds the declarations retained in a canonical projection.
     pub(crate) fn project(&self, version: VersionId) -> IdlcResult<Vec<Definition>> {
-        Ok(Self::unwrap_projected(
-            self.record.project(&self.spec, version)?,
-        ))
+        Ok(self.record.project_unwrapped(&self.spec, version)?)
     }
 
     /// Formats already-projected declarations with their import statements.
@@ -103,21 +101,6 @@ impl LoadedContract {
     /// Formats a canonical projection for `version`.
     pub(crate) fn formatted_projection(&self, version: VersionId) -> IdlcResult<String> {
         self.format_projection(self.project(version)?)
-    }
-
-    /// Removes the artifact wrapper around a projected contract.
-    pub(crate) fn unwrap_projected(projected: Specification) -> Vec<Definition> {
-        // Projection's outer module and document version identify an artifact,
-        // while the diff header or lock metadata already identifies each side.
-        let mut definitions = Vec::new();
-        for definition in projected.0 {
-            match definition {
-                Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) => {}
-                Definition::ModuleDcl(module) => definitions.extend(module.definition),
-                definition => definitions.push(definition),
-            }
-        }
-        definitions
     }
 
     /// Lowers a unit with its resolved integer declarations and includes.
