@@ -3,8 +3,8 @@
 use super::super::helpers::descriptor;
 use super::super::model::{TypeParts, TypeSurface};
 use super::render::{
-    declarator_facts, declarator_ident, join, render_bitfield_type, render_element_type,
-    render_scoped_name, render_switch_type, render_type,
+    declarator_facts, join, render_bitfield_type, render_element_type, render_scoped_name,
+    render_switch_type, render_type,
 };
 use crate::hir::{
     self, Definition, Specification, TypeDcl, VisitScopedNames, effective_wire_name, is_skipped,
@@ -59,7 +59,7 @@ fn collect_definitions(
             Definition::TypeDcl(TypeDcl::TypedefDcl(value)) => {
                 for declarator in &value.decl {
                     types.insert(
-                        join(parent, declarator_ident(declarator)),
+                        join(parent, declarator.name()),
                         TypeSurface {
                             kind: "typedef".to_string(),
                             details: typedef_details(value, declarator),
@@ -115,7 +115,7 @@ fn collect_interface_types(
                     TypeDcl::TypedefDcl(value) => {
                         for declarator in &value.decl {
                             types.insert(
-                                join(&interface_path, declarator_ident(declarator)),
+                                join(&interface_path, declarator.name()),
                                 TypeSurface {
                                     kind: "typedef".to_string(),
                                     details: typedef_details(value, declarator),
@@ -199,7 +199,7 @@ fn collect_constr(
                 .case
                 .iter()
                 .filter_map(|case| {
-                    let ident = declarator_ident(&case.element.value).to_string();
+                    let ident = case.element.value.name().to_string();
                     if is_skipped(&case.element.annotations) {
                         return None;
                     }
@@ -335,7 +335,7 @@ fn collect_members(
                 .map(move |declarator| (member, declarator))
         })
         .map(|(member, declarator)| {
-            let ident = declarator_ident(declarator).to_string();
+            let ident = declarator.name().to_string();
             let wire = effective_wire_name(&ident, &member.annotations, container_annotations);
             let mut facts = declarator_facts(declarator);
             facts.insert("type".to_string(), Value::String(render_type(&member.ty)));

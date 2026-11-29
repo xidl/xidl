@@ -1,7 +1,7 @@
 //! Projection of structs, unions, enums, bitmasks and forward declarations.
 
 use super::super::lifecycle::{Availability, SiteKind, availability};
-use super::super::paths::{declarator_name, join};
+use super::super::paths::join;
 use super::projector::Projector;
 use super::strip_annotations;
 use crate::error::ParserResult;
@@ -178,7 +178,7 @@ impl<'a> Projector<'a> {
         self.touch_switch_type(&mut switch, &here);
         let mut cases = Vec::new();
         for case in &value.case {
-            let case_path = join(&here, &declarator_name(&case.element.value));
+            let case_path = join(&here, case.element.value.name());
             let site = self.site(
                 &case_path,
                 &here,

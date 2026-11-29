@@ -1,6 +1,4 @@
-use super::{
-    Annotation, BinaryOperator, ConstExpr, IntegerLiteral, IntegerSign, Literal, UnaryOperator,
-};
+use super::Annotation;
 
 #[cfg(test)]
 mod tests;
@@ -118,7 +116,7 @@ pub(super) fn from_builtin_annotation(
 }
 
 fn const_expr(value: crate::typed_ast::ConstExpr) -> String {
-    render_hir_const_expr(&value.into())
+    super::ConstExpr::from(value).render_annotation()
 }
 
 fn positive_int_const(value: crate::typed_ast::PositiveIntConst) -> String {
@@ -136,56 +134,4 @@ fn integer_literal(value: crate::typed_ast::IntegerLiteral) -> String {
 
 fn boolean_literal(value: crate::typed_ast::BooleanLiteral) -> String {
     value.as_bool().to_string()
-}
-
-fn render_hir_const_expr(expr: &ConstExpr) -> String {
-    match expr {
-        ConstExpr::ScopedName(value) => {
-            let prefix = if value.is_root { "::" } else { "" };
-            format!("{prefix}{}", value.name.join("::"))
-        }
-        ConstExpr::Literal(value) => render_literal(value),
-        ConstExpr::UnaryExpr(op, value) => {
-            let op = match op {
-                UnaryOperator::Add => "+",
-                UnaryOperator::Sub => "-",
-                UnaryOperator::Not => "~",
-            };
-            format!("({op}{})", render_hir_const_expr(value))
-        }
-        ConstExpr::BinaryExpr(op, left, right) => {
-            let op = match op {
-                BinaryOperator::Or => "|",
-                BinaryOperator::Xor => "^",
-                BinaryOperator::And => "&",
-                BinaryOperator::LeftShift => "<<",
-                BinaryOperator::RightShift => ">>",
-                BinaryOperator::Add => "+",
-                BinaryOperator::Sub => "-",
-                BinaryOperator::Mult => "*",
-                BinaryOperator::Div => "/",
-                BinaryOperator::Mod => "%",
-            };
-            format!(
-                "({} {op} {})",
-                render_hir_const_expr(left),
-                render_hir_const_expr(right)
-            )
-        }
-    }
-}
-
-fn render_literal(value: &Literal) -> String {
-    match value {
-        Literal::IntegerLiteral(IntegerLiteral(value)) => value.clone(),
-        Literal::FloatingPtLiteral(value) => {
-            let sign = value.sign.as_ref().map(IntegerSign::as_str).unwrap_or("");
-            format!("{}{}.{}", sign, value.integer.0, value.fraction.0)
-        }
-        Literal::CharLiteral(value)
-        | Literal::WideCharacterLiteral(value)
-        | Literal::StringLiteral(value)
-        | Literal::WideStringLiteral(value) => value.clone(),
-        Literal::BooleanLiteral(value) => value.to_string(),
-    }
 }

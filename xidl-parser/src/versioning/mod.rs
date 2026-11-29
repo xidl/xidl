@@ -34,7 +34,7 @@ use lifecycle::VersionVisitor as _;
 
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::{ParseError, ParserResult};
-use crate::hir::{ParserProperties, Specification, VersionParameter};
+use crate::hir::{Definition, ParserProperties, Pragma, Specification, VersionParameter};
 /// One versioning error together with its logical declaration path.
 pub(crate) struct VersioningDiagnostic {
     pub(crate) location: String,
@@ -205,6 +205,26 @@ impl VersioningRecord {
             &crate::semantic::IntegerImports::default(),
         )?;
         Ok(projected)
+    }
+
+    /// Projects declarations for `version` without the artifact wrapper.
+    ///
+    /// The returned definitions omit the outer version module and the
+    /// `XidlcOpenApiVersion` pragma while retaining other top-level pragmas.
+    pub fn project_unwrapped(
+        &self,
+        spec: &Specification,
+        version: VersionId,
+    ) -> ParserResult<Vec<Definition>> {
+        let mut definitions = Vec::new();
+        for definition in self.project(spec, version)?.0 {
+            match definition {
+                Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) => {}
+                Definition::ModuleDcl(module) => definitions.extend(module.definition),
+                definition => definitions.push(definition),
+            }
+        }
+        Ok(definitions)
     }
 
     /// Projects source declarations before evaluating constants or array sizes.

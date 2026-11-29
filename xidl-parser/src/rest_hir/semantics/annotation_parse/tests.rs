@@ -9,31 +9,6 @@ fn int(value: &str) -> ConstExpr {
 }
 
 #[test]
-fn parse_raw_params_handles_nested_values() {
-    assert_eq!(parse_raw_params(""), Vec::<(String, String)>::new());
-    assert_eq!(
-        parse_raw_params(r#""city-id""#),
-        vec![("value".to_string(), "city-id".to_string())]
-    );
-    assert_eq!(
-        parse_raw_params(r#"name="X-Trace", scopes=["read","write"], value='literal'"#),
-        vec![
-            ("name".to_string(), "X-Trace".to_string()),
-            ("scopes".to_string(), "[\"read\",\"write\"]".to_string()),
-            ("value".to_string(), "literal".to_string()),
-        ]
-    );
-}
-
-#[test]
-fn trim_quotes_only_accepts_balanced_single_or_double_quotes() {
-    assert_eq!(trim_quotes(r#""hello""#).as_deref(), Some("hello"));
-    assert_eq!(trim_quotes("'world'").as_deref(), Some("world"));
-    assert_eq!(trim_quotes("plain"), None);
-    assert_eq!(trim_quotes("'unterminated"), None);
-}
-
-#[test]
 fn render_const_expr_covers_scoped_names_literals_unary_and_binary_ops() {
     let scoped = ConstExpr::ScopedName(ScopedName {
         name: vec!["MyModule".to_string(), "MyValue".to_string()],

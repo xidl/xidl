@@ -115,24 +115,12 @@ impl HttpException {
         module_path: &[String],
         scoped: &hir::ScopedName,
     ) -> Option<&'a HttpException> {
-        let ident = scoped.name.last()?;
-        let prefix = &scoped.name[..scoped.name.len() - 1];
-        if scoped.is_root {
-            return exceptions
+        scoped.resolve_in_scope(module_path, |candidate| {
+            let (ident, prefix) = candidate.split_last()?;
+            exceptions
                 .iter()
-                .find(|e| &e.ident == ident && e.module_path.as_slice() == prefix);
-        }
-        let depth = module_path.len();
-        for skip in (0..=depth).rev() {
-            let scope = &module_path[..skip];
-            if let Some(found) = exceptions
-                .iter()
-                .find(|e| &e.ident == ident && e.module_path.iter().eq(scope.iter().chain(prefix)))
-            {
-                return Some(found);
-            }
-        }
-        None
+                .find(|e| &e.ident == ident && e.module_path.as_slice() == prefix)
+        })
     }
 }
 

@@ -73,6 +73,69 @@ pub struct DecNumber(pub String);
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PositiveIntConst(pub ConstExpr);
 
+impl Literal {
+    /// Renders the literal exactly as stored in HIR.
+    pub(crate) fn render_lexical(&self) -> String {
+        match self {
+            Self::IntegerLiteral(value) => value.0.clone(),
+            Self::FloatingPtLiteral(value) => {
+                let sign = value.sign.as_ref().map(IntegerSign::as_str).unwrap_or("");
+                format!("{}{}.{}", sign, value.integer.0, value.fraction.0)
+            }
+            Self::CharLiteral(value)
+            | Self::WideCharacterLiteral(value)
+            | Self::StringLiteral(value)
+            | Self::WideStringLiteral(value) => value.clone(),
+            Self::BooleanLiteral(value) => value.to_string(),
+        }
+    }
+}
+
+impl ConstExpr {
+    /// Renders an annotation expression with a custom scoped-name renderer.
+    pub(crate) fn render_with<F>(&self, render_scoped: &F) -> String
+    where
+        F: Fn(&ScopedName) -> String,
+    {
+        match self {
+            Self::ScopedName(value) => render_scoped(value),
+            Self::Literal(value) => value.render_lexical(),
+            Self::UnaryExpr(operator, value) => {
+                let operator = match operator {
+                    UnaryOperator::Add => "+",
+                    UnaryOperator::Sub => "-",
+                    UnaryOperator::Not => "~",
+                };
+                format!("({operator}{})", value.render_with(render_scoped))
+            }
+            Self::BinaryExpr(operator, left, right) => {
+                let operator = match operator {
+                    BinaryOperator::Or => "|",
+                    BinaryOperator::Xor => "^",
+                    BinaryOperator::And => "&",
+                    BinaryOperator::LeftShift => "<<",
+                    BinaryOperator::RightShift => ">>",
+                    BinaryOperator::Add => "+",
+                    BinaryOperator::Sub => "-",
+                    BinaryOperator::Mult => "*",
+                    BinaryOperator::Div => "/",
+                    BinaryOperator::Mod => "%",
+                };
+                format!(
+                    "({} {operator} {})",
+                    left.render_with(render_scoped),
+                    right.render_with(render_scoped)
+                )
+            }
+        }
+    }
+
+    /// Renders an annotation expression with canonical HIR scoped names.
+    pub(crate) fn render_annotation(&self) -> String {
+        self.render_with(&ScopedName::idl_name)
+    }
+}
+
 pub fn const_expr_to_i64(expr: &ConstExpr) -> Option<i64> {
     match expr {
         ConstExpr::Literal(Literal::IntegerLiteral(lit)) => parse_int_literal(lit),

@@ -258,6 +258,39 @@ impl AnnotationKind {
     pub fn is_lifecycle(self) -> bool {
         matches!(self, Self::Version | Self::Added | Self::Removed)
     }
+
+    /// Whether this annotation participates in HTTP/REST projection.
+    pub fn is_http(self) -> bool {
+        matches!(
+            self,
+            Self::Http
+                | Self::Get
+                | Self::Post
+                | Self::Put
+                | Self::Patch
+                | Self::Delete
+                | Self::Head
+                | Self::Options
+                | Self::Path
+                | Self::Query
+                | Self::Header
+                | Self::Cookie
+                | Self::Body
+                | Self::Flatten
+                | Self::HttpBasic
+                | Self::HttpBearer
+                | Self::ApiKey
+                | Self::NoSecurity
+                | Self::Request
+                | Self::Response
+                | Self::ServerStream
+                | Self::ClientStream
+                | Self::BidiStream
+                | Self::StreamCodec
+                | Self::Upgrade
+                | Self::Cors
+        )
+    }
 }
 
 #[cfg(test)]

@@ -23,53 +23,55 @@ pub fn annotation_params(annotation: &Annotation) -> Option<&AnnotationParams> {
 }
 
 pub fn normalize_annotation_params(params: &AnnotationParams) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    match params {
-        AnnotationParams::Raw(value) => {
-            let parsed = parse_raw_annotation_params(value);
-            if parsed.is_empty() {
+    params.normalize_with(&|expr| expr.render_annotation())
+}
+
+impl AnnotationParams {
+    /// Normalizes parameter names and values using the supplied expression renderer.
+    pub(crate) fn normalize_with(
+        &self,
+        render: &impl Fn(&ConstExpr) -> String,
+    ) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        match self {
+            AnnotationParams::Raw(value) => {
+                let parsed = parse_raw_annotation_params(value);
+                if parsed.is_empty() {
+                    out.insert(
+                        "value".to_string(),
+                        trim_annotation_quotes(value).unwrap_or_else(|| value.clone()),
+                    );
+                }
+                for (key, value) in parsed {
+                    out.insert(key.to_ascii_lowercase(), value);
+                }
+            }
+            AnnotationParams::Params(values) => {
+                for value in values {
+                    let raw = value.value.as_ref().map(render).unwrap_or_default();
+                    out.insert(
+                        value.ident.to_ascii_lowercase(),
+                        trim_annotation_quotes(&raw).unwrap_or(raw),
+                    );
+                }
+            }
+            AnnotationParams::ConstExpr(expr) => {
+                let rendered = render(expr);
                 out.insert(
                     "value".to_string(),
-                    trim_annotation_quotes(value).unwrap_or_else(|| value.clone()),
+                    trim_annotation_quotes(&rendered).unwrap_or(rendered),
                 );
             }
-            for (key, value) in parsed {
-                out.insert(key.to_ascii_lowercase(), value);
-            }
-        }
-        AnnotationParams::Params(values) => {
-            for value in values {
-                let raw = value
-                    .value
-                    .as_ref()
-                    .map(render_annotation_const_expr)
-                    .unwrap_or_default();
+            AnnotationParams::Positional(values) => {
+                let rendered = values.iter().map(render).collect::<Vec<_>>().join(", ");
                 out.insert(
-                    value.ident.to_ascii_lowercase(),
-                    trim_annotation_quotes(&raw).unwrap_or(raw),
+                    "value".to_string(),
+                    trim_annotation_quotes(&rendered).unwrap_or(rendered),
                 );
             }
         }
-        AnnotationParams::ConstExpr(expr) => {
-            let rendered = render_annotation_const_expr(expr);
-            out.insert(
-                "value".to_string(),
-                trim_annotation_quotes(&rendered).unwrap_or(rendered),
-            );
-        }
-        AnnotationParams::Positional(values) => {
-            let rendered = values
-                .iter()
-                .map(render_annotation_const_expr)
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.insert(
-                "value".to_string(),
-                trim_annotation_quotes(&rendered).unwrap_or(rendered),
-            );
-        }
+        out
     }
-    out
 }
 
 pub fn is_skipped(annotations: &[Annotation]) -> bool {
@@ -271,57 +273,5 @@ pub(super) fn apply_rename_rule(raw_name: &str, rule: RenameRule) -> String {
         RenameRule::ScreamingSnakeCase => raw_name.to_case(Case::UpperSnake),
         RenameRule::KebabCase => raw_name.to_case(Case::Kebab),
         RenameRule::ScreamingKebabCase => raw_name.to_case(Case::Cobol),
-    }
-}
-
-pub(crate) fn render_annotation_const_expr(expr: &ConstExpr) -> String {
-    match expr {
-        ConstExpr::ScopedName(value) => {
-            let prefix = if value.is_root { "::" } else { "" };
-            format!("{prefix}{}", value.name.join("::"))
-        }
-        ConstExpr::Literal(value) => render_annotation_literal(value),
-        ConstExpr::UnaryExpr(op, value) => {
-            let op = match op {
-                UnaryOperator::Add => "+",
-                UnaryOperator::Sub => "-",
-                UnaryOperator::Not => "~",
-            };
-            format!("({op}{})", render_annotation_const_expr(value))
-        }
-        ConstExpr::BinaryExpr(op, left, right) => {
-            let op = match op {
-                BinaryOperator::Or => "|",
-                BinaryOperator::Xor => "^",
-                BinaryOperator::And => "&",
-                BinaryOperator::LeftShift => "<<",
-                BinaryOperator::RightShift => ">>",
-                BinaryOperator::Add => "+",
-                BinaryOperator::Sub => "-",
-                BinaryOperator::Mult => "*",
-                BinaryOperator::Div => "/",
-                BinaryOperator::Mod => "%",
-            };
-            format!(
-                "({} {op} {})",
-                render_annotation_const_expr(left),
-                render_annotation_const_expr(right)
-            )
-        }
-    }
-}
-
-fn render_annotation_literal(value: &Literal) -> String {
-    match value {
-        Literal::IntegerLiteral(IntegerLiteral(value)) => value.clone(),
-        Literal::FloatingPtLiteral(value) => {
-            let sign = value.sign.as_ref().map(IntegerSign::as_str).unwrap_or("");
-            format!("{}{}.{}", sign, value.integer.0, value.fraction.0)
-        }
-        Literal::CharLiteral(value)
-        | Literal::WideCharacterLiteral(value)
-        | Literal::StringLiteral(value)
-        | Literal::WideStringLiteral(value) => value.clone(),
-        Literal::BooleanLiteral(value) => value.to_string(),
     }
 }

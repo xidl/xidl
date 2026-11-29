@@ -127,10 +127,6 @@ impl<'a> TypeDeclarations<'a> {
                     self.collect_constructed(ty, scope);
                 }
                 for decl in &ty.decl {
-                    let ident = match decl {
-                        hir::Declarator::SimpleDeclarator(name) => &name.0,
-                        hir::Declarator::ArrayDeclarator(array) => &array.ident,
-                    };
                     let kind = match (&ty.ty, decl) {
                         (
                             hir::TypedefType::TypeSpec(target),
@@ -138,7 +134,7 @@ impl<'a> TypeDeclarations<'a> {
                         ) => DeclarationKind::Alias(target),
                         _ => DeclarationKind::Type,
                     };
-                    self.declare(ident, kind, scope);
+                    self.declare(decl.name(), kind, scope);
                 }
             }
             hir::TypeDcl::NativeDcl(native) => {

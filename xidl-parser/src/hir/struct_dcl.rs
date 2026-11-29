@@ -87,7 +87,7 @@ impl Member {
             .or_else(|| {
                 self.default
                     .as_ref()
-                    .map(|default| render_annotation_const_expr(&default.0))
+                    .map(|default| default.0.render_annotation())
             })
     }
 

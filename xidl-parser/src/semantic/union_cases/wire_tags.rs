@@ -192,30 +192,23 @@ impl UnionWireTags {
         scope: &[String],
         visited: &mut HashSet<Vec<String>>,
     ) -> Option<&'a HashMap<String, String>> {
-        let candidates: Vec<Vec<String>> = if name.is_root {
-            vec![name.name.clone()]
-        } else {
-            (0..=scope.len())
-                .rev()
-                .map(|depth| {
-                    let mut path = scope[..depth].to_vec();
-                    path.extend_from_slice(&name.name);
-                    path
-                })
-                .collect()
-        };
-        for path in candidates {
-            if let Some(members) = self.enums.get(&path) {
+        let mut followed_alias = false;
+        name.resolve_in_scope(scope, |path| {
+            if followed_alias {
+                return None;
+            }
+            if let Some(members) = self.enums.get(path) {
                 return Some(members);
             }
-            if let Some((alias_scope, target)) = self.aliases.get(&path) {
-                if !visited.insert(path) {
+            if let Some((alias_scope, target)) = self.aliases.get(path) {
+                followed_alias = true;
+                if !visited.insert(path.to_vec()) {
                     return None;
                 }
                 return self.lookup_enum(target, alias_scope, visited);
             }
-        }
-        None
+            None
+        })
     }
 
     fn join(scope: &[String], ident: &str) -> Vec<String> {

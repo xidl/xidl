@@ -8,8 +8,7 @@ mod tests;
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::ParserResult;
 use crate::hir::{
-    Annotation, ConstrTypeDcl, Declarator, Definition, Member, ScopedName, Specification,
-    StructDcl, TypeDcl,
+    Annotation, ConstrTypeDcl, Definition, Member, ScopedName, Specification, StructDcl, TypeDcl,
 };
 use crate::hir::{effective_wire_name, field_rename};
 use std::collections::{BTreeMap, BTreeSet};
@@ -191,7 +190,7 @@ fn validate_duplicates(key: &str, def: &StructDcl, inherited: &[Member], bag: &m
             continue;
         }
         for decl in &member.ident {
-            inherited_names.insert(declarator_name(decl).to_string());
+            inherited_names.insert(decl.name().to_string());
         }
     }
     for member in &def.member {
@@ -199,7 +198,7 @@ fn validate_duplicates(key: &str, def: &StructDcl, inherited: &[Member], bag: &m
             continue;
         }
         for decl in &member.ident {
-            let name = declarator_name(decl);
+            let name = decl.name();
             if inherited_names.contains(name) {
                 push_error(
                     bag,
@@ -219,7 +218,7 @@ fn wire_named_members(member: &Member, container: &[Annotation]) -> Vec<Member> 
         .ident
         .iter()
         .map(|decl| {
-            let raw = declarator_name(decl);
+            let raw = decl.name();
             let wire = effective_wire_name(raw, &member.annotations, container);
             let mut annotations = member.annotations.clone();
             if field_rename(&annotations).is_none() {
@@ -305,19 +304,10 @@ fn resolve(
     name: &ScopedName,
     structs: &BTreeMap<String, StructDcl>,
 ) -> Option<String> {
-    if name.is_root {
-        let key = name.name.join("::");
-        return structs.contains_key(&key).then_some(key);
-    }
-    for depth in (0..=scope.len()).rev() {
-        let mut candidate = scope[..depth].to_vec();
-        candidate.extend(name.name.iter().cloned());
+    name.resolve_in_scope(scope, |candidate| {
         let key = candidate.join("::");
-        if structs.contains_key(&key) {
-            return Some(key);
-        }
-    }
-    None
+        structs.contains_key(&key).then_some(key)
+    })
 }
 
 fn canonical(scope: &[String], ident: &str) -> String {
@@ -336,13 +326,6 @@ fn scope_of(canonical: &str) -> Vec<String> {
         .collect::<Vec<_>>();
     parts.pop();
     parts
-}
-
-fn declarator_name(decl: &Declarator) -> &str {
-    match decl {
-        Declarator::SimpleDeclarator(value) => &value.0,
-        Declarator::ArrayDeclarator(value) => &value.ident,
-    }
 }
 
 fn push_error(bag: &mut DiagnosticBag, location: &str, message: String) {

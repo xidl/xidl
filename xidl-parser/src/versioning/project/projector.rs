@@ -315,10 +315,7 @@ impl<'a> Projector<'a> {
             return Ok(None);
         }
         for declarator in &typedef.decl {
-            self.note_declaration(
-                &join(path, &super::super::paths::declarator_name(declarator)),
-                true,
-            );
+            self.note_declaration(&join(path, declarator.name()), true);
         }
         let mut projected = typedef.clone();
         projected.annotations = strip_annotations(&typedef.annotations);

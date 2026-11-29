@@ -72,6 +72,24 @@ pub enum IntegerType {
     I64,
 }
 
+impl IntegerType {
+    /// Returns the canonical IDL spelling of this integer type.
+    pub(crate) fn idl_name(&self) -> &'static str {
+        match self {
+            Self::Char => "char",
+            Self::UChar | Self::U8 => "uint8",
+            Self::Octet => "octet",
+            Self::U16 => "unsigned short",
+            Self::U32 => "unsigned long",
+            Self::U64 => "unsigned long long",
+            Self::I8 => "int8",
+            Self::I16 => "short",
+            Self::I32 => "long",
+            Self::I64 => "long long",
+        }
+    }
+}
+
 impl From<crate::typed_ast::TypeSpec> for TypeSpec {
     fn from(value: crate::typed_ast::TypeSpec) -> Self {
         match value {

@@ -143,18 +143,16 @@ impl ClaimWalker<'_> {
                 let site = Site::new(SiteKind::Type, &here, path, &def.annotations);
                 let inner = self.interval(&site, parent);
                 for case in &def.case {
-                    let Some(name) = declarator_ident(&case.element.value) else {
-                        continue;
-                    };
+                    let name = case.element.value.name();
                     let member_site = Site::new(
                         SiteKind::Member,
-                        &super::paths::join(&here, &name),
+                        &super::paths::join(&here, name),
                         &here,
                         &case.element.annotations,
                     );
                     let member_avail = self.interval(&member_site, inner);
                     let wire = crate::hir::effective_wire_name(
-                        &name,
+                        name,
                         &case.element.annotations,
                         &def.annotations,
                     );
@@ -184,17 +182,15 @@ impl ClaimWalker<'_> {
             );
             let member_avail = self.interval(&site, container_avail);
             for decl in &member.ident {
-                let Some(name) = declarator_ident(decl) else {
-                    continue;
-                };
+                let name = decl.name();
                 let wire = crate::hir::effective_wire_name(
-                    &name,
+                    name,
                     &member.annotations,
                     container_annotations,
                 );
                 self.push(
                     container,
-                    super::paths::join(container, &name),
+                    super::paths::join(container, name),
                     wire,
                     member_avail,
                 );
@@ -212,12 +208,5 @@ impl ClaimWalker<'_> {
                 from: avail.from,
                 until: avail.until,
             });
-    }
-}
-
-fn declarator_ident(decl: &crate::hir::Declarator) -> Option<String> {
-    match decl {
-        crate::hir::Declarator::SimpleDeclarator(simple) => Some(simple.0.clone()),
-        crate::hir::Declarator::ArrayDeclarator(array) => Some(array.ident.clone()),
     }
 }

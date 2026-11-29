@@ -5,6 +5,7 @@ pub(super) fn parse_raw_annotation_params(raw: &str) -> Vec<(String, String)> {
     let raw = crate::parser::raw::RawArguments::without_comments(raw);
     crate::parser::raw::RawArguments::split(&raw, ',')
         .into_iter()
+        .filter(|part| !part.trim().is_empty())
         .map(|part| {
             if let Some((key, value)) = part.split_once('=') {
                 let value = trim_annotation_quotes(value.trim())
@@ -37,7 +38,7 @@ fn unescape_param_value(value: &str) -> String {
     out
 }
 
-pub(super) fn trim_annotation_quotes(value: &str) -> Option<String> {
+pub(crate) fn trim_annotation_quotes(value: &str) -> Option<String> {
     let value = value.trim();
     if value.len() < 2 {
         return None;

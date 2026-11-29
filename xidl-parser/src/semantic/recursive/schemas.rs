@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 
 use crate::hir::{
-    ConstrTypeDcl, Declarator, Definition, ElementSpecTy, Specification, TypeDcl, TypeSpec,
-    TypedefType,
+    ConstrTypeDcl, Definition, ElementSpecTy, Specification, TypeDcl, TypeSpec, TypedefType,
 };
 use crate::semantic::recursive::paths::{join_path, resolve_struct_path, struct_path};
 use crate::semantic::recursive_graph::collect_recursive_edges;
@@ -77,7 +76,7 @@ fn collect_type_dcl_schema_names(
         }
         TypeDcl::TypedefDcl(typedef) => {
             for decl in &typedef.decl {
-                names.insert(struct_path(module_path, declarator_name(decl)));
+                names.insert(struct_path(module_path, decl.name()));
             }
         }
         _ => {}
@@ -186,7 +185,7 @@ fn collect_type_dcl_schema_edges(
         }
         TypeDcl::TypedefDcl(typedef) => {
             for decl in &typedef.decl {
-                let owner = join_path(&struct_path(module_path, declarator_name(decl)));
+                let owner = join_path(&struct_path(module_path, decl.name()));
                 match &typedef.ty {
                     TypedefType::TypeSpec(spec) => {
                         push_schema_edges(owner.clone(), module_path, spec, names, edges);
@@ -262,13 +261,6 @@ fn collect_schema_targets(
             }
         }
         _ => {}
-    }
-}
-
-fn declarator_name(decl: &Declarator) -> &str {
-    match decl {
-        Declarator::SimpleDeclarator(simple) => &simple.0,
-        Declarator::ArrayDeclarator(array) => &array.ident,
     }
 }
 

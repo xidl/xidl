@@ -18,7 +18,7 @@ fn renders_every_type_shape_without_dropping_contract_facts() {
     let integer_types = [
         (hir::IntegerType::Char, "char"),
         (hir::IntegerType::UChar, "uint8"),
-        (hir::IntegerType::Octet, "uint8"),
+        (hir::IntegerType::Octet, "octet"),
         (hir::IntegerType::U8, "uint8"),
         (hir::IntegerType::U16, "unsigned short"),
         (hir::IntegerType::U32, "unsigned long"),
@@ -85,14 +85,14 @@ fn renders_every_type_shape_without_dropping_contract_facts() {
 #[test]
 fn renders_declarator_shapes_and_constant_expressions() {
     let simple = hir::Declarator::SimpleDeclarator(hir::SimpleDeclarator("value".to_string()));
-    assert_eq!(declarator_ident(&simple), "value");
+    assert_eq!(simple.name(), "value");
     assert_eq!(declarator_facts(&simple)["name"], "value");
 
     let array = hir::Declarator::ArrayDeclarator(hir::ArrayDeclarator {
         ident: "items".to_string(),
         len: vec![positive("3"), positive("4")],
     });
-    assert_eq!(declarator_ident(&array), "items");
+    assert_eq!(array.name(), "items");
     assert_eq!(declarator_facts(&array)["array"], true);
     assert_eq!(declarator_facts(&array)["lengths"][0], "3");
 

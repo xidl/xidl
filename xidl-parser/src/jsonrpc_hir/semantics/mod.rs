@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use crate::error::{ParseError, ParserResult};
-use crate::hir;
+use crate::hir::{self, annotation_name};
+pub(super) use crate::hir::{has_annotation, has_optional_annotation};
 
 use super::JsonRpcMethodKind;
 
@@ -49,23 +50,6 @@ pub(super) fn stream_kind(
     Ok(out)
 }
 
-pub(super) fn has_annotation(annotations: &[hir::Annotation], target: &str) -> bool {
-    annotations.iter().any(|annotation| {
-        annotation_name(annotation)
-            .map(|name| name.eq_ignore_ascii_case(target))
-            .unwrap_or(false)
-    })
-}
-
-pub(super) fn has_optional_annotation(annotations: &[hir::Annotation]) -> bool {
-    annotations.iter().any(|annotation| {
-        matches!(annotation, hir::Annotation::Optional { .. })
-            || annotation_name(annotation)
-                .map(|name| name.eq_ignore_ascii_case("optional"))
-                .unwrap_or(false)
-    })
-}
-
 pub(super) fn validate_attr_collision(
     user_ops: &HashSet<&str>,
     attr_name: &str,
@@ -85,12 +69,4 @@ pub(super) fn validate_attr_collision(
         )));
     }
     Ok(())
-}
-
-fn annotation_name(annotation: &hir::Annotation) -> Option<&str> {
-    match annotation {
-        hir::Annotation::Builtin { name, .. } => Some(name.as_str()),
-        hir::Annotation::ScopedName { name, .. } => name.name.last().map(|value| value.as_str()),
-        _ => None,
-    }
 }
