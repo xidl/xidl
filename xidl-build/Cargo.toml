@@ -41,7 +41,7 @@ gen-openrpc = ["xidlc?/gen-openrpc"]
 
 [dependencies]
 tempfile.workspace = true
-xidlc = { version = "0.115.0", path = "../xidlc", default-features = false, optional = true }
+xidlc = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

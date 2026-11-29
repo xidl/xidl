@@ -2,16 +2,16 @@
 use super::NdjsonSendStream;
 use super::{NdjsonStream, StreamException};
 use crate::{Error, Result};
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 use axum::body::Body;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 use futures_util::TryStreamExt;
 use futures_util::{Stream, StreamExt};
 #[cfg(feature = "client")]
 use serde::Serialize;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 use tokio_util::io::StreamReader;
-#[cfg(any(feature = "server", test))]
+#[cfg(any(feature = "router", test))]
 use {
     super::StreamFailure,
     serde::de::DeserializeOwned,
@@ -27,7 +27,7 @@ where
     Box::pin(stream)
 }
 
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 /// Decodes an Axum request body as an NDJSON stream.
 pub fn decode_ndjson_body<T>(body: Body) -> NdjsonStream<T>
 where
@@ -81,7 +81,7 @@ where
     reqwest::Body::wrap_stream(frames)
 }
 
-#[cfg(any(feature = "server", test))]
+#[cfg(any(feature = "router", test))]
 pub(super) fn decode_ndjson_reader<T, R>(reader: R) -> NdjsonStream<T>
 where
     T: DeserializeOwned + Send + 'static,
@@ -111,14 +111,14 @@ where
     Box::pin(out.fuse())
 }
 
-#[cfg(any(feature = "server", test))]
+#[cfg(any(feature = "router", test))]
 enum NdjsonFrame<T> {
     Next(T),
     Complete,
     Heartbeat,
 }
 
-#[cfg(any(feature = "server", test))]
+#[cfg(any(feature = "router", test))]
 impl<T> NdjsonFrame<T> {
     fn decode(line: &str) -> Result<Self>
     where

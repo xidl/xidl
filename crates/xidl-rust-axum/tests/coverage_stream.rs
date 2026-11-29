@@ -120,6 +120,17 @@ async fn bidi_client_reports_invalid_server_payloads_and_custom_headers() {
                     stream.write(inbound).await.unwrap();
                 })
             }),
+        )
+        .route(
+            "/error-body",
+            get(|ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(|mut socket| async move {
+                    socket
+                        .send(Message::Text(r#"{"code":418,"msg":"teapot"}"#.into()))
+                        .await
+                        .unwrap();
+                })
+            }),
         );
     let (addr, handle) = spawn_router(app).await;
 
@@ -137,6 +148,16 @@ async fn bidi_client_reports_invalid_server_payloads_and_custom_headers() {
             .unwrap();
     client.write(Payload { value: 7 }).await.unwrap();
     assert_eq!(client.read().await.unwrap().unwrap(), Payload { value: 7 });
+
+    let mut client = open_bidi_client_with_headers::<Payload, Payload>(
+        &format!("ws://{addr}/error-body"),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap();
+    let err = client.read().await.unwrap().unwrap_err();
+    assert_eq!(err.code, 418);
+    assert_eq!(err.message, "teapot");
 
     stop_server(handle).await;
 }

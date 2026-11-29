@@ -62,11 +62,19 @@ fn serde_factories_cover_mime_getters_and_failure_paths() {
 
 #[test]
 fn serde_factories_reject_unsupported_mime_types() {
-    let serializer = std::panic::catch_unwind(|| SerializeFactory::new("image/png"));
-    assert!(serializer.is_err());
+    let serializer = SerializeFactory::try_new("image/png").unwrap_err();
+    assert_eq!(serializer.code, 415);
+    let deserializer = DeserializeFactory::try_new("image/png").unwrap_err();
+    assert_eq!(deserializer.code, 415);
 
-    let deserializer = std::panic::catch_unwind(|| DeserializeFactory::new("image/png"));
-    assert!(deserializer.is_err());
+    let serializer = SerializeFactory::new("image/png");
+    assert_eq!(serializer.mime(), "image/png");
+    let err = serializer.to_vec(&Payload { value: 1 }).unwrap_err();
+    assert_eq!(err.code, 415);
+
+    let deserializer = DeserializeFactory::new("image/png");
+    let err = deserializer.from_slice::<Payload>(b"{}").unwrap_err();
+    assert_eq!(err.code, 415);
 }
 
 #[test]

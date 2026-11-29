@@ -1,21 +1,9 @@
 //! CLI backend that shells out to the `xidlc` executable found on `PATH`.
 
-use crate::builder::GenerateSpec;
 use crate::error::Error;
+use crate::spec::{CLIENT_SERVER_LANGS, GenerateSpec};
 use std::io;
 use std::process::{Command, Output};
-
-/// Generator languages whose CLI form accepts `--client`, `--server`, and
-/// `--mock` flags.
-const CLIENT_SERVER_LANGS: [&str; 7] = [
-    "rust",
-    "rust-jsonrpc",
-    "rust-axum",
-    "typescript",
-    "typescript-rest",
-    "go",
-    "go-rest",
-];
 
 /// Runs generation by invoking the `xidlc` CLI resolved from `PATH`.
 pub(crate) struct CliBackend;
@@ -43,15 +31,8 @@ impl CliBackend {
 
     /// Builds the `xidlc gen` invocation for the request.
     fn build_command(spec: &GenerateSpec) -> Result<Command, Error> {
+        spec.validate_sides()?;
         let client_server_lang = CLIENT_SERVER_LANGS.contains(&spec.lang.as_str());
-        if client_server_lang && !spec.client && !spec.server {
-            return Err(Error::Config(format!(
-                "xidlc CLI cannot express client=false and server=false for the \
-                 '{}' generator; enable at least one side or use the xidl-build \
-                 `bundle` feature",
-                spec.lang
-            )));
-        }
         if !client_server_lang && spec.mock {
             return Err(Error::Config(format!(
                 "xidlc CLI does not accept --mock for the '{}' generator",

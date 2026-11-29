@@ -1,4 +1,5 @@
 use super::fields::FromSynField;
+use super::ts_attr;
 use convert_case::{Case, Casing};
 use proc_macro2::Span;
 use quote::ToTokens;
@@ -18,62 +19,15 @@ impl DeriveField {
     pub(crate) fn from_field(field: &syn::Field) -> syn::Result<Self> {
         let ident = field.ident.clone();
         let ty = field.ty.clone();
-        let mut text = false;
-        let mut id: Option<String> = None;
-        let mut transparent = false;
-
-        for attr in &field.attrs {
-            if !attr.path().is_ident("ts") {
-                continue;
-            }
-            attr.parse_nested_meta(|meta| {
-                if meta.path.is_ident("text") {
-                    if meta.input.peek(syn::Token![=]) {
-                        let value = meta.value()?;
-                        let lit: syn::LitBool = value.parse()?;
-                        text = lit.value();
-                    } else {
-                        text = true;
-                    }
-                } else if meta.path.is_ident("id") {
-                    let value = meta.value()?;
-                    let lit: LitStr = value.parse()?;
-                    id = Some(lit.value());
-                } else if meta.path.is_ident("transparent") {
-                    if meta.input.peek(syn::Token![=]) {
-                        let value = meta.value()?;
-                        let lit: syn::LitBool = value.parse()?;
-                        transparent = lit.value();
-                    } else {
-                        transparent = true;
-                    }
-                } else if meta.path.is_ident("name") {
-                    let value = meta.value()?;
-                    let _: LitStr = value.parse()?;
-                } else if meta.path.is_ident("mark") {
-                    if meta.input.peek(syn::Token![=]) {
-                        let value = meta.value()?;
-                        let _: syn::LitBool = value.parse()?;
-                    }
-                } else {
-                    return Err(meta.error(format!(
-                        "unknown ts attribute `{}` on field",
-                        meta.path
-                            .get_ident()
-                            .map(|i| i.to_string())
-                            .unwrap_or_default()
-                    )));
-                }
-                Ok(())
-            })?;
-        }
+        validate_wrapper_type(field)?;
+        let ts = ts_attr::parse(&field.attrs, "field")?;
 
         Ok(Self {
             ident,
             ty,
-            text,
-            id,
-            transparent,
+            text: ts.text,
+            id: ts.id,
+            transparent: ts.transparent,
         })
     }
 
@@ -89,11 +43,6 @@ impl DeriveField {
             id = "-".to_string();
         }
         LitStr::new(&id, Span::call_site())
-    }
-
-    /// Whether the field is an unnamed tuple position.
-    pub fn is_unit(&self) -> bool {
-        self.ident.is_none()
     }
 
     /// Whether the field type is exactly `Vec`.
@@ -121,21 +70,18 @@ impl DeriveField {
         if !self.is_vec() && !self.is_option() && !self.is_box() {
             return self.ty.clone();
         }
-        match &self.ty {
-            syn::Type::Path(path) => {
-                let args = &path.path.segments[0].arguments;
-                match args {
-                    syn::PathArguments::AngleBracketed(angle_bracketed_generic_arguments) => {
-                        let i = &angle_bracketed_generic_arguments.args[0];
-                        match i {
-                            syn::GenericArgument::Type(ty) => ty.clone(),
-                            _ => todo!(),
-                        }
-                    }
-                    _ => unreachable!(),
-                }
-            }
-            _ => unreachable!(),
+        let syn::Type::Path(path) = &self.ty else {
+            return self.ty.clone();
+        };
+        let Some(segment) = path.path.segments.first() else {
+            return self.ty.clone();
+        };
+        let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+            return self.ty.clone();
+        };
+        match arguments.args.first() {
+            Some(syn::GenericArgument::Type(ty)) => ty.clone(),
+            _ => self.ty.clone(),
         }
     }
 
@@ -162,6 +108,40 @@ impl DeriveField {
     /// Whether the field type is exactly `Box`.
     pub fn is_box(&self) -> bool {
         self.is_ty("Box")
+    }
+}
+
+fn validate_wrapper_type(field: &syn::Field) -> syn::Result<()> {
+    let is_wrapper = matches!(
+        &field.ty,
+        syn::Type::Path(path)
+            if path.path.segments.len() == 1
+                && matches!(
+                    path.path.segments[0].ident.to_string().as_str(),
+                    "Vec" | "Option" | "Box"
+                )
+    );
+    if !is_wrapper {
+        return Ok(());
+    }
+    let syn::Type::Path(path) = &field.ty else {
+        return Ok(());
+    };
+    let arguments = &path.path.segments[0].arguments;
+    let valid = match arguments {
+        syn::PathArguments::AngleBracketed(arguments) => {
+            arguments.args.len() == 1
+                && matches!(arguments.args.first(), Some(syn::GenericArgument::Type(_)))
+        }
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(syn::Error::new_spanned(
+            &field.ty,
+            "Vec, Option, and Box fields require exactly one type argument",
+        ))
     }
 }
 

@@ -25,6 +25,7 @@
 mod builder;
 mod error;
 mod output;
+mod spec;
 
 #[cfg(not(feature = "bundle"))]
 mod cli;

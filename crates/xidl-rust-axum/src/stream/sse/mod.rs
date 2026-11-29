@@ -6,14 +6,14 @@ use futures_util::{Stream, StreamExt};
 mod client;
 #[cfg(feature = "client")]
 mod decoder;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 mod server;
 
 #[cfg(feature = "client")]
 pub use client::open_sse;
 #[cfg(all(test, feature = "client"))]
 pub(in crate::stream) use decoder::{SseDecodeState, StreamAction};
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 pub use server::sse_response;
 
 /// Client-side reader with an immutable terminal outcome.

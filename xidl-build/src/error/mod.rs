@@ -25,7 +25,7 @@ impl fmt::Display for Error {
 impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Self::Io(err) => err.source(),
+            Self::Io(err) => Some(err),
             Self::Config(_) | Self::Compile(_) => None,
         }
     }
@@ -36,3 +36,6 @@ impl From<io::Error> for Error {
         Self::Io(err)
     }
 }
+
+#[cfg(test)]
+mod tests;

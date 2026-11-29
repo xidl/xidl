@@ -6,6 +6,7 @@ mod fields;
 mod gen_struct;
 mod gen_variant;
 mod style;
+mod ts_attr;
 
 pub use data::Data;
 pub(crate) use derive_field::DeriveField;
@@ -25,3 +26,6 @@ pub fn tree_sitter_parser(input: proc_macro::TokenStream) -> proc_macro::TokenSt
     };
     derived.generate().into()
 }
+
+#[cfg(test)]
+mod tests;

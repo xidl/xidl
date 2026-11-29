@@ -1,8 +1,8 @@
 //! Unit tests for CLI backend command construction and request validation.
 
 use super::CliBackend;
-use crate::builder::GenerateSpec;
 use crate::error::Error;
+use crate::spec::GenerateSpec;
 use std::path::PathBuf;
 use std::process::Command;
 
