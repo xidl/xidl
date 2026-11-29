@@ -20,18 +20,14 @@ mod version_parameter;
 /// Lowers IDL text into source HIR without interface expansion.
 pub(super) fn parse(text: &str) -> Specification {
     let typed = crate::parser::parser_text(text).expect("IDL should parse");
-    Specification::from_typed_ast_with_properties_and_path(typed, test_properties(), "test.idl")
+    crate::pipeline::Pipeline::lower_typed_ast(typed, test_properties(), "test.idl")
         .expect("IDL should lower")
 }
 
 /// Lowers IDL text, expecting a failure.
 pub(super) fn lower_error(text: &str) -> crate::error::ParseError {
     let typed = crate::parser::parser_text(text).expect("IDL should parse");
-    match Specification::from_typed_ast_with_properties_and_path(
-        typed,
-        test_properties(),
-        "test.idl",
-    ) {
+    match crate::pipeline::Pipeline::lower_typed_ast(typed, test_properties(), "test.idl") {
         Err(error) => error,
         Ok(_) => panic!("expected lowering to fail"),
     }
@@ -40,6 +36,24 @@ pub(super) fn lower_error(text: &str) -> crate::error::ParseError {
 /// Properties that keep the lowering focused on versioning.
 pub(super) fn test_properties() -> ParserProperties {
     ParserProperties::from([])
+}
+
+/// Builds a full version map with REST operation facts through the pipeline.
+pub(super) fn version_map(
+    spec: &Specification,
+    record: &crate::versioning::VersioningRecord,
+    contract: &str,
+) -> crate::versioning::map::VersionMap {
+    crate::pipeline::Pipeline::version_map_from_spec(
+        spec,
+        record,
+        crate::versioning::map::MapOptions {
+            contract: contract.to_string(),
+            include_http_operations: true,
+            integer_imports: Default::default(),
+        },
+    )
+    .expect("version map should compute")
 }
 
 /// Analyses IDL text that must declare a version timeline.

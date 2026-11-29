@@ -75,10 +75,10 @@ pub(crate) fn parse_xidlc_pragma(call: &crate::typed_ast::PreprocCall) -> Option
 pub(crate) fn trim_pragma_value(value: &str) -> String {
     let value = value.trim();
     if value.len() >= 2 {
-        let first = value.chars().next().unwrap();
-        let last = value.chars().last().unwrap();
-        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-            return value[1..value.len() - 1].to_string();
+        if let (Some(first), Some(last)) = (value.chars().next(), value.chars().last()) {
+            if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+                return value[1..value.len() - 1].to_string();
+            }
         }
     }
     value.to_string()
@@ -109,7 +109,7 @@ fn parse_pragma_service(value: &str) -> Option<(String, Option<String>)> {
     }
 
     let (base_url, remainder) = if value.starts_with('"') || value.starts_with('\'') {
-        let quote = value.chars().next().unwrap();
+        let quote = value.chars().next()?;
         let end = value.char_indices().skip(1).find(|(_, ch)| *ch == quote)?.0;
         (value[1..end].to_string(), value[end + 1..].trim())
     } else {

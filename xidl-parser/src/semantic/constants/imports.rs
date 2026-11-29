@@ -3,7 +3,7 @@
 use super::declarations::IntegerIndex;
 use crate::error::{ParseError, ParserResult};
 use crate::hir;
-use crate::versioning::VersionDef;
+use crate::hir::VersionDef;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Generator property containing immutable imported integer declarations.

@@ -1,5 +1,5 @@
 use super::{plans, project};
-use crate::hir::{ParserProperties, Specification};
+use crate::hir::ParserProperties;
 
 #[test]
 fn source_history_is_preserved_until_a_version_is_selected() {
@@ -15,8 +15,9 @@ fn source_history_is_preserved_until_a_version_is_selected() {
         };
     "#;
     let typed = crate::parser::parser_text(source).expect("versioned constant syntax");
-    let raw = Specification::from_typed_ast_with_path(typed, "constants.idl")
-        .expect("unprojected source HIR");
+    let raw =
+        crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "constants.idl")
+            .expect("unprojected source HIR");
     let before = serde_json::to_value(&raw).unwrap();
     assert!(before.to_string().contains("UnaryExpr"));
     let record = crate::versioning::VersioningRecord::analyze(&raw)
@@ -55,8 +56,9 @@ fn expression_planning_cannot_hide_references_to_retired_constants() {
         [(crate::versioning::API_VERSION_PROPERTY.into(), "v2".into())]
             .into_iter()
             .collect();
-    let error = Specification::project_typed_ast_versions(typed, properties, "constants.idl")
-        .expect_err("retired dependencies are checked before expression planning")
-        .to_string();
+    let error =
+        crate::pipeline::Pipeline::project_typed_ast_versions(typed, properties, "constants.idl")
+            .expect_err("retired dependencies are checked before expression planning")
+            .to_string();
     assert!(error.contains("EXPIRED"), "{error}");
 }

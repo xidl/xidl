@@ -2,7 +2,7 @@ use crate::hir::{ScopedName, Specification, TypeSpec};
 
 fn parse(source: &str) -> Specification {
     let typed = crate::parser::parser_text(source).expect("valid inheritance IDL");
-    Specification::from_typed_ast_with_path(typed, "inheritance_scope.idl")
+    crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "inheritance_scope.idl")
         .expect("valid inheritance semantics")
 }
 

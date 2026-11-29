@@ -9,18 +9,19 @@ mod passes;
 #[cfg(test)]
 mod tests;
 mod types;
+mod version_map_http;
 mod versioned_include;
 
 use crate::diagnostic::DiagnosticBag;
 use crate::error::{ParseError, ParserResult};
-use crate::hir::{FsIncludeResolver, ParserProperties, Specification, VersionParameter};
+use crate::hir::{ParserProperties, Specification, VersionParameter};
 use crate::jsonrpc_hir;
-use crate::parser::{IncludeResolver, parser_text_with_resolver};
+use crate::parser::{FsIncludeResolver, IncludeResolver, parser_text_with_resolver};
 use crate::rest_hir;
 use crate::semantic;
 use crate::typed_ast;
 use crate::versioning::map::{MapOptions, VersionMap};
-use crate::versioning::{self, VersionDef, VersionedProjection, VersioningRecord};
+use crate::versioning::{self, VersionDef, VersioningRecord};
 use serde_json::Value;
 use std::path::Path;
 
@@ -30,7 +31,9 @@ pub use passes::{
     StructInheritancePass, UnionCasePass, VersioningPass,
 };
 use passes::{SourceAstPasses, SourceHirPasses};
-pub use types::{CompileOptions, CompiledUnit, HirProjectionKind, ProjectedHir};
+pub use types::{
+    CompileOptions, CompiledUnit, HirProjectionKind, ProjectedHir, VersionedProjection,
+};
 use versioned_include::VersionedIncludes;
 
 /// Coordinates syntax, AST, HIR, semantic, versioning, and protocol passes.
@@ -44,6 +47,43 @@ struct ProjectionRequest<'a> {
 }
 
 impl Pipeline {
+    /// Lowers a typed AST with `properties` and the default filesystem include resolver.
+    pub fn lower_typed_ast(
+        value: typed_ast::Specification,
+        properties: ParserProperties,
+        path: impl AsRef<Path>,
+    ) -> ParserResult<Specification> {
+        let mut resolver = FsIncludeResolver;
+        Self::lower_spec(value, &properties, path.as_ref(), &mut resolver)
+    }
+
+    /// Projects a typed AST with `properties` using the default include resolver.
+    pub fn project_typed_ast(
+        value: typed_ast::Specification,
+        properties: ParserProperties,
+        path: impl AsRef<Path>,
+    ) -> ParserResult<ProjectedHir> {
+        let mut projections = Self::project_typed_ast_versions(value, properties, path)?;
+        match projections.len() {
+            1 => Ok(projections.remove(0).hir),
+            _ => Err(ParseError::Message(
+                "xidl versioning: per-version layout requires project_typed_ast_versions"
+                    .to_string(),
+            )),
+        }
+    }
+
+    /// Projects a typed AST once per selected version using the default include resolver.
+    pub fn project_typed_ast_versions(
+        value: typed_ast::Specification,
+        properties: ParserProperties,
+        path: impl AsRef<Path>,
+    ) -> ParserResult<Vec<VersionedProjection>> {
+        let mut resolver = FsIncludeResolver;
+        let options = CompileOptions::new(path.as_ref(), properties);
+        Self::compile_typed_ast(value, options, &mut resolver).map(|unit| unit.projections)
+    }
+
     /// Compiles raw IDL `source` in a single parse and lowering pass.
     pub fn compile_source(
         source: &str,
@@ -83,6 +123,7 @@ impl Pipeline {
                 diagnostics: bag,
             });
         };
+        Self::validate_version_transport(&record)?;
 
         let projections = Self::build_versioned_projections(
             &source_spec,
@@ -102,13 +143,13 @@ impl Pipeline {
                 .and_then(|name| name.to_str())
                 .map(str::to_owned)
                 .unwrap_or_else(|| options.path.to_string_lossy().into_owned());
-            Some(versioning::map::from_spec_with_http(
+            Some(Self::version_map_from_spec(
                 &source_spec,
                 &record,
                 MapOptions {
                     contract,
-                    integer_imports: integer_imports.clone(),
                     include_http_operations: options.include_http_operations,
+                    integer_imports: integer_imports.clone(),
                 },
             )?)
         } else {
@@ -148,6 +189,7 @@ impl Pipeline {
         let Some(record) = VersioningRecord::analyze(&source_spec)? else {
             return Ok(None);
         };
+        Self::validate_version_transport(&record)?;
         let contract = options
             .path
             .file_name()
@@ -155,13 +197,13 @@ impl Pipeline {
             .map(str::to_owned)
             .unwrap_or_else(|| options.path.to_string_lossy().into_owned());
         let integer_imports = semantic::IntegerImports::from_properties(&options.properties)?;
-        versioning::map::from_spec_with_http(
+        Self::version_map_from_spec(
             &source_spec,
             &record,
             MapOptions {
                 contract,
-                integer_imports,
                 include_http_operations: options.include_http_operations,
+                integer_imports,
             },
         )
         .map(Some)
@@ -186,7 +228,9 @@ impl Pipeline {
     ) -> ParserResult<Specification> {
         let mut bag = DiagnosticBag::new();
         let spec = Self::lower_source_with_bag(value, path, resolver, &mut bag)?;
-        VersioningRecord::analyze(&spec)?;
+        if let Some(record) = VersioningRecord::analyze(&spec)? {
+            Self::validate_version_transport(&record)?;
+        }
         let imports = semantic::IntegerImports::from_properties(properties)?;
         Self::finalize(spec, &imports)
     }
@@ -201,7 +245,9 @@ impl Pipeline {
         let spec = Specification::lower_raw(value, &mut includes)?;
         SourceHirPasses::run(&spec, &mut bag);
         bag.check_errors()?;
-        VersioningRecord::analyze(&spec)?;
+        if let Some(record) = VersioningRecord::analyze(&spec)? {
+            Self::validate_version_transport(&record)?;
+        }
         Self::finalize(spec, &semantic::IntegerImports::default())
     }
 
@@ -233,6 +279,41 @@ impl Pipeline {
             )));
         }
         Ok(())
+    }
+
+    fn validate_version_transport(record: &VersioningRecord) -> ParserResult<()> {
+        let Some(parameter) = record.parameter() else {
+            return Ok(());
+        };
+        let decl = record.timeline().enum_ident().to_string();
+        rest_hir::validate_version_parameter(parameter).map_err(|reason| {
+            versioning::VersioningError::MalformedVersionParameter {
+                decl: decl.clone(),
+                reason,
+            }
+        })?;
+        for (_, version) in record.timeline().iter() {
+            rest_hir::validate_version_parameter_value(parameter, &version.value).map_err(
+                |reason| versioning::VersioningError::MalformedVersionParameter {
+                    decl: format!("{decl}::{}", version.ident),
+                    reason,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn version_map_from_spec(
+        spec: &Specification,
+        record: &VersioningRecord,
+        options: MapOptions,
+    ) -> ParserResult<VersionMap> {
+        versioning::map::from_spec_with_operations(
+            spec,
+            record,
+            options,
+            version_map_http::collect_operations,
+        )
     }
 
     fn build_versioned_projections(

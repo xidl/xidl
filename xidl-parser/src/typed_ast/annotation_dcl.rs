@@ -21,10 +21,12 @@ impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationDcl {
         node: tree_sitter::Node<'a>,
         ctx: &mut crate::parser::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
-        assert_eq!(
-            node.kind_id(),
-            xidl_parser_derive::node_id!("annotation_dcl")
-        );
+        if node.kind_id() != xidl_parser_derive::node_id!("annotation_dcl") {
+            return Err(crate::error::ParseError::UnexpectedNode(format!(
+                "parent: annotation, expected annotation_dcl, got: {}",
+                node.kind()
+            )));
+        }
         let mut kind = None;
         let mut ident = None;
         let mut body = Vec::new();
@@ -85,10 +87,12 @@ impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationMember {
         node: tree_sitter::Node<'a>,
         ctx: &mut crate::parser::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
-        assert_eq!(
-            node.kind_id(),
-            xidl_parser_derive::node_id!("annotation_member")
-        );
+        if node.kind_id() != xidl_parser_derive::node_id!("annotation_member") {
+            return Err(crate::error::ParseError::UnexpectedNode(format!(
+                "parent: annotation_body, expected annotation_member, got: {}",
+                node.kind()
+            )));
+        }
         let mut ty = None;
         let mut declarator = None;
         let mut default = None;

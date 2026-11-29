@@ -8,8 +8,7 @@ use crate::rest_hir::{ProjectOptions, project, project_with_options};
 
 fn lower(source: &str) -> hir::Specification {
     let typed = crate::parser::parser_text(source).expect("parse idl");
-    hir::Specification::from_typed_ast_with_properties_and_path(typed, HashMap::new(), "input.idl")
-        .expect("lower")
+    crate::pipeline::Pipeline::lower_typed_ast(typed, HashMap::new(), "input.idl").expect("lower")
 }
 
 fn options(header: &str) -> ProjectOptions {

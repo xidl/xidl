@@ -1,7 +1,6 @@
 //! Deterministic rendering of HIR type and HTTP enum values.
 
 use crate::hir::{self, TypeSpec};
-use crate::rest_hir::{HttpMethod, HttpParamKind};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -87,7 +86,7 @@ pub(super) fn render_element_type(value: &hir::ElementSpecTy) -> String {
     }
 }
 
-pub(super) fn render_type(value: &TypeSpec) -> String {
+pub(crate) fn render_type(value: &TypeSpec) -> String {
     match value {
         TypeSpec::IntegerType(value) => match value {
             hir::IntegerType::Char => "char",
@@ -220,30 +219,6 @@ fn render_binary_operator(value: &hir::BinaryOperator) -> &'static str {
         hir::BinaryOperator::Div => "/",
         hir::BinaryOperator::Mod => "%",
     }
-}
-
-/// Canonical location spelling used by parameter pairing keys.
-pub(in crate::versioning::map) fn render_param_kind(kind: HttpParamKind) -> &'static str {
-    match kind {
-        HttpParamKind::Path => "path",
-        HttpParamKind::Query => "query",
-        HttpParamKind::Header => "header",
-        HttpParamKind::Cookie => "cookie",
-        HttpParamKind::Body => "body",
-    }
-}
-
-pub(super) fn render_method(method: HttpMethod) -> String {
-    match method {
-        HttpMethod::Get => "get",
-        HttpMethod::Post => "post",
-        HttpMethod::Put => "put",
-        HttpMethod::Patch => "patch",
-        HttpMethod::Delete => "delete",
-        HttpMethod::Head => "head",
-        HttpMethod::Options => "options",
-    }
-    .to_string()
 }
 
 pub(super) fn join(parent: &str, ident: &str) -> String {

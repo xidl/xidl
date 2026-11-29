@@ -3,14 +3,14 @@ mod history;
 mod imports;
 
 use crate::hir::{ParserProperties, Specification};
-use crate::rest_hir::ProjectedHir;
+use crate::pipeline::ProjectedHir;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn project(source: &str, properties: ParserProperties) -> Specification {
     let typed = crate::parser::parser_text(source).expect("constant IDL syntax");
     let mut projections =
-        Specification::project_typed_ast_versions(typed, properties, "constants.idl")
+        crate::pipeline::Pipeline::project_typed_ast_versions(typed, properties, "constants.idl")
             .expect("project integer constant contract");
     assert_eq!(projections.len(), 1);
     let ProjectedHir::Rpc(spec) = projections.remove(0).hir else {

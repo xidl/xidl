@@ -5,7 +5,7 @@ use super::{
 };
 use crate::diagnostic::{DiagnosticBag, DiagnosticCode, HirDiagnosticPass};
 use crate::error::ParseError;
-use crate::hir::FsIncludeResolver;
+use crate::parser::FsIncludeResolver;
 use std::collections::HashMap;
 
 #[test]

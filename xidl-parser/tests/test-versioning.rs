@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use xidl_parser::hir::ParserProperties;
-use xidl_parser::rest_hir::ProjectedHir;
+use xidl_parser::pipeline::ProjectedHir;
 use xidl_parser::versioning::{API_VERSION_PROPERTY, LAYOUT_PER_VERSION, VERSION_LAYOUT_PROPERTY};
 
 const PETSTORE: &str = r#"
@@ -91,12 +91,8 @@ fn typed_ast_keeps_versioning_annotations() {
 fn hir_keeps_typed_versioning_annotations() {
     let typed = parse(CARRIERS);
     let properties = ParserProperties::new();
-    let hir = xidl_parser::hir::Specification::from_typed_ast_with_properties_and_path(
-        typed,
-        properties,
-        "carriers.idl",
-    )
-    .expect("HIR should lower");
+    let hir = xidl_parser::pipeline::Pipeline::lower_typed_ast(typed, properties, "carriers.idl")
+        .expect("HIR should lower");
 
     insta::assert_debug_snapshot!("hir_versioning_carriers", hir);
 }
@@ -104,7 +100,7 @@ fn hir_keeps_typed_versioning_annotations() {
 #[test]
 fn merged_projection_wraps_one_module_per_version() {
     let typed = parse(PETSTORE);
-    let projections = xidl_parser::hir::Specification::project_typed_ast_versions(
+    let projections = xidl_parser::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         http_properties(&[]),
         "petstore.idl",
@@ -125,7 +121,7 @@ fn merged_projection_wraps_one_module_per_version() {
 #[test]
 fn per_version_projection_follows_the_selected_version() {
     let typed = parse(PETSTORE);
-    let projections = xidl_parser::hir::Specification::project_typed_ast_versions(
+    let projections = xidl_parser::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         http_properties(&[(VERSION_LAYOUT_PROPERTY, json!(LAYOUT_PER_VERSION))]),
         "petstore.idl",
@@ -157,7 +153,7 @@ fn per_version_projection_follows_the_selected_version() {
 #[test]
 fn selection_narrows_the_projected_versions() {
     let typed = parse(PETSTORE);
-    let projections = xidl_parser::hir::Specification::project_typed_ast_versions(
+    let projections = xidl_parser::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         http_properties(&[
             (VERSION_LAYOUT_PROPERTY, json!(LAYOUT_PER_VERSION)),
@@ -182,7 +178,7 @@ fn selection_narrows_the_projected_versions() {
 #[test]
 fn unknown_versions_and_unversioned_contracts_are_rejected() {
     let typed = parse(PETSTORE);
-    let error = xidl_parser::hir::Specification::project_typed_ast_versions(
+    let error = xidl_parser::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         http_properties(&[(API_VERSION_PROPERTY, json!("9.9"))]),
         "petstore.idl",
@@ -194,7 +190,7 @@ fn unknown_versions_and_unversioned_contracts_are_rejected() {
     );
 
     let typed = parse("struct Pet { string id; };");
-    let error = xidl_parser::hir::Specification::project_typed_ast_versions(
+    let error = xidl_parser::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         http_properties(&[(API_VERSION_PROPERTY, json!("v1"))]),
         "petstore.idl",
@@ -211,7 +207,7 @@ fn unknown_versions_and_unversioned_contracts_are_rejected() {
 #[test]
 fn unversioned_contracts_keep_their_single_projection() {
     let typed = parse("#pragma xidlc package plain\nstruct Pet { string id; };");
-    let projections = xidl_parser::hir::Specification::project_typed_ast_versions(
+    let projections = xidl_parser::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         http_properties(&[]),
         "plain.idl",

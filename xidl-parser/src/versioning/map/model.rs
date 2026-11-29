@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Stable, JSON-serializable version history facts.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -116,10 +117,46 @@ pub(super) type TypeParts<'a> = (
     BTreeMap<String, BTreeMap<String, Value>>,
 );
 
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct OperationSurface {
-    pub(super) source: crate::rest_hir::HttpOperationSource,
-    pub(super) parameter_sources: crate::rest_hir::project_params::sources::ParameterSources,
-    pub(super) descriptor: BTreeMap<String, Value>,
-    pub(super) params: BTreeMap<String, BTreeMap<String, Value>>,
+/// Resolves how a source parameter binds onto an operation's request/response surface.
+pub(crate) trait ParameterBindingResolver {
+    /// Resolves the request binding for `param`, if any.
+    fn request(&self, param: &crate::hir::ParamDcl) -> Result<Option<ParameterBinding>, String>;
+
+    /// Resolves the response binding for `param`, if any.
+    fn response(&self, param: &crate::hir::ParamDcl) -> Result<Option<ParameterBinding>, String>;
+}
+
+#[derive(Clone)]
+pub(crate) struct OperationSurface {
+    pub(crate) source: OperationSource,
+    pub(crate) parameter_resolver: Option<Arc<dyn ParameterBindingResolver>>,
+    pub(crate) descriptor: BTreeMap<String, Value>,
+    pub(crate) params: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OperationSource {
+    Method,
+    AttributeGet,
+    AttributeSet,
+    AttributeWatch,
+}
+
+impl OperationSource {
+    pub(crate) fn origin(self, operation: &str) -> Option<&str> {
+        match self {
+            Self::Method => Some(operation),
+            Self::AttributeGet => operation.strip_prefix("get_attribute_"),
+            Self::AttributeSet => operation.strip_prefix("set_attribute_"),
+            Self::AttributeWatch => operation.strip_prefix("watch_attribute_"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParameterBinding {
+    pub(crate) name: String,
+    pub(crate) location: String,
+    pub(crate) wire_name: String,
+    pub(crate) optional: bool,
 }

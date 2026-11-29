@@ -6,11 +6,7 @@ use crate::rest_hir::{HttpOperationPublication, project};
 
 fn lower(source: &str) -> crate::error::ParserResult<hir::Specification> {
     let ast = crate::parser::parser_text(source)?;
-    hir::Specification::from_typed_ast_with_properties_and_path(
-        ast,
-        HashMap::new(),
-        Path::new("publication.idl"),
-    )
+    crate::pipeline::Pipeline::lower_typed_ast(ast, HashMap::new(), Path::new("publication.idl"))
 }
 
 #[test]

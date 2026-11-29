@@ -50,8 +50,7 @@ module shipping {
     }
     let merged = record.merge(&spec, &versions).expect("merged versions");
     insta::assert_snapshot!("root_qualified_versions", IdlPrinter::render(&merged));
-    let map = crate::versioning::map::from_spec(&spec, &record, "roots")
-        .expect("language-neutral version facts");
+    let map = version_map(&spec, &record, "roots");
     assert!(map.steps[0].types.is_empty(), "{map:#?}");
     assert!(map.steps[0].operations.is_empty(), "{map:#?}");
 }

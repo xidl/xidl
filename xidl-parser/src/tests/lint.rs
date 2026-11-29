@@ -272,11 +272,15 @@ module vendor {
     };
 };
 
+@vendor::tag("v1")
+struct TaggedUser {
+    string id;
+};
+
 interface UserService {
     @jsonrpc("user.get")
     @route_meta(method = "GET", path = "/users/{id}")
     @trace_only
-    @tag("v1")
     string get_user(in string id);
 };
 "#;
@@ -287,8 +291,9 @@ interface UserService {
         "unexpected diagnostics: {diagnostics:?}"
     );
 
-    let spec = crate::hir::Specification::from_typed_ast_with_path(
+    let spec = crate::pipeline::Pipeline::lower_typed_ast(
         ast,
+        Default::default(),
         std::path::Path::new("annotations.idl"),
     )
     .expect("lower @annotation declarations to HIR");
@@ -318,6 +323,78 @@ interface Bad {
 }
 
 #[test]
+fn declared_annotations_resolve_in_their_lexical_scope() {
+    let source = r#"
+module A {
+    @annotation Tag {
+        string label;
+    };
+    @Tag("ok") struct AItem {};
+};
+module B {
+    @annotation Tag {
+        string label;
+        string category;
+    };
+    @Tag("one") struct BItem {};
+};
+@A::Tag("qualified") struct Qualified {};
+@NoSuchTag("outside") struct Outside {};
+"#;
+    let diagnostics = lint(&parser_text(source).expect("parse scoped annotations"));
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::BadAnnotationArgs)
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::UnknownAnnotation)
+    );
+}
+
+#[test]
+fn annotation_body_declarations_are_linted_recursively() {
+    let source = r#"
+@annotation rich_meta {
+    enum Mode { FAST, @relay_audit SAFE };
+    const long LIMIT = 3;
+    typedef struct Payload {
+        @relay_audit string value;
+    } PayloadAlias;
+};
+"#;
+    let diagnostics = lint(&parser_text(source).expect("parse nested annotation declarations"));
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == DiagnosticCode::UnknownAnnotation)
+    );
+}
+
+#[test]
+fn annotation_declaration_kind_survives_hir_lowering() {
+    let typed = parser_text("@annotation interface Tag { string label; };")
+        .expect("parse annotation declaration kind");
+    let spec = crate::pipeline::Pipeline::lower_typed_ast(
+        typed,
+        Default::default(),
+        "annotation-kind.idl",
+    )
+    .expect("lower annotation declaration");
+    let crate::hir::Definition::AnnotationDcl(annotation) = &spec.0[0] else {
+        panic!("expected annotation declaration");
+    };
+    assert_eq!(
+        annotation.kind,
+        Some(crate::hir::AnnotationDclKind::Declared)
+    );
+}
+
+#[test]
 fn annotation_declarations_support_nested_body_items_any_and_scoped_member_types() {
     let source = r#"
 @annotation rich_meta {
@@ -341,8 +418,9 @@ interface Demo {
         "unexpected diagnostics: {diagnostics:?}"
     );
 
-    let spec = crate::hir::Specification::from_typed_ast_with_path(
+    let spec = crate::pipeline::Pipeline::lower_typed_ast(
         ast,
+        Default::default(),
         std::path::Path::new("rich_annotations.idl"),
     )
     .expect("lower rich @annotation declaration");

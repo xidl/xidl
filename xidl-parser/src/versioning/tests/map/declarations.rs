@@ -1,9 +1,9 @@
-use super::super::analyze;
+use super::super::{analyze, version_map};
 use crate::versioning::map::{ChangeKind, VersionMap};
 
 fn map(source: &str) -> VersionMap {
     let (spec, record) = analyze(source);
-    crate::versioning::map::from_spec(&spec, &record, "replacement.idl").expect("version map")
+    version_map(&spec, &record, "replacement.idl")
 }
 
 #[test]

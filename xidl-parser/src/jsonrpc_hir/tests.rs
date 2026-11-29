@@ -4,7 +4,7 @@ use crate::hir;
 
 fn parse(source: &str) -> hir::Specification {
     let typed = crate::parser::parser_text(source).expect("parse idl");
-    hir::Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         typed,
         HashMap::new(),
         std::path::Path::new("input.idl"),

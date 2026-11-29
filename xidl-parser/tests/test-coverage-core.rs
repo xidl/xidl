@@ -38,9 +38,9 @@ fn parse_hir_with_path(path: &Path) -> xidl_parser::error::ParserResult<Specific
     let typed = xidl_parser::parser::parser_text_with_resolver(
         &source,
         Some(path.to_str().unwrap()),
-        &mut xidl_parser::hir::FsIncludeResolver,
+        &mut xidl_parser::parser::FsIncludeResolver,
     )?;
-    Specification::from_typed_ast_with_path(typed, path)
+    xidl_parser::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), path)
 }
 
 fn int_expr(literal: IntegerLiteral) -> ConstExpr {
@@ -230,8 +230,10 @@ fn expr_and_annotation_helpers_cover_resolution_branches() {
     ));
     assert_eq!(const_expr_to_i64(&unsupported.into()), None);
 
-    let custom =
-        Specification::from(parser_text("interface Example { void ping(); };").expect("parse"));
+    let custom = xidl_parser::pipeline::Pipeline::lower_spec_default(
+        parser_text("interface Example { void ping(); };").expect("parse"),
+    )
+    .expect("lower HIR");
     assert_eq!(custom.0.len(), 1);
 
     let float: xidl_parser::hir::Literal = Literal::FloatingPtLiteral(FloatingPtLiteral {

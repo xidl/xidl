@@ -1,6 +1,6 @@
 use super::VersioningError;
 use crate::error::ParserResult;
-use crate::hir::{Annotation, Enumerator, ParserProperties, ScopedName};
+use crate::hir::{Annotation, Enumerator, ParserProperties, ScopedName, VersionDef};
 use std::collections::BTreeMap;
 
 /// Position of a version inside the declaration order of the `@version` enum.
@@ -20,15 +20,6 @@ impl VersionId {
     pub(crate) fn from_index(index: usize) -> Self {
         Self(index)
     }
-}
-
-/// One member of the API version enum.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct VersionDef {
-    /// Stable machine name of the version: the enum member ident.
-    pub ident: String,
-    /// Display value of the version: the `@rename("...")` argument, or the ident.
-    pub value: String,
 }
 
 /// Ordered API version history declared by the `@version` enum.

@@ -2,8 +2,8 @@ use crate::annotations::AnnotationDefinition;
 use crate::parser::{normalize_source_for_tree_sitter, parser_text};
 use crate::typed_ast::{
     AnnotationAppl, AnnotationApplParam, AnnotationName, AnnotationParams, BuiltinAnnotation,
-    DataRepresentationKind, Definition, TemplateTypeSpec, TopicPlatform, TypeDclInner,
-    TypeDeclaratorInner, TypeSpec,
+    DataRepresentationKind, Definition, TemplateTypeSpec, TopicPlatform, TryConstructFailAction,
+    TypeDclInner, TypeDeclaratorInner, TypeSpec,
 };
 
 #[test]
@@ -225,4 +225,29 @@ fn assert_has_doc(annotations: &[AnnotationAppl], expected: &str) {
         _ => None,
     });
     assert_eq!(doc, Some(expected));
+}
+
+#[test]
+fn normalization_preserves_byte_offsets_for_aliases_and_array_arguments() {
+    let source = "// 中文 😀\n@CLIENT-STREAM\n@rust-derive(Debug)\n@relay_audit(data=[\"中文[0]\"], [1, 2])\ninterface Service { void ping(); };";
+    let normalized = normalize_source_for_tree_sitter(source);
+    assert_eq!(normalized.len(), source.len());
+    assert!(normalized.contains("@client_stream"));
+    assert!(normalized.contains("@rust_derive(Debug)"));
+    assert!(normalized.contains("@relay_audit("));
+}
+
+#[test]
+fn parse_try_construct_fail_action() {
+    let typed = parser_text("@try_construct(DISCARD) struct Item { string value; };")
+        .expect("parse try_construct");
+    let Definition::TypeDcl(type_dcl) = &typed.0[0] else {
+        panic!("expected type declaration");
+    };
+    assert!(matches!(
+        type_dcl.annotations[0].builtin,
+        Some(BuiltinAnnotation::TryConstruct {
+            value: Some(TryConstructFailAction::Discard)
+        })
+    ));
 }

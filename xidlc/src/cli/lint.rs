@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use clap::{Args, ValueEnum};
 use xidl_parser::diagnostic::{AstDiagnosticPass, DiagnosticBag, Severity};
 use xidl_parser::error::ParseError;
-use xidl_parser::hir::FsIncludeResolver;
 use xidl_parser::lint::AnnotationLintPass;
+use xidl_parser::parser::FsIncludeResolver;
 use xidl_parser::pipeline::{DiagnoseOptions, HirProjectionKind, Pipeline};
 
 use crate::diagnostic::DiagnosticDisplay;

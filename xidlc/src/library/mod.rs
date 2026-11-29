@@ -43,9 +43,11 @@ pub fn include_resolver(
     mounts: &BTreeMap<String, PathBuf>,
 ) -> Box<dyn xidl_parser::parser::IncludeResolver> {
     if mounts.is_empty() {
-        Box::new(xidl_parser::hir::FsIncludeResolver)
+        Box::new(xidl_parser::parser::FsIncludeResolver)
     } else {
-        Box::new(xidl_parser::hir::MountIncludeResolver::new(mounts.clone()))
+        Box::new(xidl_parser::parser::MountIncludeResolver::new(
+            mounts.clone(),
+        ))
     }
 }
 

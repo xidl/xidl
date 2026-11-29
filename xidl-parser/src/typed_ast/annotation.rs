@@ -168,12 +168,45 @@ fn parse_annotation_from_raw(
     };
     Ok(AnnotationAppl {
         span: None,
-        name: AnnotationName::Builtin(name.to_string()),
+        name: raw_annotation_name(name),
         params: args.map(|value| AnnotationParams::Raw(value.to_string())),
         builtin: None,
         is_extend,
         extra,
     })
+}
+
+fn raw_annotation_name(name: &str) -> AnnotationName {
+    if crate::annotations::AnnotationDefinition::lookup(name).is_some()
+        || name.eq_ignore_ascii_case("oauth2")
+    {
+        AnnotationName::Builtin(name.to_string())
+    } else {
+        AnnotationName::ScopedName(scoped_name_from_raw(name))
+    }
+}
+
+fn scoped_name_from_raw(text: &str) -> ScopedName {
+    let mut current = None;
+    for part in text
+        .trim_start_matches("::")
+        .split("::")
+        .filter(|part| !part.is_empty())
+    {
+        current = Some(Box::new(ScopedName {
+            scoped_name: current,
+            identifier: Identifier(part.to_string()),
+            node_text: text.to_string(),
+        }));
+    }
+    current.map_or_else(
+        || ScopedName {
+            scoped_name: None,
+            identifier: Identifier(text.to_string()),
+            node_text: text.to_string(),
+        },
+        |value| *value,
+    )
 }
 
 impl AnnotationAppl {

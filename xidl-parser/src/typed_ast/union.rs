@@ -136,8 +136,18 @@ impl<'a> crate::parser::FromTreeSitter<'a> for ElementSpec {
         }
         Ok(Self {
             annotations,
-            ty: ty.unwrap(),
-            value: value.unwrap(),
+            ty: ty.ok_or_else(|| {
+                crate::error::ParseError::UnexpectedNode(format!(
+                    "parent: {}, got: missing element type",
+                    node.kind()
+                ))
+            })?,
+            value: value.ok_or_else(|| {
+                crate::error::ParseError::UnexpectedNode(format!(
+                    "parent: {}, got: missing element declarator",
+                    node.kind()
+                ))
+            })?,
         })
     }
 }

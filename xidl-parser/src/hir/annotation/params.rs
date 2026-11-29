@@ -42,8 +42,8 @@ pub(super) fn trim_annotation_quotes(value: &str) -> Option<String> {
     if value.len() < 2 {
         return None;
     }
-    let first = value.chars().next().unwrap();
-    let last = value.chars().last().unwrap();
+    let first = value.chars().next()?;
+    let last = value.chars().last()?;
     if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
         Some(value[1..value.len() - 1].to_string())
     } else {
@@ -91,44 +91,6 @@ impl super::VersionParameter {
             .get("name")
             .cloned()
             .ok_or_else(|| "requires non-empty name=...".to_string())?;
-        let parameter = Self { location, name };
-        parameter.validate()?;
-        Ok(parameter)
-    }
-
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        if !self.location.valid_name(&self.name) {
-            return Err(format!(
-                "invalid {} parameter name {:?}",
-                self.location.as_str(),
-                self.name
-            ));
-        }
-        if self.location == super::HttpParameterLocation::Header {
-            let name = self.name.to_ascii_lowercase();
-            if matches!(
-                name.as_str(),
-                "accept"
-                    | "content-type"
-                    | "content-length"
-                    | "content-encoding"
-                    | "content-range"
-                    | "transfer-encoding"
-                    | "host"
-                    | "connection"
-                    | "upgrade"
-                    | "trailer"
-                    | "te"
-                    | "cookie"
-                    | "set-cookie"
-            ) || name.starts_with("sec-websocket-")
-            {
-                return Err(format!(
-                    "version header {:?} is reserved for HTTP transport metadata",
-                    self.name
-                ));
-            }
-        }
-        Ok(())
+        Ok(Self { location, name })
     }
 }

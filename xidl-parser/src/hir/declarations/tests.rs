@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::hir::{DeclarationKind, DeclarationNames, FsIncludeResolver, ScopedName, Specification};
+use crate::hir::{DeclarationKind, DeclarationNames, ScopedName};
+use crate::parser::FsIncludeResolver;
 
 #[test]
 fn declaration_identity_survives_nested_exports_and_constructed_types() {
@@ -22,9 +23,9 @@ fn declaration_identity_survives_nested_exports_and_constructed_types() {
     "#,
     )
     .expect("nested declaration syntax");
-    let spec = Specification::source_from_typed_ast_with_resolver(
+    let spec = crate::pipeline::Pipeline::lower_source_spec(
         typed,
-        "declarations.idl",
+        std::path::Path::new("declarations.idl"),
         &mut FsIncludeResolver,
     )
     .expect("nested source declarations");

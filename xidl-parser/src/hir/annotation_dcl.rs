@@ -4,10 +4,20 @@ use serde::{Deserialize, Serialize};
 /// Lowered OMG IDL4 `@annotation` declaration.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AnnotationDcl {
+    /// Optional `local` / interface kind modifier carried by the declaration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<AnnotationDclKind>,
     /// Annotation identifier.
     pub ident: String,
     /// Declared annotation members and nested helper declarations.
     pub body: Vec<AnnotationBody>,
+}
+
+/// Explicit marker for an `@annotation` declaration carrying an interface kind.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub enum AnnotationDclKind {
+    /// The source declaration carried an interface kind clause.
+    Declared,
 }
 
 /// Lowered body entry inside an [`AnnotationDcl`].
@@ -49,6 +59,7 @@ pub enum AnnotationMemberType {
 impl From<crate::typed_ast::AnnotationDcl> for AnnotationDcl {
     fn from(value: crate::typed_ast::AnnotationDcl) -> Self {
         Self {
+            kind: value.kind.map(|_| AnnotationDclKind::Declared),
             ident: value.ident.0,
             body: value.body.into_iter().map(Into::into).collect(),
         }

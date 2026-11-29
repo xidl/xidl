@@ -1,7 +1,7 @@
 use crate::{hir, parser::parser_text};
 
 fn lower(source: &str) -> hir::Specification {
-    hir::Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         parser_text(source).expect("parse source"),
         Default::default(),
         "printer.idl",
@@ -30,10 +30,10 @@ fn versioned_includes_keep_the_callers_resolver_during_lowering() {
                   @version enum V { v1, v2 }; struct Item { Stamp stamp; };";
     let typed =
         crate::parser::parser_text_with_resolver(source, Some("api.idl"), &mut Dependency).unwrap();
-    let spec = hir::Specification::from_typed_ast_with_resolver(
+    let spec = crate::pipeline::Pipeline::lower_spec(
         typed,
-        Default::default(),
-        "api.idl",
+        &Default::default(),
+        std::path::Path::new("api.idl"),
         &mut Dependency,
     )
     .unwrap();

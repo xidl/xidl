@@ -2,7 +2,10 @@ use xidl_parser::hir::{Definition, Specification, TypeDcl};
 use xidl_parser::parser::parser_text;
 
 fn parse_hir(source: &str) -> Specification {
-    Specification::from(parser_text(source).expect("parse should succeed"))
+    xidl_parser::pipeline::Pipeline::lower_spec_default(
+        parser_text(source).expect("parse should succeed"),
+    )
+    .expect("lower HIR")
 }
 
 fn count_defs(defs: &[Definition]) -> usize {

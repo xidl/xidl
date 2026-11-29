@@ -1,6 +1,6 @@
 use super::HttpParamKind;
 use super::model::{HttpException, HttpExceptionField, HttpExceptionMember, HttpExceptionRef};
-use super::semantics::{SourceBinding, effective_deprecated, normalize_annotation_params};
+use super::semantics::{SourceBinding, effective_deprecated};
 use crate::error::{ParseError, ParserResult};
 use crate::hir;
 use std::collections::HashSet;
@@ -105,43 +105,9 @@ impl HttpException {
         })
     }
 
-    fn http_params(annotations: &[hir::Annotation]) -> Option<&hir::AnnotationParams> {
-        annotations.iter().find_map(|annotation| {
-            (hir::annotation_name(annotation)
-                .and_then(crate::annotations::AnnotationKind::from_name)
-                == Some(crate::annotations::AnnotationKind::Http))
-            .then(|| hir::annotation_params(annotation))
-            .flatten()
-        })
-    }
-
     pub(crate) fn status(annotations: &[hir::Annotation], ident: &str) -> ParserResult<u16> {
-        const HINT: &str = "(e.g. @http(412) or @http(status = 412))";
-        let params = Self::http_params(annotations).ok_or_else(|| {
-            ParseError::Message(format!(
-                "exception '{ident}': @http <status> is required for the HTTP error channel {HINT}"
-            ))
-        })?;
-        let params = normalize_annotation_params(params);
-        let raw = params
-            .get("status")
-            .or_else(|| params.get("value"))
-            .ok_or_else(|| {
-                ParseError::Message(format!(
-                    "exception '{ident}': @http requires an integer status {HINT}"
-                ))
-            })?;
-        let status: u16 = raw.trim().parse().map_err(|_| {
-            ParseError::Message(format!(
-                "exception '{ident}': @http status '{raw}' is not an integer {HINT}"
-            ))
-        })?;
-        if !(300..=599).contains(&status) {
-            return Err(ParseError::Message(format!(
-                "exception '{ident}': @http status {status} must be in 300..=599; success responses belong to the return type"
-            )));
-        }
-        Ok(status)
+        crate::http_annotations::http_exception_status(annotations, ident)
+            .map_err(ParseError::Message)
     }
 
     fn resolve<'a>(

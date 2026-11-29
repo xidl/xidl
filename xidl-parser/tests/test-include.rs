@@ -27,9 +27,9 @@ fn parse_hir(path: &Path) -> xidl_parser::error::ParserResult<xidl_parser::hir::
     let typed = xidl_parser::parser::parser_text_with_resolver(
         &source,
         Some(path.to_str().unwrap()),
-        &mut xidl_parser::hir::FsIncludeResolver,
+        &mut xidl_parser::parser::FsIncludeResolver,
     )?;
-    xidl_parser::hir::Specification::from_typed_ast_with_path(typed, path)
+    xidl_parser::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), path)
 }
 
 /// Parses `path` with `mounts` available to dependency `#include` paths.
@@ -41,9 +41,9 @@ fn parse_hir_with_mounts(
     let typed = xidl_parser::parser::parser_text_with_resolver(
         &source,
         Some(path.to_str().unwrap()),
-        &mut xidl_parser::hir::MountIncludeResolver::new(mounts),
+        &mut xidl_parser::parser::MountIncludeResolver::new(mounts),
     )?;
-    xidl_parser::hir::Specification::from_typed_ast_with_path(typed, path)
+    xidl_parser::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), path)
 }
 
 #[test]

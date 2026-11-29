@@ -23,7 +23,10 @@ fn named_annotation(name: &str) -> Annotation {
 }
 
 fn lower(source: &str) -> Specification {
-    Specification::from(crate::parser::parser_text(source).expect("parse source"))
+    crate::pipeline::Pipeline::lower_spec_default(
+        crate::parser::parser_text(source).expect("parse source"),
+    )
+    .expect("lower source HIR")
 }
 
 mod annotations;

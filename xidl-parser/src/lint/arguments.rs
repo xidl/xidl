@@ -47,9 +47,6 @@ impl Arguments {
                         return Err(format!("duplicate annotation argument `{key}`"));
                     }
                 }
-                if result.named > 0 && result.positional > 0 {
-                    return Err("cannot mix named and positional annotation arguments".to_string());
-                }
             }
             Some(ast::AnnotationParams::Raw(raw)) => {
                 let raw = crate::parser::raw::RawArguments::without_comments(raw);
@@ -224,9 +221,11 @@ impl AnnotationDefinition {
             }
             ArgumentShape::Http if site == Site::Exception => {
                 args.single(&["status"], false)?;
-                crate::rest_hir::HttpException::status(&[annotation.clone().into()], "annotation")
-                    .map(|_| ())
-                    .map_err(|error| error.to_string())
+                crate::http_annotations::http_exception_status(
+                    &[annotation.clone().into()],
+                    "annotation",
+                )
+                .map(|_| ())
             }
             ArgumentShape::Http => args.keys(&[], &[]),
             ArgumentShape::Values if annotation.params.is_some() => Ok(()),
@@ -236,7 +235,7 @@ impl AnnotationDefinition {
                     return Err("requires positional origin strings".to_string());
                 }
                 args.strings()?;
-                crate::rest_hir::semantics::effective_cors(&[], &[annotation.clone().into()])
+                crate::http_annotations::cors::effective_cors(&[], &[annotation.clone().into()])
                     .map(|_| ())
             }
             ArgumentShape::Deprecated => {
@@ -245,8 +244,7 @@ impl AnnotationDefinition {
                 } else {
                     args.keys(&[], &["since", "after"])?;
                 }
-                crate::rest_hir::semantics::deprecated_info(&[annotation.clone().into()])
-                    .map(|_| ())
+                crate::hir::deprecated_info(&[annotation.clone().into()]).map(|_| ())
             }
             ArgumentShape::Lifecycle => match &annotation.params {
                 Some(ast::AnnotationParams::Params(params))
@@ -266,10 +264,10 @@ impl AnnotationDefinition {
         }?;
         if self.kind == AnnotationKind::Upgrade {
             let annotations = [annotation.clone().into()];
-            let protocol = crate::rest_hir::semantics::parse_upgrade_protocol(&annotations)?
+            let protocol = crate::http_annotations::upgrade::parse_upgrade_protocol(&annotations)?
                 .ok_or_else(|| "requires a protocol".to_string())?;
-            let mode = crate::rest_hir::semantics::classify_upgrade_protocol(&protocol)?;
-            crate::rest_hir::semantics::parse_websocket_config(&annotations, mode)?;
+            let mode = crate::http_annotations::upgrade::classify_upgrade_protocol(&protocol)?;
+            crate::http_annotations::upgrade::parse_websocket_config(&annotations, mode)?;
         }
         Ok(())
     }

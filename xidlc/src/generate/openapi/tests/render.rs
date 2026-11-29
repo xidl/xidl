@@ -5,7 +5,7 @@ use xidl_parser::hir;
 
 fn parse_spec(source: &str) -> hir::Specification {
     let typed = xidl_parser::parser::parser_text(source).expect("parse typed ast");
-    hir::Specification::from(typed)
+    xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR")
 }
 
 fn render_openapi_json_from_spec(

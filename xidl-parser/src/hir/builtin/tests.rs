@@ -26,7 +26,7 @@ fn runtime_declaration_uses_the_ordinary_idl_parser() {
 }
 
 fn lower(source: &str) -> ParserResult<Specification> {
-    Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         crate::parser::parser_text(source)?,
         HashMap::from([("hir_kind".to_string(), "http".into())]),
         "builtin-test.idl",
@@ -152,9 +152,9 @@ fn interface_projection_preserves_source_scope_validation() {
         };
     "#;
     let typed = crate::parser::parser_text(source).expect("valid source");
-    Specification::from_typed_ast_with_path(typed, "interface-local.idl")
+    crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "interface-local.idl")
         .expect("source declarations retain their lexical scope");
-    Specification::project_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::project_typed_ast(
         crate::parser::parser_text(source).expect("valid source"),
         HashMap::from([("hir_kind".to_string(), "http".into())]),
         "interface-local.idl",

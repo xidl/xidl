@@ -1,8 +1,8 @@
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::parser::{IncludeResolver, parser_text_with_resolver};
-use xidl_parser::pipeline::{CompileOptions, Pipeline, ProjectedHir};
+use xidl_parser::pipeline::{CompileOptions, Pipeline, ProjectedHir, VersionedProjection};
 use xidl_parser::typed_ast;
-use xidl_parser::versioning::{self, VersionedProjection};
+use xidl_parser::versioning;
 
 use crate::diagnostic::DiagnosticRunner;
 use crate::driver::lang::Plugin;

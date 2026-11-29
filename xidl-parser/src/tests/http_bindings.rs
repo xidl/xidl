@@ -1,7 +1,7 @@
 use crate::{hir, parser::parser_text, rest_hir};
 
 fn lower(source: &str) -> hir::Specification {
-    hir::Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         parser_text(source).expect("IDL syntax"),
         Default::default(),
         "bindings.idl",
@@ -155,7 +155,16 @@ fn map_parameter_identities_follow_projected_bindings_instead_of_reparsing_names
     let record = crate::versioning::VersioningRecord::analyze(&specification)
         .unwrap()
         .unwrap();
-    let map = crate::versioning::map::from_spec(&specification, &record, "bindings.idl").unwrap();
+    let map = crate::pipeline::Pipeline::version_map_from_spec(
+        &specification,
+        &record,
+        crate::versioning::map::MapOptions {
+            contract: "bindings.idl".to_string(),
+            include_http_operations: true,
+            integer_imports: Default::default(),
+        },
+    )
+    .unwrap();
     let from = map.steps[0].operations["I.send"].from.as_ref().unwrap();
     let parameters = &from["parameters"];
     assert_eq!(
