@@ -11,7 +11,6 @@ use super::names::Names;
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::adapter::{
     AdapterPlan, ConversionPlan, Member, OperationPlan, StepPlan, StepUpdates, TypeConversion,
-    Updates,
 };
 use crate::generate::ts_rest_adapters::error::error_ident;
 use crate::generate::typescript::definition::contexts::{FieldTypeContext, TsType};
@@ -20,6 +19,7 @@ use crate::generate::typescript::definition::names::{
 };
 use conversion::ConversionInput;
 use convert_case::{Case, Casing};
+use operation::OperationInput;
 use std::collections::BTreeSet;
 use update::{UpdateMark, UpdateMarks};
 use xidl_parser::rest_hir::RestHirDocument;
@@ -112,11 +112,13 @@ impl<'a> AdapterRenderer<'a> {
             }
             for operation in &step.operations {
                 self.operation(
-                    index,
-                    step,
-                    operation,
-                    (&old, &new, &head),
-                    &marks,
+                    OperationInput {
+                        step,
+                        plan: operation,
+                        marks: &marks,
+                    },
+                    &old,
+                    &new,
                     &mut file,
                 )?;
             }

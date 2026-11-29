@@ -11,7 +11,7 @@ mod wire;
 use super::context::*;
 use super::layout::{Declaration, Layout};
 use super::names::Names;
-use crate::error::IdlcResult;
+use crate::error::{IdlcError, IdlcResult};
 use crate::generate::adapter::{AdapterPlan, Member, StepUpdates, TypeConversion};
 use crate::generate::rust::util::rust_ident;
 use convert_case::{Case, Casing};
@@ -64,7 +64,7 @@ impl<'a> AdapterRenderer<'a> {
                 file.requests.push(self.request(operation, &names)?);
             }
         }
-        let head_names = self.head_names();
+        let head_names = self.head_names()?;
         for (index, step) in self.plan.steps.iter().enumerate() {
             let old = Names {
                 models: self.models,
@@ -112,12 +112,12 @@ impl<'a> AdapterRenderer<'a> {
                 }
             }
             for operation in &step.operations {
-                self.operation(index, operation, (&old, &new, &marks), &mut file)?;
+                self.operation(operation, (&old, &new, &marks), &mut file)?;
             }
         }
         self.thread_stored(&mut file);
         let empty_step = StepUpdates::default();
-        let head_names = self.head_names();
+        let head_names = self.head_names()?;
         let all_marks = UpdateMarks::new(&empty_step, &self.plan.updates, &head_names);
         for key in self.plan.updates.operations.keys() {
             let Some(bag) = all_marks.bag(self, key)? else {
@@ -177,16 +177,20 @@ impl<'a> AdapterRenderer<'a> {
     }
 
     /// Names of the Head surface, for update `current` and bag types.
-    fn head_names(&self) -> Names<'_> {
-        let head = self.plan.versions.last().expect("timeline is non-empty");
-        Names {
+    fn head_names(&self) -> IdlcResult<Names<'_>> {
+        let head = self
+            .plan
+            .versions
+            .last()
+            .ok_or_else(|| IdlcError::rpc("rust axum adapters: version timeline is empty"))?;
+        Ok(Names {
             models: self.models,
             version: &head.version.id,
             step_from: &head.version.id,
             upward: false,
             types: &head.surface.types,
             layout: &self.layout,
-        }
+        })
     }
 
     /// The member's type without its optionality, for stored bag fields.

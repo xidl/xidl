@@ -1,7 +1,7 @@
 //! Typed surfaces and decisions shared by adapter renderers.
 
 use crate::generate::adapter::Updates;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpOperation;
 use xidl_parser::versioning::map::MapVersion;
@@ -52,6 +52,20 @@ pub(crate) enum TypeShape {
 pub(crate) struct UnionShape {
     pub members: Vec<Member>,
     pub layout: UnionLayout,
+    /// Case names excluded from every projected union surface.
+    pub skipped: BTreeSet<String>,
+}
+
+impl UnionShape {
+    /// Whether this union uses the HTTP content-type representation.
+    pub(crate) fn is_http(&self) -> bool {
+        matches!(self.layout, UnionLayout::Http)
+    }
+
+    /// Whether `@skip` removes the named case from the projected surface.
+    pub(crate) fn is_skipped(&self, name: &str) -> bool {
+        self.skipped.contains(name)
+    }
 }
 
 /// HTTP representations retain member objects; ordinary unions use tag/data.

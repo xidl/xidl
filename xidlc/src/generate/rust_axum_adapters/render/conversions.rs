@@ -106,7 +106,7 @@ impl AdapterRenderer<'_> {
                 .iter()
                 .map(|member| rust_ident(&member.name))
                 .collect();
-            self.decision(members, &input, &mark, &mut output, file)?;
+            self.decision(members, &input, &mut output, file)?;
             if matches!(input.target_shape, Shape::Struct) {
                 let fields = output.construction_fields();
                 output.construction = Some(match input.declaration {
@@ -130,10 +130,10 @@ impl AdapterRenderer<'_> {
         &self,
         plan: &ConversionPlan,
         input: &ConversionInput<'_>,
-        mark: &UpdateMark,
         output: &mut Conversion,
         file: &mut FileContext,
     ) -> IdlcResult<()> {
+        let mark = input.update.clone().unwrap_or_default();
         if plan.assignments.is_empty() && plan.ignored.is_empty() {
             return Ok(());
         }

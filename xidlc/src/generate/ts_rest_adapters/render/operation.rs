@@ -5,14 +5,12 @@ use super::*;
 impl AdapterRenderer<'_> {
     pub(super) fn operation(
         &self,
-        index: usize,
-        step: &StepPlan,
-        plan: &OperationPlan,
-        names: (&Names<'_>, &Names<'_>, &Names<'_>),
-        marks: &UpdateMarks<'_>,
+        input: OperationInput<'_>,
+        old: &Names<'_>,
+        new: &Names<'_>,
         file: &mut FileContext,
     ) -> IdlcResult<()> {
-        let (old, new, head) = names;
+        let OperationInput { step, plan, marks } = input;
         let source = &plan.source;
         let target = &plan.target;
         let interface = source.interface.split("::").last().ok_or_else(|| {
@@ -127,7 +125,6 @@ impl AdapterRenderer<'_> {
                 });
             }
         }
-        let _ = index;
         file.operations.push(Operation {
             current: envelope_current,
             prefix: function_prefix.clone(),
@@ -159,7 +156,12 @@ impl AdapterRenderer<'_> {
             stored: false,
             stored_type,
         });
-        let _ = head;
         Ok(())
     }
+}
+
+pub(super) struct OperationInput<'a> {
+    pub step: &'a StepPlan,
+    pub plan: &'a OperationPlan,
+    pub marks: &'a UpdateMarks<'a>,
 }

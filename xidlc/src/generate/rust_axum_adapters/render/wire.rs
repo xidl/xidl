@@ -289,8 +289,11 @@ impl WireBuilder<'_> {
             TypeShape::Union(shape) => {
                 let names = self.names(version);
                 let union = self.renderer.union_definition(&names, key)?;
-                let is_http = crate::generate::utils::has_annotation(&union.annotations, "http");
-                definition.kind = if is_http { "http_union" } else { "union" };
+                definition.kind = if shape.is_http() {
+                    "http_union"
+                } else {
+                    "union"
+                };
                 for member in &shape.members {
                     let value = member
                         .value
@@ -304,7 +307,7 @@ impl WireBuilder<'_> {
                                 == member.name
                         })
                         .ok_or_else(|| Layout::error(key, "union wire case has no public label"))?;
-                    let name = self.renderer.union_case_name(case, is_http)?;
+                    let name = self.renderer.union_case_name(shape, case)?;
                     for (label_index, label) in case.label.iter().enumerate() {
                         let tag = UnionWire::case_label(case, label_index, label);
                         definition.fields.push(WireField {

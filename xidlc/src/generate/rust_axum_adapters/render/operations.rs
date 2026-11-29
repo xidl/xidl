@@ -125,7 +125,6 @@ impl AdapterRenderer<'_> {
 
     pub(super) fn operation(
         &self,
-        index: usize,
         plan: &OperationPlan,
         names: (&Names<'_>, &Names<'_>, &UpdateMarks<'_>),
         file: &mut FileContext,
@@ -206,7 +205,6 @@ impl AdapterRenderer<'_> {
                 });
             }
         }
-        let _ = index;
         file.operations.push(Operation {
             current: mark.current,
             prefix: format!(

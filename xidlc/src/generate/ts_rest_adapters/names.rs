@@ -51,17 +51,7 @@ impl Names<'_> {
 
     /// Stored-value accessor for one removed member of a type or response.
     pub fn reader(key: &str, member: &str) -> String {
-        format!("{}_{member}", key.replace("::", "_")).to_case(Case::Camel)
-    }
-
-    /// Persisted-member bag of one update operation, named by the operation.
-    pub fn stored_type(key: &str) -> String {
-        format!(
-            "{}Stored",
-            key.replace("::", "_")
-                .replace('.', "_")
-                .to_case(Case::Pascal)
-        )
+        crate::generate::adapter::reader_key(key, member).to_case(Case::Camel)
     }
 
     pub fn named(&self, key: &str) -> TsType {
