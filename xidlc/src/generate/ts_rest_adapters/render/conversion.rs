@@ -96,7 +96,7 @@ impl AdapterRenderer<'_> {
                     tags: Vec::new(),
                 });
             }
-            self.decision(plan, &input, &mark, &mut context, file)?;
+            self.decision(plan, &input, &mut context, file)?;
         }
         file.conversions.push(context);
         Ok(())
@@ -109,10 +109,10 @@ impl AdapterRenderer<'_> {
         &self,
         plan: &ConversionPlan,
         input: &ConversionInput<'_>,
-        mark: &UpdateMark,
         context: &mut Conversion,
         file: &mut FileContext,
     ) -> IdlcResult<()> {
+        let mark = input.update.clone().unwrap_or_default();
         if plan.assignments.is_empty() && plan.ignored.is_empty() {
             return Ok(());
         }

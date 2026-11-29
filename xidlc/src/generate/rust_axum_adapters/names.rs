@@ -52,17 +52,12 @@ impl Names<'_> {
 
     /// Stored-value accessor for one removed member of a type or response.
     pub(super) fn reader(key: &str, member: &str) -> String {
-        format!("{}_{member}", key.replace("::", "_")).to_case(Case::Snake)
+        crate::generate::adapter::reader_key(key, member).to_case(Case::Snake)
     }
 
     /// Persisted-member bag of one update operation, named by the operation.
     pub(crate) fn stored_type(key: &str) -> String {
-        format!(
-            "{}Stored",
-            key.replace("::", "_")
-                .replace('.', "_")
-                .to_case(Case::Pascal)
-        )
+        crate::generate::adapter::stored_type(key)
     }
 
     pub(super) fn value_type(&self, value: &TypeUse, recursive: bool) -> IdlcResult<String> {

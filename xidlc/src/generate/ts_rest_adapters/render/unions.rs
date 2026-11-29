@@ -1,7 +1,7 @@
 //! Render union conversions from the projected shared wire layout.
 
 use super::*;
-use crate::generate::adapter::{TypeShape, UnionLayout, UnionShape};
+use crate::generate::adapter::{UnionLayout, UnionShape};
 
 impl AdapterRenderer<'_> {
     pub(super) fn union_conversion(
@@ -69,14 +69,7 @@ impl AdapterRenderer<'_> {
 
     fn union_shape(&self, input: &ConversionInput<'_>) -> IdlcResult<&UnionShape> {
         self.plan
-            .versions
-            .iter()
-            .find(|version| version.version.id == input.source.version)
-            .and_then(|version| version.surface.types.get(input.key))
-            .and_then(|shape| match shape {
-                TypeShape::Union(union) => Some(union),
-                _ => None,
-            })
+            .union_shape(input.source.version, input.key)
             .ok_or_else(|| {
                 IdlcError::rpc(format!(
                     "typescript adapters {}: projected union is missing",

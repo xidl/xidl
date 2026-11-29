@@ -1,9 +1,9 @@
 //! Data-only template contexts for TypeScript adapters.
 
 use super::bindings::InterfaceDispatcher;
+use crate::generate::adapter::{ConversionTree, Needs, ValueTree};
 use crate::generate::typescript::definition::contexts::TsType;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize)]
 pub(super) struct FileContext {
@@ -74,13 +74,6 @@ pub(super) struct Reader {
     pub version: String,
 }
 
-/// Wire names one served version still reads, newest version first.
-#[derive(Serialize)]
-pub(super) struct Needs {
-    pub key: String,
-    pub entries: Vec<(String, Vec<String>)>,
-}
-
 #[derive(Serialize)]
 pub(super) struct Copy {
     pub source: String,
@@ -108,43 +101,83 @@ pub(super) enum Value {
     Optional(Box<Self>),
 }
 
-impl Value {
-    /// Mark named conversions that thread stored values.
-    pub(super) fn annotate(&mut self, stored: &BTreeSet<String>) {
+impl ValueTree for Value {
+    fn call_name(&self) -> Option<&str> {
         match self {
-            Self::Named(call) => call.stored = stored.contains(&call.name),
-            Self::Sequence(value) | Self::Map(value) | Self::Optional(value) => {
-                value.annotate(stored);
-            }
-            Self::Identity => {}
+            Self::Named(call) => Some(&call.name),
+            _ => None,
         }
     }
 
-    /// Copy the call shape of each named conversion into this value.
-    pub(super) fn mark_calls(&mut self, marked: &BTreeMap<String, (bool, bool)>) {
-        match self {
-            Self::Named(call) => {
-                if let Some((current, pair)) = marked.get(&call.name) {
-                    call.current = *current;
-                    call.pair = *pair;
-                }
-            }
-            Self::Sequence(value) | Self::Map(value) | Self::Optional(value) => {
-                value.mark_calls(marked);
-            }
-            Self::Identity => {}
+    fn set_call_stored(&mut self, stored: bool) {
+        if let Self::Named(call) = self {
+            call.stored = stored;
         }
     }
 
-    /// Whether this value calls any of the named conversions.
-    pub(super) fn references(&self, names: &BTreeSet<String>) -> bool {
-        match self {
-            Self::Named(call) => names.contains(&call.name),
-            Self::Sequence(value) | Self::Map(value) | Self::Optional(value) => {
-                value.references(names)
-            }
-            Self::Identity => false,
+    fn set_call_marks(&mut self, current: bool, pair: bool) {
+        if let Self::Named(call) = self {
+            call.current = current;
+            call.pair = pair;
         }
+    }
+
+    fn children(&self) -> Vec<&Self> {
+        match self {
+            Self::Sequence(value) | Self::Map(value) | Self::Optional(value) => vec![value],
+            Self::Identity | Self::Named(_) => Vec::new(),
+        }
+    }
+
+    fn children_mut(&mut self) -> Vec<&mut Self> {
+        match self {
+            Self::Sequence(value) | Self::Map(value) | Self::Optional(value) => vec![value],
+            Self::Identity | Self::Named(_) => Vec::new(),
+        }
+    }
+}
+
+impl ConversionTree for Conversion {
+    type Value = Value;
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn is_stored(&self) -> bool {
+        self.stored
+    }
+
+    fn set_stored(&mut self, stored: bool) {
+        self.stored = stored;
+    }
+
+    fn values(&self) -> Vec<&Self::Value> {
+        let mut values = self
+            .copies
+            .iter()
+            .map(|copy| &copy.value)
+            .collect::<Vec<_>>();
+        values.extend(self.value.iter());
+        values
+    }
+
+    fn values_mut(&mut self) -> Vec<&mut Self::Value> {
+        let mut values = self
+            .copies
+            .iter_mut()
+            .map(|copy| &mut copy.value)
+            .collect::<Vec<_>>();
+        values.extend(self.value.iter_mut());
+        values
+    }
+
+    fn mark_values_mut(&mut self) -> Vec<&mut Self::Value> {
+        self.copies.iter_mut().map(|copy| &mut copy.value).collect()
+    }
+
+    fn marks(&self) -> (bool, bool) {
+        (self.current, self.pair)
     }
 }
 

@@ -1,7 +1,7 @@
 //! Project only union layouts whose public constructors preserve the tag.
 
 use super::*;
-use crate::generate::adapter::ConversionPlan;
+use crate::generate::adapter::{ConversionPlan, UnionShape};
 use crate::generate::rust::util::declarator_name;
 use crate::generate::rust::util::http_union_case_ident;
 use xidl_parser::hir;
@@ -14,10 +14,12 @@ impl AdapterRenderer<'_> {
         output: &mut Conversion,
         file: &mut FileContext,
     ) -> IdlcResult<()> {
+        let source_shape = self.union_shape(input.source, input.key)?;
+        let target_shape = self.union_shape(input.target, input.key)?;
         let source = self.union_definition(input.source, input.key)?;
         let target = self.union_definition(input.target, input.key)?;
-        let is_http = crate::generate::utils::has_annotation(&source.annotations, "http");
-        if is_http != crate::generate::utils::has_annotation(&target.annotations, "http") {
+        let is_http = source_shape.is_http();
+        if is_http != target_shape.is_http() {
             return Err(Layout::error(
                 input.key,
                 "union model representations differ",
@@ -30,9 +32,9 @@ impl AdapterRenderer<'_> {
             let old = self.union_case(source, &copy.source.name)?;
             let new = self.union_case(target, &copy.target.name)?;
             output.copies.push(Copy {
-                source: self.union_case_name(old, is_http)?,
-                access: self.union_case_name(old, is_http)?,
-                target: self.union_case_name(new, is_http)?,
+                source: self.union_case_name(source_shape, old)?,
+                access: self.union_case_name(source_shape, old)?,
+                target: self.union_case_name(target_shape, new)?,
                 value: input
                     .target
                     .field_value(&copy.value, (old.element.recursive, new.element.recursive)),
@@ -45,7 +47,7 @@ impl AdapterRenderer<'_> {
                 .as_ref()
                 .ok_or_else(|| Layout::error(input.key, "union case has no public value type"))?;
             output.changed.push(ChangedVariant {
-                name: self.union_case_name(case, is_http)?,
+                name: self.union_case_name(source_shape, case)?,
                 ty: Some(input.source.value_type(value, case.element.recursive)?),
             });
         }
@@ -61,6 +63,12 @@ impl AdapterRenderer<'_> {
             output.hook = Some(name);
         }
         Ok(())
+    }
+
+    fn union_shape<'a>(&'a self, names: &Names<'_>, key: &str) -> IdlcResult<&'a UnionShape> {
+        self.plan
+            .union_shape(names.version, key)
+            .ok_or_else(|| Layout::error(key, "missing projected union shape"))
     }
 
     pub(super) fn union_definition<'a>(
@@ -87,20 +95,25 @@ impl AdapterRenderer<'_> {
             .ok_or_else(|| Layout::error(&declaration.ident, "union case has no public layout"))
     }
 
-    pub(super) fn union_case_name(&self, case: &hir::Case, is_http: bool) -> IdlcResult<String> {
-        if hir::is_skipped(&case.element.annotations) {
+    pub(super) fn union_case_name(
+        &self,
+        shape: &UnionShape,
+        case: &hir::Case,
+    ) -> IdlcResult<String> {
+        let name = declarator_name(&case.element.value);
+        if shape.is_skipped(&name) {
             return Err(Layout::error(
-                &declarator_name(&case.element.value),
+                &name,
                 "skipped union cases have no adapter layout",
             ));
         }
         let [hir::CaseLabel::Value(label)] = case.label.as_slice() else {
             return Err(Layout::error(
-                &declarator_name(&case.element.value),
+                &name,
                 "multiple or default union tags cannot be preserved by the ordinary public constructors",
             ));
         };
-        if is_http {
+        if shape.is_http() {
             let hir::ConstExpr::ScopedName(name) = label else {
                 return Err(Layout::error(
                     "HTTP union",
@@ -113,7 +126,7 @@ impl AdapterRenderer<'_> {
                 .ok_or_else(|| Layout::error("HTTP union", "empty ContentType label"))?;
             Ok(http_union_case_ident(ident))
         } else {
-            Ok(rust_ident(&declarator_name(&case.element.value)))
+            Ok(rust_ident(&name))
         }
     }
 }
