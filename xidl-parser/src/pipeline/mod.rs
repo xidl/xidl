@@ -6,6 +6,7 @@
 
 mod diagnose;
 mod passes;
+mod project;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -14,15 +15,13 @@ mod versioned_include;
 
 use crate::diagnostic::DiagnosticBag;
 use crate::error::{ParseError, ParserResult};
-use crate::hir::{ParserProperties, Specification, VersionParameter};
-use crate::jsonrpc_hir;
+use crate::hir::{ParserProperties, Specification};
 use crate::parser::{FsIncludeResolver, IncludeResolver, parser_text_with_resolver};
 use crate::rest_hir;
 use crate::semantic;
 use crate::typed_ast;
 use crate::versioning::map::{MapOptions, VersionMap};
-use crate::versioning::{self, VersionDef, VersioningRecord};
-use serde_json::Value;
+use crate::versioning::{self, VersioningRecord};
 use std::path::Path;
 
 pub use diagnose::DiagnoseOptions;
@@ -316,111 +315,7 @@ impl Pipeline {
         )
     }
 
-    fn build_versioned_projections(
-        source: &Specification,
-        record: &VersioningRecord,
-        request: &ProjectionRequest<'_>,
-    ) -> ParserResult<Vec<VersionedProjection>> {
-        let versions = versioning::selected_versions(request.selection, record)?;
-        let version_parameter = record.parameter();
-        let version_values = |defs: &[VersionDef]| {
-            defs.iter()
-                .filter(|_| version_parameter.is_some())
-                .map(|def| (def.ident.clone(), def.value.clone()))
-                .collect::<Vec<_>>()
-        };
-        match request.layout {
-            versioning::VersionLayout::Merged => {
-                let selected = versions
-                    .iter()
-                    .filter_map(|version| record.timeline().get(*version).cloned())
-                    .collect::<Vec<_>>();
-                let values = version_values(&selected);
-                let spec = record.merge_source(source, &versions)?;
-                let spec = Self::finalize_projection(spec, request.integer_imports)?;
-                Ok(vec![VersionedProjection {
-                    versions: selected,
-                    version: None,
-                    hir: Self::project_hir(spec, request.properties, version_parameter, values)?,
-                }])
-            }
-            versioning::VersionLayout::PerVersion => {
-                let mut projections = Vec::new();
-                for version in versions {
-                    let spec = record.project_source(source, version)?;
-                    let spec = Self::finalize_projection(spec, request.integer_imports)?;
-                    let definition = record.timeline().get(version).cloned();
-                    let values = definition
-                        .iter()
-                        .filter(|_| version_parameter.is_some())
-                        .map(|def| (def.ident.clone(), def.value.clone()))
-                        .collect();
-                    projections.push(VersionedProjection {
-                        versions: definition.clone().into_iter().collect(),
-                        version: definition,
-                        hir: Self::project_hir(
-                            spec,
-                            request.properties,
-                            version_parameter,
-                            values,
-                        )?,
-                    });
-                }
-                Ok(projections)
-            }
-        }
-    }
-
-    fn project_hir(
-        spec: Specification,
-        properties: &ParserProperties,
-        version_parameter: Option<&VersionParameter>,
-        version_values: Vec<(String, String)>,
-    ) -> ParserResult<ProjectedHir> {
-        match Self::hir_projection_kind(properties) {
-            HirProjectionKind::Rpc => Ok(ProjectedHir::Rpc(spec)),
-            HirProjectionKind::Http => {
-                let options = rest_hir::ProjectOptions {
-                    version_parameter: version_parameter.cloned(),
-                    version_values,
-                };
-                rest_hir::project_with_options(&spec, &options).map(ProjectedHir::Http)
-            }
-            HirProjectionKind::JsonRpc => jsonrpc_hir::project(&spec).map(ProjectedHir::JsonRpc),
-        }
-    }
-
-    fn finalize_projection(
-        mut spec: Specification,
-        imports: &semantic::IntegerImports,
-    ) -> ParserResult<Specification> {
-        semantic::IntegerDeclarations::normalize(&mut spec, imports)?;
-        Self::finalize(spec, imports)
-    }
-
-    fn finalize(
-        mut spec: Specification,
-        imports: &semantic::IntegerImports,
-    ) -> ParserResult<Specification> {
-        semantic::CollectionBounds::normalize(&mut spec, imports)?;
-        semantic::Analysis::structure(&mut spec)?;
-        Ok(spec)
-    }
-
     fn current_path(path: &Path) -> Option<String> {
         path.to_str().map(str::to_string)
-    }
-
-    fn hir_projection_kind(properties: &ParserProperties) -> HirProjectionKind {
-        match properties.get("hir_kind").and_then(Value::as_str) {
-            Some(value) if value.eq_ignore_ascii_case("http") => HirProjectionKind::Http,
-            Some(value)
-                if value.eq_ignore_ascii_case("jsonrpc")
-                    || value.eq_ignore_ascii_case("json-rpc") =>
-            {
-                HirProjectionKind::JsonRpc
-            }
-            _ => HirProjectionKind::Rpc,
-        }
     }
 }
