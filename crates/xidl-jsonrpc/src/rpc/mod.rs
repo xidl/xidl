@@ -7,8 +7,7 @@
 //! channel. Request ids start after the id reserved by the stream handshake.
 
 use crate::stream::{ClientStreamWriter, Reader, ReaderWriter};
-use crate::{Error, ErrorCode, JSONRPC_VERSION};
-use dashmap::DashMap;
+use crate::{Error, JSONRPC_VERSION, Pending, PendingRequest, RpcRequest};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,9 +19,6 @@ use tokio::task::JoinHandle;
 
 /// Default time a request waits for its response before timing out.
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Pending request registrations keyed by request id.
-type Pending = DashMap<u64, oneshot::Sender<Result<Value, Error>>>;
 
 /// A concurrent JSON-RPC client multiplexing requests over one stream.
 ///
@@ -88,24 +84,20 @@ impl RpcClient {
         if self.closed.load(Ordering::SeqCst) {
             return Err(Error::Protocol("rpc client closed"));
         }
-        let params = serde_json::to_value(params)?;
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
+        let request = RpcRequest {
+            jsonrpc: JSONRPC_VERSION,
+            id: request_id,
+            method,
+            params,
+        };
+        let message = serde_json::to_value(request)?;
         let (tx, rx) = oneshot::channel();
         self.pending.insert(request_id, tx);
-        let _guard = PendingRequest {
-            request_id,
-            pending: self.pending.clone(),
-        };
-
-        let request = json!({
-            "jsonrpc": JSONRPC_VERSION,
-            "id": request_id,
-            "method": method,
-            "params": params,
-        });
-        if let Err(error) = self.writer.lock().await.write(request).await {
+        let _guard = PendingRequest::new(request_id, self.pending.clone());
+        if let Err(error) = self.writer.lock().await.write(message).await {
             self.closed.store(true, Ordering::SeqCst);
-            Self::fail_all(&self.pending, "rpc stream write failed");
+            self.pending.fail_all("rpc stream write failed");
             return Err(error);
         }
 
@@ -131,27 +123,20 @@ impl RpcClient {
             "method": method,
             "params": params,
         });
-        self.writer.lock().await.write(message).await
+        if let Err(error) = self.writer.lock().await.write(message).await {
+            self.closed.store(true, Ordering::SeqCst);
+            self.pending.fail_all("rpc stream write failed");
+            return Err(error);
+        }
+        Ok(())
     }
 }
 
 impl Drop for RpcClient {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::SeqCst);
-        Self::fail_all(&self.pending, "rpc client closed");
+        self.pending.fail_all("rpc client closed");
         self.read_task.abort();
-    }
-}
-
-/// Removes `request_id` from the pending map when a caller drops its `call`.
-struct PendingRequest {
-    request_id: u64,
-    pending: Arc<Pending>,
-}
-
-impl Drop for PendingRequest {
-    fn drop(&mut self) {
-        self.pending.remove(&self.request_id);
     }
 }
 
@@ -166,69 +151,15 @@ impl RpcClient {
         tokio::spawn(async move {
             while let Some(result) = reader.read().await {
                 match result {
-                    Ok(value) => Self::route_message(value, &pending, &notifications),
+                    Ok(value) => pending.route(value, &mut |value| {
+                        let _ = notifications.send(value);
+                    }),
                     Err(_) => break,
                 }
             }
             closed.store(true, Ordering::SeqCst);
-            Self::fail_all(&pending, "rpc stream closed");
+            pending.fail_all("rpc stream closed");
         })
-    }
-
-    /// Routes one incoming message to its pending request or the notifications.
-    fn route_message(
-        value: Value,
-        pending: &Pending,
-        notifications: &mpsc::UnboundedSender<Value>,
-    ) {
-        if let Value::Array(items) = value {
-            for item in items {
-                Self::route_message(item, pending, notifications);
-            }
-            return;
-        }
-        if value.get("id").is_some() {
-            if let Some(request_id) = value.get("id").and_then(Value::as_u64) {
-                if let Some((_, tx)) = pending.remove(&request_id) {
-                    let _ = tx.send(Self::classify_response(value));
-                }
-            }
-            return;
-        }
-        let _ = notifications.send(value);
-    }
-
-    /// Turns a JSON-RPC response value into its result or error.
-    fn classify_response(response: Value) -> Result<Value, Error> {
-        match response.get("error") {
-            Some(error) => {
-                let code = error
-                    .get("code")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(ErrorCode::ServerError.code());
-                let message = error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("rpc response error")
-                    .to_owned();
-                Err(Error::Rpc {
-                    code: ErrorCode::from(code),
-                    message,
-                    data: error.get("data").cloned(),
-                })
-            }
-            None => Ok(response.get("result").cloned().unwrap_or(Value::Null)),
-        }
-    }
-
-    /// Fails every pending request because the underlying stream is gone.
-    fn fail_all(pending: &Pending, message: &'static str) {
-        let request_ids: Vec<u64> = pending.iter().map(|entry| *entry.key()).collect();
-        for request_id in request_ids {
-            if let Some((_, tx)) = pending.remove(&request_id) {
-                let _ = tx.send(Err(Error::Protocol(message)));
-            }
-        }
     }
 }
 

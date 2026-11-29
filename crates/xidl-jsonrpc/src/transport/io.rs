@@ -4,11 +4,13 @@ use tokio::sync::Mutex;
 
 use super::{Listener, Stream};
 
+/// Listener that yields one existing stream exactly once.
 pub struct IoListener<S> {
     io: Mutex<Option<S>>,
 }
 
 impl<S> IoListener<S> {
+    /// Wraps an existing stream as a one-shot listener.
     pub fn from_stream(stream: S) -> Self {
         Self {
             io: Mutex::new(Some(stream)),

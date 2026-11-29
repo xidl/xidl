@@ -136,7 +136,7 @@ impl Endpoint {
                 {
                     super::connect_ipc(&path).await
                 }
-                #[cfg(all(feature = "transport-tcp", windows))]
+                #[cfg(all(feature = "transport-ipc", windows))]
                 {
                     let _ = path;
                     Err(super::unsupported(

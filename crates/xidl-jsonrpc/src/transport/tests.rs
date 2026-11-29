@@ -40,6 +40,7 @@ fn core_helpers_return_expected_values() {
     #[cfg(any(
         windows,
         not(unix),
+        not(feature = "transport-ipc"),
         not(feature = "transport-tcp"),
         not(feature = "transport-quic"),
         not(feature = "transport-tls"),

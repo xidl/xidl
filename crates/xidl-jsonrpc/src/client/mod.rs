@@ -3,8 +3,7 @@ mod tests;
 
 use crate::codec::Codec;
 use crate::transport::Stream;
-use crate::{Error, JSONRPC_VERSION, RpcRequest, RpcResponse};
-use dashmap::DashMap;
+use crate::{Error, JSONRPC_VERSION, Pending, PendingRequest, RpcRequest, RpcResponse};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -74,7 +73,6 @@ where
             if response.id.as_ref() != Some(&Value::from(id)) {
                 return Err(Error::Protocol("unexpected JSON-RPC id"));
             }
-            response.validate()?;
             return Ok(serde_json::from_value(response.into_result()?)?);
         }
     }
@@ -93,8 +91,6 @@ pub struct ConcurrentClient<S> {
     read_task: JoinHandle<()>,
     _stream: PhantomData<fn() -> S>,
 }
-
-type Pending = DashMap<u64, oneshot::Sender<Result<Value, Error>>>;
 
 impl<S> ConcurrentClient<S>
 where
@@ -144,10 +140,7 @@ where
         let request_id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
         self.pending.insert(request_id, sender);
-        let _guard = PendingRequest {
-            id: request_id,
-            pending: self.pending.clone(),
-        };
+        let _guard = PendingRequest::new(request_id, self.pending.clone());
         let request = RpcRequest {
             jsonrpc: JSONRPC_VERSION,
             id: request_id,
@@ -160,7 +153,7 @@ where
             .await
         {
             self.closed.store(true, Ordering::Release);
-            fail_pending(&self.pending, "rpc client write failed");
+            self.pending.fail_all("rpc client write failed");
             return Err(error);
         }
         match tokio::time::timeout(Duration::from_secs(30), receiver).await {
@@ -190,7 +183,7 @@ where
             .await;
         if result.is_err() {
             self.closed.store(true, Ordering::Release);
-            fail_pending(&self.pending, "rpc client write failed");
+            self.pending.fail_all("rpc client write failed");
         }
         result
     }
@@ -210,10 +203,10 @@ where
                     Ok(Some(value)) => value,
                     Ok(None) | Err(_) => break,
                 };
-                route_value(value, &pending);
+                pending.route(value, &mut |_| {});
             }
             closed.store(true, Ordering::Release);
-            fail_pending(&pending, "rpc stream closed");
+            pending.fail_all("rpc stream closed");
         })
     }
 }
@@ -221,50 +214,11 @@ where
 impl<S> Drop for ConcurrentClient<S> {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
-        fail_pending(&self.pending, "rpc client closed");
+        self.pending.fail_all("rpc client closed");
         self.read_task.abort();
-    }
-}
-
-struct PendingRequest {
-    id: u64,
-    pending: Arc<Pending>,
-}
-
-impl Drop for PendingRequest {
-    fn drop(&mut self) {
-        self.pending.remove(&self.id);
     }
 }
 
 fn is_notification(value: &Value) -> bool {
     value.get("id").is_none() && value.get("method").is_some()
-}
-
-fn route_value(value: Value, pending: &Pending) {
-    if let Value::Array(values) = value {
-        for value in values {
-            route_value(value, pending);
-        }
-        return;
-    }
-    let Some(id) = value.get("id").and_then(Value::as_u64) else {
-        return;
-    };
-    let Some((_, sender)) = pending.remove(&id) else {
-        return;
-    };
-    let result = serde_json::from_value::<RpcResponse>(value)
-        .map_err(Error::from)
-        .and_then(|response| response.into_result());
-    let _ = sender.send(result);
-}
-
-fn fail_pending(pending: &Pending, message: &'static str) {
-    let ids = pending.iter().map(|entry| *entry.key()).collect::<Vec<_>>();
-    for id in ids {
-        if let Some((_, sender)) = pending.remove(&id) {
-            let _ = sender.send(Err(Error::Protocol(message)));
-        }
-    }
 }

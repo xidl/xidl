@@ -28,6 +28,7 @@ pub(crate) use core::loopback_peer_addr;
 #[cfg(any(
     windows,
     not(unix),
+    not(feature = "transport-ipc"),
     not(feature = "transport-tcp"),
     not(feature = "transport-quic"),
     not(feature = "transport-tls"),
@@ -48,10 +49,12 @@ pub use tls::{TlsListener, connect_tls};
 #[cfg(feature = "transport-websocket")]
 pub use websocket::{WebSocketListener, connect_websocket};
 
+/// Binds a listener for `endpoint` and returns it with the resolved address.
 pub async fn bind(endpoint: &str) -> std::io::Result<BoundListener> {
     endpoint::bind(endpoint).await
 }
 
+/// Connects to `endpoint` and returns its transport stream.
 pub async fn connect(endpoint: &str) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
     endpoint::connect(endpoint).await
 }

@@ -8,12 +8,14 @@ mod tests;
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
 
+/// TLS transport listener.
 pub struct TlsListener {
     listener: tokio::net::TcpListener,
     acceptor: tokio_rustls::TlsAcceptor,
 }
 
 impl TlsListener {
+    /// Binds a TLS listener to `endpoint`.
     pub async fn bind(endpoint: &str) -> std::io::Result<Self> {
         let endpoint = TransportUrl::parse(endpoint, &["tls"])?;
         let cert = endpoint.required_param("cert", "XIDL_TLS_CERT")?;
@@ -37,6 +39,7 @@ impl Listener for TlsListener {
     }
 }
 
+/// Connects to a TLS endpoint.
 pub async fn connect_tls(endpoint: &str) -> std::io::Result<DynStream> {
     let endpoint = TransportUrl::parse(endpoint, &["tls"])?;
     let ca = endpoint.required_param("ca", "XIDL_TLS_CA")?;

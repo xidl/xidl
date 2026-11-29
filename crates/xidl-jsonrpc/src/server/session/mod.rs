@@ -170,20 +170,6 @@ where
         Ok(true)
     }
 
-    #[cfg(test)]
-    async fn handle_batch(&mut self, items: Vec<Value>) -> Result<bool, Error> {
-        if items.is_empty() {
-            self.write_error(None, Error::Protocol("empty batch"))
-                .await?;
-            return Ok(true);
-        }
-        let responses = Self::process_batch(self.handler.clone(), items).await;
-        if !responses.is_empty() {
-            self.write_responses(responses).await?;
-        }
-        Ok(true)
-    }
-
     async fn process_batch(handler: Arc<H>, items: Vec<Value>) -> Vec<RpcResponse> {
         let mut responses = Vec::new();
         if items.is_empty() {
@@ -330,16 +316,6 @@ where
             .cloned()
             .ok_or(Error::Protocol("missing stream"))?;
         Self::write_response_to(&writer, self.codec, response).await
-    }
-
-    #[cfg(test)]
-    async fn write_responses(&mut self, responses: Vec<RpcResponse>) -> Result<(), Error> {
-        let writer = self
-            .writer
-            .as_ref()
-            .cloned()
-            .ok_or(Error::Protocol("missing stream"))?;
-        Self::write_responses_to(&writer, self.codec, responses).await
     }
 
     async fn write_response_to(

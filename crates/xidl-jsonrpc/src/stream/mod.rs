@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests;
 
-use crate::Error;
 use crate::codec::Codec;
+use crate::{Error, JSONRPC_VERSION, RpcRequest, RpcResponse};
 use futures_core::Stream;
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -13,10 +13,14 @@ use tokio::io::{AsyncBufRead, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, B
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+/// Boxed stream of fallible values shared across generated clients.
 pub type BoxStream<'a, T> = Pin<Box<dyn Stream<Item = Result<T, Error>> + Send + 'a>>;
+/// Alias for a client-side stream writer.
 pub type Writer<T, R> = ClientStreamWriter<T, R>;
+/// Alias for a bidirectional reader/writer stream.
 pub type ReaderWriter<TIn, TOut> = DuplexStream<TIn, TOut>;
 
+/// Boxes a stream into the crate's shared [`BoxStream`] type.
 pub fn boxed<'a, T, S>(stream: S) -> BoxStream<'a, T>
 where
     T: Send + 'a,
@@ -25,6 +29,7 @@ where
     Box::pin(stream)
 }
 
+/// Builds a stream that polls `fetch` and yields each successful value.
 pub fn polling<'a, T, F, Fut>(mut fetch: F, interval: Duration) -> BoxStream<'a, T>
 where
     T: Send + 'a,
@@ -40,30 +45,36 @@ where
     })
 }
 
+/// Async reader over a boxed stream of fallible values.
 pub struct Reader<'a, T> {
     inner: BoxStream<'a, T>,
 }
 
 impl<'a, T> Reader<'a, T> {
+    /// Wraps a boxed stream as a [`Reader`].
     pub fn new(inner: BoxStream<'a, T>) -> Self {
         Self { inner }
     }
 
+    /// Reads the next item, returning `None` at end of stream.
     pub async fn read(&mut self) -> Option<Result<T, Error>> {
         self.inner.next().await
     }
 
+    /// Returns the wrapped boxed stream.
     pub fn into_inner(self) -> BoxStream<'a, T> {
         self.inner
     }
 }
 
+/// Serializes client stream writes and tracks the stream response task.
 pub struct ClientStreamWriter<T, R> {
     tx: Option<mpsc::Sender<Result<T, Error>>>,
     response: Option<JoinHandle<Result<R, Error>>>,
 }
 
 impl<T, R> ClientStreamWriter<T, R> {
+    /// Creates a writer from a channel sender and response task.
     pub fn new(tx: mpsc::Sender<Result<T, Error>>, response: JoinHandle<Result<R, Error>>) -> Self {
         Self {
             tx: Some(tx),
@@ -71,6 +82,7 @@ impl<T, R> ClientStreamWriter<T, R> {
         }
     }
 
+    /// Sends one item to the stream writer task.
     pub async fn write(&mut self, item: T) -> Result<(), Error> {
         let tx = self
             .tx
@@ -81,6 +93,7 @@ impl<T, R> ClientStreamWriter<T, R> {
             .map_err(|_| Error::Protocol("stream writer is closed"))
     }
 
+    /// Closes the write side and awaits the stream response task.
     pub async fn close(mut self) -> Result<R, Error> {
         let _ = self.tx.take();
         let response = self
@@ -92,6 +105,7 @@ impl<T, R> ClientStreamWriter<T, R> {
             .map_err(|_| Error::Protocol("stream response task failed"))?
     }
 
+    /// Closes the write side and aborts the response task.
     pub async fn cancel(mut self) -> Result<(), Error> {
         let _ = self.tx.take();
         if let Some(response) = self.response.take() {
@@ -110,32 +124,39 @@ impl<T, R> Drop for ClientStreamWriter<T, R> {
     }
 }
 
+/// Bidirectional stream pairing a writer with a reader.
 pub struct DuplexStream<TIn, TOut> {
     writer: ClientStreamWriter<TIn, ()>,
     reader: Reader<'static, TOut>,
 }
 
 impl<TIn, TOut> DuplexStream<TIn, TOut> {
+    /// Creates a duplex stream from its writer and reader halves.
     pub fn new(writer: ClientStreamWriter<TIn, ()>, reader: Reader<'static, TOut>) -> Self {
         Self { writer, reader }
     }
 
+    /// Writes one item to the peer.
     pub async fn write(&mut self, item: TIn) -> Result<(), Error> {
         self.writer.write(item).await
     }
 
+    /// Reads the next item from the peer.
     pub async fn read(&mut self) -> Option<Result<TOut, Error>> {
         self.reader.read().await
     }
 
+    /// Closes the write side and awaits the response task.
     pub async fn close(self) -> Result<(), Error> {
         self.writer.close().await.map(|_| ())
     }
 
+    /// Closes the write side and aborts the response task.
     pub async fn cancel(self) -> Result<(), Error> {
         self.writer.cancel().await
     }
 
+    /// Splits the stream into its writer and reader halves.
     pub fn into_parts(self) -> (ClientStreamWriter<TIn, ()>, Reader<'static, TOut>) {
         (self.writer, self.reader)
     }
@@ -263,12 +284,12 @@ async fn write_request_line<W>(
 where
     W: AsyncWrite + Unpin,
 {
-    let request = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1u64,
-        "method": method,
-        "params": params,
-    });
+    let request = RpcRequest {
+        jsonrpc: JSONRPC_VERSION,
+        id: 1,
+        method,
+        params,
+    };
     codec.write(writer, &request).await
 }
 
@@ -321,18 +342,12 @@ async fn read_handshake<R>(reader: &mut R, codec: Codec) -> Result<(), Error>
 where
     R: AsyncBufRead + Unpin,
 {
-    let Some(response) = codec.read::<_, crate::RpcResponse>(reader).await? else {
+    let Some(response) = codec.read::<_, RpcResponse>(reader).await? else {
         return Err(Error::Protocol("missing stream handshake response"));
     };
-    response.validate()?;
-    if let Some(error) = response.error {
-        return Err(Error::Rpc {
-            code: crate::ErrorCode::from(error.code),
-            message: error.message,
-            data: error.data,
-        });
-    }
-    if response.id.as_ref() != Some(&Value::from(1u64)) {
+    let response_id = response.id.clone();
+    response.into_result()?;
+    if response_id.as_ref() != Some(&Value::from(1u64)) {
         return Err(Error::Protocol("unexpected stream handshake id"));
     }
     Ok(())
