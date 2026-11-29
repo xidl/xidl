@@ -21,7 +21,10 @@ pub fn generate(
     props: HashMap<String, serde_json::Value>,
 ) -> IdlcResult<Vec<Artifact>> {
     crate::generate::versioning::reject_versioned_modules("rust-jsonrpc", &props)?;
-    let file_name = input_path.file_stem().unwrap().to_str().unwrap();
+    let file_name = input_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("output");
     let filename = format!("{file_name}.rs");
 
     let mut renderer = JsonRpcRenderer::new()?;

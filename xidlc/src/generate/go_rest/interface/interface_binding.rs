@@ -15,15 +15,15 @@ pub(super) fn render_client_build_request(
 ) -> IdlcResult<()> {
     let mut query_encode = String::new();
     for param in &method.query_params {
-        definition::emit_query_encode(&mut query_encode, param)?;
+        definition::emit_query_encode(&mut query_encode, param, renderer)?;
     }
     let mut header_encode = String::new();
     for param in &method.header_params {
-        definition::emit_header_encode(&mut header_encode, param)?;
+        definition::emit_header_encode(&mut header_encode, param, renderer)?;
     }
     let mut cookie_encode = String::new();
     for param in &method.cookie_params {
-        definition::emit_cookie_encode(&mut cookie_encode, param)?;
+        definition::emit_cookie_encode(&mut cookie_encode, param, renderer)?;
     }
     let ctx = ClientBuildRequestTemplate {
         method: ClientBuildRequestMethod {
@@ -62,11 +62,11 @@ pub(super) fn render_decode_response_fn(
 ) -> IdlcResult<()> {
     let mut response_header_decode = String::new();
     for param in &method.response_header_params {
-        definition::emit_response_header_decode(&mut response_header_decode, param)?;
+        definition::emit_response_header_decode(&mut response_header_decode, param, renderer)?;
     }
     let mut response_cookie_decode = String::new();
     for param in &method.response_cookie_params {
-        definition::emit_response_cookie_decode(&mut response_cookie_decode, param)?;
+        definition::emit_response_cookie_decode(&mut response_cookie_decode, param, renderer)?;
     }
     let ctx = DecodeResponseTemplate {
         method: DecodeResponseMethod {
@@ -94,19 +94,19 @@ pub(super) fn render_request_binding(
 ) -> IdlcResult<()> {
     let mut path_bindings = String::new();
     for param in &method.path_params {
-        definition::emit_request_bind(&mut path_bindings, "r", param, "Path")?;
+        definition::emit_request_bind(&mut path_bindings, param, renderer)?;
     }
     let mut query_bindings = String::new();
     for param in &method.query_params {
-        definition::emit_request_bind(&mut query_bindings, "r.URL.Query()", param, "Query")?;
+        definition::emit_request_bind(&mut query_bindings, param, renderer)?;
     }
     let mut header_bindings = String::new();
     for param in &method.header_params {
-        definition::emit_request_bind(&mut header_bindings, "r.Header", param, "Header")?;
+        definition::emit_request_bind(&mut header_bindings, param, renderer)?;
     }
     let mut cookie_bindings = String::new();
     for param in &method.cookie_params {
-        definition::emit_request_bind(&mut cookie_bindings, "r", param, "Cookie")?;
+        definition::emit_request_bind(&mut cookie_bindings, param, renderer)?;
     }
     let ctx = RequestBindingTemplate {
         method: RequestBindingMethod {
@@ -139,11 +139,21 @@ pub(super) fn render_response_write(
 ) -> IdlcResult<()> {
     let mut response_header_encode = String::new();
     for param in &method.response_header_params {
-        definition::emit_response_header_encode(&mut response_header_encode, param, value)?;
+        definition::emit_response_header_encode(
+            &mut response_header_encode,
+            param,
+            value,
+            renderer,
+        )?;
     }
     let mut response_cookie_encode = String::new();
     for param in &method.response_cookie_params {
-        definition::emit_response_cookie_encode(&mut response_cookie_encode, param, value)?;
+        definition::emit_response_cookie_encode(
+            &mut response_cookie_encode,
+            param,
+            value,
+            renderer,
+        )?;
     }
     let ctx = ResponseWriteTemplate {
         method: ResponseWriteMethod {

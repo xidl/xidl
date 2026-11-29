@@ -1,5 +1,4 @@
 use super::super::*;
-use std::panic::{self, AssertUnwindSafe};
 use xidl_parser::hir;
 
 fn parse_spec(source: &str) -> hir::Specification {
@@ -10,18 +9,8 @@ fn parse_spec(source: &str) -> hir::Specification {
 fn render_openapi_json_from_spec(
     spec: &hir::Specification,
 ) -> Result<serde_json::Value, crate::error::IdlcError> {
-    let rest_hir = xidl_parser::rest_hir::project(spec).expect("project http hir");
+    let rest_hir = xidl_parser::rest_hir::project(spec)?;
     render_openapi_json(spec, &rest_hir, &Default::default(), OpenApiVersion::Auto)
-}
-
-fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
-    if let Some(message) = payload.downcast_ref::<&'static str>() {
-        (*message).to_string()
-    } else if let Some(message) = payload.downcast_ref::<String>() {
-        message.clone()
-    } else {
-        "unknown panic payload".to_string()
-    }
 }
 
 #[test]
@@ -35,10 +24,12 @@ fn render_openapi_json_rejects_invalid_stream_codec() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
-        .expect_err("invalid stream codec should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("unsupported @stream_codec value"));
+    let error = render_openapi_json_from_spec(&spec).expect_err("invalid stream codec should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("unsupported @stream_codec value")
+    );
 }
 
 #[test]
@@ -53,10 +44,13 @@ fn render_openapi_json_rejects_invalid_stream_method() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
-        .expect_err("invalid stream method should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("@server_stream method 'watch' must use GET"));
+    let error =
+        render_openapi_json_from_spec(&spec).expect_err("invalid stream method should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("@server_stream method 'watch' must use GET")
+    );
 }
 
 #[test]
@@ -71,10 +65,13 @@ fn render_openapi_json_rejects_duplicate_security_annotations() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
-        .expect_err("duplicate security annotations should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("duplicate @http_basic annotation"));
+    let error = render_openapi_json_from_spec(&spec)
+        .expect_err("duplicate security annotations should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("duplicate @http_basic annotation")
+    );
 }
 
 #[test]
@@ -89,10 +86,13 @@ fn render_openapi_json_rejects_conflicting_no_security_annotations() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
-        .expect_err("conflicting security annotations should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("@no_security cannot be combined with other security annotations"));
+    let error = render_openapi_json_from_spec(&spec)
+        .expect_err("conflicting security annotations should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("@no_security cannot be combined with other security annotations")
+    );
 }
 
 #[test]
@@ -107,10 +107,9 @@ fn render_openapi_json_rejects_conflicting_param_sources() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
-        .expect_err("conflicting parameter sources should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("conflicting source annotations"));
+    let error = render_openapi_json_from_spec(&spec)
+        .expect_err("conflicting parameter sources should fail");
+    assert!(error.to_string().contains("conflicting source annotations"));
 }
 
 #[test]
@@ -126,11 +125,10 @@ fn render_openapi_json_rejects_missing_query_template_binding() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
-        .expect_err("missing query template binding should panic");
-    let message = panic_message(payload);
+    let error = render_openapi_json_from_spec(&spec)
+        .expect_err("missing query template binding should fail");
     assert!(
-        message.contains(
+        error.to_string().contains(
             "query template variable 'region' has no matching request-side query parameter"
         )
     );
@@ -166,9 +164,9 @@ fn render_openapi_json_rejects_duplicate_route_bindings() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| render_openapi_json_from_spec(&spec)))
+    let error = render_openapi_json_from_spec(&spec)
         .expect_err("duplicate route binding should fail projection");
-    assert!(panic_message(payload).contains("duplicate HTTP route binding"));
+    assert!(error.to_string().contains("duplicate HTTP route binding"));
 }
 
 #[test]
@@ -183,12 +181,13 @@ fn render_openapi_json_rejects_additional_invalid_security_annotations() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| {
-        render_openapi_json_from_spec(&duplicate_bearer)
-    }))
-    .expect_err("duplicate bearer should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("duplicate @http_bearer annotation"));
+    let error =
+        render_openapi_json_from_spec(&duplicate_bearer).expect_err("duplicate bearer should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("duplicate @http_bearer annotation")
+    );
 
     let missing_name = parse_spec(
         r#"
@@ -199,12 +198,13 @@ fn render_openapi_json_rejects_additional_invalid_security_annotations() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| {
-        render_openapi_json_from_spec(&missing_name)
-    }))
-    .expect_err("api key missing name should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("@api_key requires non-empty name=..."));
+    let error =
+        render_openapi_json_from_spec(&missing_name).expect_err("api key missing name should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("@api_key requires non-empty name=...")
+    );
 
     let invalid_location = parse_spec(
         r#"
@@ -215,12 +215,13 @@ fn render_openapi_json_rejects_additional_invalid_security_annotations() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| {
-        render_openapi_json_from_spec(&invalid_location)
-    }))
-    .expect_err("api key invalid location should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("must be one of header|query|cookie"));
+    let error = render_openapi_json_from_spec(&invalid_location)
+        .expect_err("api key invalid location should fail");
+    assert!(
+        error
+            .to_string()
+            .contains("must be one of header|query|cookie")
+    );
 }
 
 #[test]
@@ -236,12 +237,9 @@ fn render_openapi_json_rejects_additional_invalid_stream_shapes() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| {
-        render_openapi_json_from_spec(&mutually_exclusive)
-    }))
-    .expect_err("mutually exclusive stream annotations should panic");
-    let message = panic_message(payload);
-    assert!(message.contains("mutually exclusive"));
+    let error = render_openapi_json_from_spec(&mutually_exclusive)
+        .expect_err("mutually exclusive stream annotations should fail");
+    assert!(error.to_string().contains("mutually exclusive"));
 
     let client_sse = parse_spec(
         r#"
@@ -253,14 +251,13 @@ fn render_openapi_json_rejects_additional_invalid_stream_shapes() {
         };
         "#,
     );
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| {
-        render_openapi_json_from_spec(&client_sse)
-    }))
-    .expect_err("client stream sse should panic");
-    let message = panic_message(payload);
+    let error =
+        render_openapi_json_from_spec(&client_sse).expect_err("client stream sse should fail");
     assert!(
-        message.contains("supports only NDJSON for @client_stream methods")
-            || message.contains("requires @server_stream")
+        error
+            .to_string()
+            .contains("supports only NDJSON for @client_stream methods")
+            || error.to_string().contains("requires @server_stream")
     );
 }
 

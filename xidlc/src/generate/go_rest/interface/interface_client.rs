@@ -182,7 +182,7 @@ fn render_client_bidi_stream(
 ) -> IdlcResult<()> {
     let mut query_encode = String::new();
     for param in &method.query_params {
-        definition::emit_query_encode(&mut query_encode, param)?;
+        definition::emit_query_encode(&mut query_encode, param, renderer)?;
     }
     let mut params = vec!["ctx context.Context".to_string()];
     let mut req_fields = Vec::new();

@@ -49,12 +49,10 @@ pub(crate) fn parameter_schema(
 }
 
 #[cfg(test)]
-pub(crate) fn schema_for_struct(members: &[hir::Member]) -> RefOr<Schema> {
+pub(crate) fn schema_for_struct(members: &[hir::Member]) -> IdlcResult<RefOr<Schema>> {
     let names = super::scope::SchemaNames::collect(&hir::Specification(Vec::new()));
     let units = super::units::DocumentUnits::default();
-    SchemaScope::new(&names, &[], &units)
-        .schema_for_struct_with_annotations(members, &[])
-        .expect("schema")
+    SchemaScope::new(&names, &[], &units).schema_for_struct_with_annotations(members, &[])
 }
 
 pub(crate) fn apply_schema_description(

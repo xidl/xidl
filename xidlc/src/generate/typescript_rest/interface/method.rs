@@ -92,12 +92,7 @@ impl MethodModel {
                 } else {
                     zod_schema_for_type_spec_with_prefix(&p.ty, module_path, Some("models"))
                 },
-                optional: p.annotations.iter().any(|a| {
-                    matches!(
-                        a,
-                        xidl_parser::rest_hir::HttpSignatureParamAnnotation::Optional
-                    )
-                }),
+                optional: p.is_optional,
                 doc: p.deprecated.iter().map(|info| info.tag()).collect(),
             })
             .collect::<Vec<_>>();

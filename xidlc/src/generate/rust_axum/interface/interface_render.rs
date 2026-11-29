@@ -11,7 +11,7 @@ use crate::generate::rust_axum::transport::TransportTracker;
 use serde_json::json;
 use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpOperationSource;
-use xidl_parser::rest_hir::semantics::effective_security_with_origin;
+use xidl_parser::rest_hir::semantics::HttpSecurityOrigin;
 
 pub(crate) fn render_interface_def(
     def: &hir::InterfaceDef,
@@ -70,8 +70,12 @@ pub(crate) fn render_interface_def(
     }
 
     let transport_modules = transport.render_modules(env.registry, env.module_path)?;
-    let interface_security_profile =
-        effective_security_with_origin(interface_annotations, &[]).map_err(IdlcError::rpc)?;
+    let interface_security_profile = http_interface
+        .operations
+        .iter()
+        .filter_map(|operation| operation.meta.security.as_ref())
+        .find(|profile| profile.origin == HttpSecurityOrigin::Interface)
+        .cloned();
     let interface_security = security_context(&interface_security_profile);
     let has_interface_security = interface_security.has_basic_auth
         || interface_security.has_bearer_auth

@@ -59,11 +59,7 @@
                             {% if param.serde_rename is defined and param.serde_rename %}
                                 #[serde(rename = "{{ param.serde_rename }}")]
                             {% endif %}
-                            {% if param.optional %}
-                                #[serde(default)]
-                            {% else %}
-                                #[serde(default)]
-                            {% endif %}
+                            #[serde(default)]
                             pub {{ param.name }}: {{ param.out_ty }},
                         {% endfor %}
                     }

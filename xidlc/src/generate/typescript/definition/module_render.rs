@@ -1,24 +1,22 @@
 use crate::error::IdlcResult;
-use crate::generate::typescript::{TsMode, TypescriptRenderOutput, TypescriptRenderer};
+use crate::generate::typescript::{TypescriptRenderOutput, TypescriptRenderer};
 use xidl_parser::hir;
 
 use super::annotations::ts_doc_lines;
-use super::contexts::{ClientFileContext, ModuleContext, TsRenderCtx, TypesFileContext};
-use super::interface_render::render_interface;
+use super::contexts::{ModuleContext, TsRenderCtx, TypesFileContext};
 use super::names::{indent_block, ts_ident};
 use super::output::TsRenderOutput;
 use super::root_imports::RootImports;
 use super::type_render::{render_constr_type, render_exception, render_type_dcl};
 
-pub fn render_typescript(
+pub(crate) fn render_typescript(
     spec: &hir::Specification,
     file_stem: &str,
     renderer: &TypescriptRenderer,
-    mode: TsMode,
 ) -> IdlcResult<TypescriptRenderOutput> {
     let recursive = xidl_parser::semantic::recursive_schema_types(spec);
     let mut generator = TsGenerator::new(file_stem.to_string());
-    generator.render(spec, renderer, mode, &recursive)
+    generator.render(spec, renderer, &recursive)
 }
 
 struct TsGenerator {
@@ -34,26 +32,16 @@ impl TsGenerator {
         &mut self,
         spec: &hir::Specification,
         renderer: &TypescriptRenderer,
-        mode: TsMode,
         recursive: &std::collections::HashSet<Vec<String>>,
     ) -> IdlcResult<TypescriptRenderOutput> {
-        let rest_hir = if mode.allows_interfaces() && has_interface_def(&spec.0) {
-            Some(
-                xidl_parser::rest_hir::project(spec)
-                    .map_err(|err| crate::error::IdlcError::rpc(err.to_string()))?,
-            )
-        } else {
-            None
-        };
         let ctx = TsRenderCtx {
             renderer,
             file_stem: &self.file_stem,
             recursive,
-            rest_hir: rest_hir.as_ref(),
         };
-        let blocks = render_module_body(&spec.0, &[], mode, &ctx)?;
+        let blocks = render_module_body(&spec.0, &[], &ctx)?;
         let imports = renderer.imported_units();
-        let roots = RootImports::collect(spec, mode);
+        let roots = RootImports::collect(spec);
         let types = renderer.render_template(
             "types.d.ts.j2",
             &TypesFileContext {
@@ -74,25 +62,13 @@ impl TsGenerator {
                 file_stem: self.file_stem.clone(),
             },
         )?;
-        let client = if mode.allows_interfaces() {
-            renderer.render_template(
-                "client.ts.j2",
-                &ClientFileContext {
-                    file_stem: self.file_stem.clone(),
-                    blocks: blocks.client,
-                },
-            )?
-        } else {
-            String::new()
-        };
-        Ok(TypescriptRenderOutput { types, zod, client })
+        Ok(TypescriptRenderOutput { types, zod })
     }
 }
 
 pub(crate) fn render_module_body(
     defs: &[hir::Definition],
     module_path: &[String],
-    mode: TsMode,
     ctx: &TsRenderCtx<'_>,
 ) -> IdlcResult<TsRenderOutput> {
     let mut out = TsRenderOutput::default();
@@ -105,7 +81,7 @@ pub(crate) fn render_module_body(
             hir::Definition::ModuleDcl(module) => {
                 let mut next_path = module_path.to_vec();
                 next_path.push(module.ident.clone());
-                let body = render_module_body(&module.definition, &next_path, mode, ctx)?;
+                let body = render_module_body(&module.definition, &next_path, ctx)?;
                 if !body.is_empty() {
                     let entry = module_map.entry(module.ident.clone()).or_insert_with(|| {
                         module_order.push(module.ident.clone());
@@ -123,17 +99,14 @@ pub(crate) fn render_module_body(
                         .or_insert(doc);
                 }
             }
-            hir::Definition::ConstrTypeDcl(constr) if mode.allows_types() => {
+            hir::Definition::ConstrTypeDcl(constr) => {
                 out.extend(render_constr_type(constr, module_path, ctx)?);
             }
-            hir::Definition::TypeDcl(ty) if mode.allows_types() => {
+            hir::Definition::TypeDcl(ty) => {
                 out.extend(render_type_dcl(ty, module_path, ctx)?);
             }
-            hir::Definition::ExceptDcl(except) if mode.allows_types() => {
+            hir::Definition::ExceptDcl(except) => {
                 out.extend(render_exception(except, module_path, ctx)?);
-            }
-            hir::Definition::InterfaceDcl(interface) if mode.allows_interfaces() => {
-                out.extend(render_interface(interface, module_path, ctx)?);
             }
             hir::Definition::ConstDcl(_) | hir::Definition::Pragma(_) => {}
             _ => {}
@@ -155,12 +128,6 @@ pub(crate) fn render_module_body(
             ident.clone(),
             &doc,
             body.zod.join("\n"),
-        )?);
-        out.client.push(render_module_block(
-            ctx.renderer,
-            ident,
-            &doc,
-            body.client.join("\n"),
         )?);
     }
 
@@ -188,17 +155,6 @@ fn merge_blocks(blocks: &[TsRenderOutput]) -> TsRenderOutput {
     for block in blocks {
         out.types.extend(block.types.iter().cloned());
         out.zod.extend(block.zod.iter().cloned());
-        out.client.extend(block.client.iter().cloned());
     }
     out
-}
-
-fn has_interface_def(defs: &[hir::Definition]) -> bool {
-    defs.iter().any(|def| match def {
-        hir::Definition::InterfaceDcl(interface) => {
-            matches!(interface.decl, hir::InterfaceDclInner::InterfaceDef(_))
-        }
-        hir::Definition::ModuleDcl(module) => has_interface_def(&module.definition),
-        _ => false,
-    })
 }

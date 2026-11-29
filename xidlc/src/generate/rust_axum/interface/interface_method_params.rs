@@ -3,7 +3,9 @@ use crate::generate::rust::util::rust_ident;
 use crate::generate::rust_axum::interface::{
     ParamContext, ParamSource, RenderEnv,
     interface_annotations::serde_rename,
-    interface_method_support::{param_source_code, path_param_template_name, transport_param_type},
+    interface_method_support::{
+        TransportParamTypeInput, param_source_code, path_param_template_name, transport_param_type,
+    },
     interface_types::{
         cookie_item_is_primitive, cookie_item_is_string, header_item_is_primitive,
         header_item_is_string,
@@ -50,14 +52,28 @@ struct ParamBuildInput<'a> {
     serde_name: Option<String>,
 }
 
-pub(crate) fn collect_method_params(
-    _op: &xidl_parser::hir::OpDcl,
-    http_op: &HttpOperation,
-    path: &str,
-    transport: &mut TransportTracker,
-    env: RenderEnv<'_>,
-    params: &mut MethodParams,
-) -> IdlcResult<()> {
+/// Inputs for collecting one HTTP operation's rendered parameters.
+pub(crate) struct MethodParamInput<'a, 'b> {
+    /// Projected HTTP operation.
+    pub(crate) http_op: &'a HttpOperation,
+    /// Primary route the operation is rendered for.
+    pub(crate) path: &'a str,
+    /// Transport tracker shared by the interface render.
+    pub(crate) transport: &'b mut TransportTracker,
+    /// Render environment for this interface.
+    pub(crate) env: RenderEnv<'a>,
+    /// Parameter collections populated by the call.
+    pub(crate) params: &'b mut MethodParams,
+}
+
+pub(crate) fn collect_method_params(input: MethodParamInput<'_, '_>) -> IdlcResult<()> {
+    let MethodParamInput {
+        http_op,
+        path,
+        transport,
+        env,
+        params,
+    } = input;
     for p in &http_op.signature.params {
         let name = rust_ident(&p.name);
         let optional = p.is_optional;
@@ -295,16 +311,20 @@ fn build_param_context(
         path_template_name: input.path_template_name,
         ty: env.render_param_type(&input.sig_param.ty, input.optional)?,
         in_ty: transport_param_type(
-            &input.sig_param.ty,
-            input.optional,
-            TransportDirection::In,
+            TransportParamTypeInput {
+                ty: &input.sig_param.ty,
+                optional: input.optional,
+                direction: TransportDirection::In,
+            },
             transport,
             env,
         )?,
         out_ty: transport_param_type(
-            &input.sig_param.ty,
-            input.optional,
-            TransportDirection::Out,
+            TransportParamTypeInput {
+                ty: &input.sig_param.ty,
+                optional: input.optional,
+                direction: TransportDirection::Out,
+            },
             transport,
             env,
         )?,

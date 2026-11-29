@@ -7,15 +7,23 @@ use convert_case::{Case, Casing};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpOperation;
 
+/// One parameter whose transport type is being rendered.
+pub(crate) struct TransportParamTypeInput<'a> {
+    /// Declared parameter type.
+    pub(crate) ty: &'a hir::TypeSpec,
+    /// Whether the parameter is optional.
+    pub(crate) optional: bool,
+    /// Direction of the transport conversion.
+    pub(crate) direction: TransportDirection,
+}
+
 pub(crate) fn transport_param_type(
-    ty: &hir::TypeSpec,
-    optional: bool,
-    direction: TransportDirection,
+    input: TransportParamTypeInput<'_>,
     transport: &mut TransportTracker,
     env: RenderEnv<'_>,
 ) -> IdlcResult<String> {
-    let inner = transport.map_type(ty, direction, env.scope())?;
-    Ok(if optional {
+    let inner = transport.map_type(input.ty, input.direction, env.scope())?;
+    Ok(if input.optional {
         format!("Option<{inner}>")
     } else {
         inner
@@ -53,27 +61,39 @@ pub(crate) fn op_encode_expr(op_ty: &hir::OpTypeSpec, env: RenderEnv<'_>) -> Idl
     }
 }
 
-pub(crate) fn request_payload_ty(
-    request_ty: &str,
-    auth_wrapper_struct: &Option<String>,
-    is_client_stream: bool,
-    is_bidi_stream: bool,
-    is_byte_stream: bool,
-    response_ty: &str,
-) -> String {
-    if let Some(wrapper) = auth_wrapper_struct {
+/// Inputs that determine the HTTP request payload type.
+pub(crate) struct RequestPayloadTypeInput<'a> {
+    /// Request struct name.
+    pub(crate) request_ty: &'a str,
+    /// Auth wrapper struct, when the payload is auth-scoped.
+    pub(crate) auth_wrapper_struct: &'a Option<String>,
+    /// Whether the operation accepts a client stream.
+    pub(crate) is_client_stream: bool,
+    /// Whether the operation uses a bidirectional stream.
+    pub(crate) is_bidi_stream: bool,
+    /// Whether the stream payload is raw bytes.
+    pub(crate) is_byte_stream: bool,
+    /// Response type paired with a bidirectional stream.
+    pub(crate) response_ty: &'a str,
+}
+
+pub(crate) fn request_payload_ty(input: RequestPayloadTypeInput<'_>) -> String {
+    if let Some(wrapper) = input.auth_wrapper_struct {
         return wrapper.clone();
     }
-    if is_client_stream {
-        if is_byte_stream {
+    if input.is_client_stream {
+        if input.is_byte_stream {
             "xidl_rust_axum::stream::ByteStream".to_string()
         } else {
-            format!("xidl_rust_axum::stream::NdjsonStream<{request_ty}>")
+            format!("xidl_rust_axum::stream::NdjsonStream<{}>", input.request_ty)
         }
-    } else if is_bidi_stream {
-        format!("xidl_rust_axum::stream::BidiServerStream<{request_ty}, {response_ty}>")
+    } else if input.is_bidi_stream {
+        format!(
+            "xidl_rust_axum::stream::BidiServerStream<{}, {}>",
+            input.request_ty, input.response_ty
+        )
     } else {
-        request_ty.to_string()
+        input.request_ty.to_string()
     }
 }
 
@@ -104,31 +124,41 @@ pub(crate) fn response_ty(http_op: &HttpOperation, struct_prefix: &str, ret_ty: 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn ensure_streaming_constraints(
-    op: &hir::OpDcl,
-    is_client_stream: bool,
-    is_bidi_stream: bool,
-    allow_handshake_params: bool,
-    path_params: &[ParamContext],
-    query_params: &[ParamContext],
-    header_params: &[ParamContext],
-    cookie_params: &[ParamContext],
-) -> IdlcResult<()> {
-    let has_non_body = !path_params.is_empty()
-        || !query_params.is_empty()
-        || !header_params.is_empty()
-        || !cookie_params.is_empty();
-    if is_client_stream && has_non_body {
+/// Inputs for validating stream method parameter placement.
+pub(crate) struct StreamingConstraintInput<'a> {
+    /// Source operation being validated.
+    pub(crate) op: &'a hir::OpDcl,
+    /// Whether the operation accepts a client stream.
+    pub(crate) is_client_stream: bool,
+    /// Whether the operation uses a bidirectional stream.
+    pub(crate) is_bidi_stream: bool,
+    /// Whether WebSocket handshake parameters are allowed.
+    pub(crate) allow_handshake_params: bool,
+    /// Path parameters of the operation.
+    pub(crate) path_params: &'a [ParamContext],
+    /// Query parameters of the operation.
+    pub(crate) query_params: &'a [ParamContext],
+    /// Header parameters of the operation.
+    pub(crate) header_params: &'a [ParamContext],
+    /// Cookie parameters of the operation.
+    pub(crate) cookie_params: &'a [ParamContext],
+}
+
+pub(crate) fn ensure_streaming_constraints(input: StreamingConstraintInput<'_>) -> IdlcResult<()> {
+    let has_non_body = !input.path_params.is_empty()
+        || !input.query_params.is_empty()
+        || !input.header_params.is_empty()
+        || !input.cookie_params.is_empty();
+    if input.is_client_stream && has_non_body {
         return Err(IdlcError::rpc(format!(
             "@client_stream method '{}' currently supports body parameters only",
-            op.ident
+            input.op.ident
         )));
     }
-    if is_bidi_stream && has_non_body && !allow_handshake_params {
+    if input.is_bidi_stream && has_non_body && !input.allow_handshake_params {
         return Err(IdlcError::rpc(format!(
             "@bidi_stream method '{}' currently supports body parameters only",
-            op.ident
+            input.op.ident
         )));
     }
     Ok(())

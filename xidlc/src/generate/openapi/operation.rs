@@ -5,13 +5,14 @@ use super::schema::{
 use super::scope::SchemaScope;
 use super::security::openapi_security_requirement;
 use crate::error::IdlcResult;
+use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
 use crate::openapi::path::{HttpMethod as OpenApiHttpMethod, Parameter, ParameterIn};
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::{Deprecated, RefOr, security::SecurityRequirement};
 use xidl_parser::rest_hir::{
     HttpException, HttpOperation, HttpParamKind, HttpRequestBodyShape, HttpResponseBodyShape,
-    semantics::{HttpSecurityRequirement, HttpStreamCodec, HttpStreamKind},
+    semantics::{HttpSecurityRequirement, HttpStreamKind},
 };
 
 pub(crate) struct MethodInfo {
@@ -64,7 +65,7 @@ pub(crate) fn render_http_operation(
     interface_name: &str,
     exceptions: &[HttpException],
 ) -> IdlcResult<MethodInfo> {
-    validate_stream_contract(op);
+    validate_stream_contract(op)?;
 
     let mut parameters = Vec::new();
     let request = &op.http.request;
@@ -301,20 +302,14 @@ pub(crate) fn render_http_operation(
     })
 }
 
-fn validate_stream_contract(op: &HttpOperation) {
-    match op.meta.stream.kind {
-        Some(HttpStreamKind::Server) if op.meta.stream.codec != HttpStreamCodec::Sse => {
-            panic!(
-                "openapi currently supports only SSE for @server_stream methods: '{}'",
-                op.meta.name
-            );
-        }
-        Some(HttpStreamKind::Client) if op.meta.stream.codec != HttpStreamCodec::Ndjson => {
-            panic!(
-                "openapi currently supports only NDJSON for @client_stream methods: '{}'",
-                op.meta.name
-            );
-        }
-        _ => {}
-    }
+fn validate_stream_contract(op: &HttpOperation) -> IdlcResult<()> {
+    validate_rest_stream_target(
+        op,
+        RestStreamSupport {
+            target: "openapi",
+            supports_bidi: true,
+            requires_json_websocket: false,
+            supports_raw_upgrade: true,
+        },
+    )
 }

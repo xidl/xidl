@@ -57,6 +57,5 @@ pub(crate) fn render_bit_number(ident: &str, ctx: &TsRenderCtx<'_>) -> IdlcResul
                 file_stem: ctx.file_stem.to_string(),
             },
         )?],
-        client: Vec::new(),
     })
 }

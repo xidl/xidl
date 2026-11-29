@@ -7,10 +7,11 @@ use crate::generate::rust_axum::interface::{
         http_method_from_hir, reqwest_method_code, security_context,
     },
     interface_method_flags::MethodFlags,
-    interface_method_params::{MethodParams, collect_method_params},
+    interface_method_params::{MethodParamInput, MethodParams, collect_method_params},
     interface_method_support::{
-        ensure_streaming_constraints, method_struct_prefix, op_decode_expr, op_encode_expr,
-        op_return_ty, request_payload_ty, response_ty,
+        RequestPayloadTypeInput, StreamingConstraintInput, ensure_streaming_constraints,
+        method_struct_prefix, op_decode_expr, op_encode_expr, op_return_ty, request_payload_ty,
+        response_ty,
     },
 };
 use crate::generate::rust_axum::transport::{
@@ -97,17 +98,23 @@ pub(crate) fn render_op_from_http(
         .unwrap_or_else(|| format!("/{}", op.ident));
     let struct_prefix = method_struct_prefix(interface_name, &op.ident);
     let mut params = MethodParams::default();
-    collect_method_params(op, http_op, &path, transport, env, &mut params)?;
-    ensure_streaming_constraints(
+    collect_method_params(MethodParamInput {
+        http_op,
+        path: &path,
+        transport,
+        env,
+        params: &mut params,
+    })?;
+    ensure_streaming_constraints(StreamingConstraintInput {
         op,
         is_client_stream,
         is_bidi_stream,
         allow_handshake_params,
-        &params.path_params,
-        &params.query_params,
-        &params.header_params,
-        &params.cookie_params,
-    )?;
+        path_params: &params.path_params,
+        query_params: &params.query_params,
+        header_params: &params.header_params,
+        cookie_params: &params.cookie_params,
+    })?;
 
     let method = http_method_from_hir(http_op.meta.method);
     let method_name = rust_ident(&op.ident);
@@ -185,14 +192,14 @@ pub(crate) fn render_op_from_http(
     );
 
     let response_ty_str = response_ty(http_op, &struct_prefix, &ret);
-    let request_payload_ty = request_payload_ty(
-        &request_ty,
-        &auth_wrapper_struct,
+    let request_payload_ty = request_payload_ty(RequestPayloadTypeInput {
+        request_ty: &request_ty,
+        auth_wrapper_struct: &auth_wrapper_struct,
         is_client_stream,
         is_bidi_stream,
         is_byte_stream,
-        &response_ty_str,
-    );
+        response_ty: &response_ty_str,
+    });
 
     let mut auth_param = None;
     let mut auth_param_ty = String::new();

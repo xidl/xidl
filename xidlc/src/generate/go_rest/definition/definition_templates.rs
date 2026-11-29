@@ -3,7 +3,8 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub(super) struct RequestBindTemplate<'a> {
     pub(super) field: &'a str,
-    pub(super) call: &'a str,
+    pub(super) wire_name: &'a str,
+    pub(super) source_kind: &'a str,
     pub(super) requires_presence: bool,
 }
 
@@ -20,6 +21,12 @@ pub(super) struct ResponseEncodeTemplate<'a> {
     pub(super) wire_name: &'a str,
     pub(super) field: &'a str,
     pub(super) ty: &'a str,
+}
+
+#[derive(Serialize)]
+pub(super) struct ResponseEncodeInput<'a> {
+    pub(super) field: &'a str,
+    pub(super) template: &'a str,
 }
 
 #[derive(Serialize)]

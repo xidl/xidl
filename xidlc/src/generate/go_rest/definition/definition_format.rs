@@ -4,7 +4,11 @@ use xidl_parser::hir;
 
 use super::definition_templates::{FormatPathReplacement, FormatPathTemplate};
 
-pub(crate) fn render_format_path_fn(out: &mut String, method: &MethodMeta) -> IdlcResult<()> {
+pub(crate) fn render_format_path_fn(
+    out: &mut String,
+    method: &MethodMeta,
+    renderer: &GoRestRenderer,
+) -> IdlcResult<()> {
     let raw = method
         .paths
         .first()
@@ -19,7 +23,6 @@ pub(crate) fn render_format_path_fn(out: &mut String, method: &MethodMeta) -> Id
             expr: path_param_expr(param),
         })
         .collect();
-    let renderer = GoRestRenderer::new()?;
     out.push_str(&renderer.render_template(
         "format_path.go.j2",
         &FormatPathTemplate {

@@ -1,4 +1,4 @@
-if raw, err := {{ call }}; err == nil {
+if raw, err := {% if source_kind == "Path" %}xidlgohttp.GinPathString(c, {{ wire_name | tojson }}){% elif source_kind == "Query" %}xidlgohttp.QueryString(c.Request.URL.Query(), {{ wire_name | tojson }}){% elif source_kind == "Header" %}xidlgohttp.HeaderString(c.Request.Header, {{ wire_name | tojson }}){% elif source_kind == "Cookie" %}xidlgohttp.GinCookieString(c, {{ wire_name | tojson }}){% endif %}; err == nil {
     if err := xidlgohttp.ParseText(raw, &{{ field }}); err != nil {
         xidlgohttp.GinWriteJSONError(c, http.StatusBadRequest, http.StatusBadRequest, err.Error())
         return

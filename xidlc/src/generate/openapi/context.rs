@@ -314,7 +314,7 @@ impl OpenApiContext {
                     "xidl openapi: duplicate webhook operationId '{key}'"
                 )));
             }
-            self.collect_stream_patches(&method, key, publication);
+            self.collect_stream_patches(&method, key, publication)?;
             self.webhooks.insert(
                 key.clone(),
                 RefOr::T(PathItem::new(
@@ -325,7 +325,7 @@ impl OpenApiContext {
             return Ok(());
         }
         for path in method.paths.clone() {
-            self.collect_stream_patches(&method, &path, publication);
+            self.collect_stream_patches(&method, &path, publication)?;
             self.paths = mem::take(&mut self.paths).path(
                 path,
                 PathItem::new(method.http_method.clone(), build_operation(&method)),
@@ -339,15 +339,15 @@ impl OpenApiContext {
         method: &MethodInfo,
         path: &str,
         publication: HttpOperationPublication,
-    ) {
+    ) -> IdlcResult<()> {
         if let Some(item_schema) = &method.request_stream_item_schema {
             self.stream_patches.push(OpenApiStreamPatch {
                 publication,
                 path: path.to_string(),
                 method: openapi_method_name(&method.http_method),
                 response_status: None,
-                content_type: request_stream_content_type(&method.request_body),
-                item_schema: stream_patch_item_schema(item_schema, "request"),
+                content_type: request_stream_content_type(&method.request_body)?,
+                item_schema: stream_patch_item_schema(item_schema, "request")?,
             });
         }
         if let Some(item_schema) = &method.response_stream_item_schema {
@@ -357,8 +357,9 @@ impl OpenApiContext {
                 method: openapi_method_name(&method.http_method),
                 response_status: Some(method.response_status.clone()),
                 content_type: method.response_content_type.clone(),
-                item_schema: stream_patch_item_schema(item_schema, "response"),
+                item_schema: stream_patch_item_schema(item_schema, "response")?,
             });
         }
+        Ok(())
     }
 }

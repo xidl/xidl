@@ -12,18 +12,21 @@ use std::path::Path;
 use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 
-pub use render::{TsMode, TypescriptRender, TypescriptRenderOutput, TypescriptRenderer};
+pub use render::{TypescriptRender, TypescriptRenderOutput, TypescriptRenderer};
 
 pub fn generate(
     spec: hir::Specification,
     input_path: &Path,
     props: HashMap<String, serde_json::Value>,
 ) -> IdlcResult<Vec<Artifact>> {
-    let file_name = input_path.file_stem().unwrap().to_str().unwrap();
+    let file_name = input_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("output");
 
     let mut renderer = TypescriptRenderer::new()?;
     renderer.extend(&props);
-    let ts = spec.render(file_name, &renderer, TsMode::TypesOnly)?;
+    let ts = spec.render(file_name, &renderer)?;
     Ok(vec![
         Artifact::new_file(ArtifactFile {
             path: format!("{file_name}.d.ts"),
