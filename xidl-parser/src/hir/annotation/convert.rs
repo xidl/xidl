@@ -36,7 +36,7 @@ impl AnnotationParams {
         match self {
             AnnotationParams::Raw(value) => {
                 let parsed = parse_raw_annotation_params(value);
-                if parsed.is_empty() {
+                if parsed.is_empty() && !value.trim().is_empty() {
                     out.insert(
                         "value".to_string(),
                         trim_annotation_quotes(value).unwrap_or_else(|| value.clone()),
