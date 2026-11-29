@@ -25,7 +25,7 @@ fn walk_definition<V: VersionVisitor>(
     visitor: &mut V,
 ) -> ParserResult<()> {
     match definition {
-        Definition::Pragma(_) => Ok(()),
+        Definition::Pragma(_) | Definition::AnnotationDcl(_) => Ok(()),
         Definition::ModuleDcl(module) => {
             let here = join(path, &module.ident);
             let inner = enter(

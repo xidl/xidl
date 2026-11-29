@@ -209,7 +209,7 @@ impl WalkScopedNames for Definition {
                     }
                 }
             }
-            Self::Pragma(_) => {}
+            Self::Pragma(_) | Self::AnnotationDcl(_) => {}
         }
     }
 }

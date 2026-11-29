@@ -40,6 +40,8 @@ impl AstDiagnosticPass for AnnotationLintPass {
             Some(kind) => check::Checker::for_annotation(kind),
             None => check::Checker::default(),
         };
+        let mut scope = Vec::new();
+        checker.collect_declared(&ast.0, &mut scope);
         checker.definitions(&ast.0);
         bag.extend(checker.finish());
     }

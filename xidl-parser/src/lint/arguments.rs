@@ -4,7 +4,7 @@ use crate::{hir, typed_ast as ast};
 
 use super::{AnnotationDefinition, AnnotationKind, ArgumentShape, Site};
 
-struct Arguments {
+pub(super) struct Arguments {
     values: BTreeMap<String, String>,
     positional: usize,
     named: usize,
@@ -146,6 +146,48 @@ impl Arguments {
         } else {
             Err("requires string literal arguments".to_string())
         }
+    }
+
+    pub(super) fn check_declared(
+        annotation: &ast::AnnotationAppl,
+        members: &[super::check::DeclaredMember],
+    ) -> Result<(), String> {
+        let args = Self::read(annotation)?;
+        if members.is_empty() {
+            return args.keys(&[], &[]);
+        }
+        if members.len() == 1 {
+            let member = &members[0];
+            return args.single(&[member.name.as_str()], member.has_default);
+        }
+        if args.positional > 0 {
+            if args.positional > members.len() {
+                return Err(format!(
+                    "expected at most {} arguments, got {}",
+                    members.len(),
+                    args.positional
+                ));
+            }
+            let required_count = members.iter().filter(|member| !member.has_default).count();
+            if args.positional < required_count {
+                return Err(format!(
+                    "requires at least {required_count} arguments, got {}",
+                    args.positional
+                ));
+            }
+            return Ok(());
+        }
+        let required: Vec<&str> = members
+            .iter()
+            .filter(|member| !member.has_default)
+            .map(|member| member.name.as_str())
+            .collect();
+        let optional: Vec<&str> = members
+            .iter()
+            .filter(|member| member.has_default)
+            .map(|member| member.name.as_str())
+            .collect();
+        args.keys(&required, &optional)
     }
 }
 

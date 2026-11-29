@@ -1,14 +1,29 @@
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, Severity};
-use crate::typed_ast::{AnnotationAppl, AnnotationName};
+use crate::typed_ast::{AnnotationAppl, AnnotationBody, AnnotationDcl, AnnotationName};
 
-use super::{AnnotationDefinition, AnnotationKind, BUILTIN_ANNOTATIONS, Site};
+use super::{
+    AnnotationDefinition, AnnotationKind, BUILTIN_ANNOTATIONS, Site, arguments::Arguments,
+};
+
+#[derive(Debug, Clone)]
+pub(super) struct DeclaredMember {
+    pub name: String,
+    pub has_default: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct DeclaredAnnotation {
+    pub members: Vec<DeclaredMember>,
+}
 
 #[derive(Default)]
 pub(super) struct Checker {
     diagnostics: Vec<Diagnostic>,
     selected: Option<AnnotationKind>,
+    declared: BTreeMap<String, DeclaredAnnotation>,
 }
 
 impl Checker {
@@ -16,6 +31,35 @@ impl Checker {
         Self {
             selected: Some(kind),
             ..Self::default()
+        }
+    }
+
+    pub(super) fn register_declared(&mut self, scope: &[String], dcl: &AnnotationDcl) {
+        let members = dcl
+            .body
+            .iter()
+            .filter_map(|item| match item {
+                AnnotationBody::AnnotationMember(member) => Some(DeclaredMember {
+                    name: member.declarator.0.0.to_ascii_lowercase(),
+                    has_default: member.default.is_some(),
+                }),
+                AnnotationBody::EnumDcl(_)
+                | AnnotationBody::ConstDcl(_)
+                | AnnotationBody::TypedefDcl(_) => None,
+            })
+            .collect();
+        let entry = DeclaredAnnotation { members };
+        let short = dcl.ident.0.to_ascii_lowercase();
+        self.declared.insert(short, entry.clone());
+        if !scope.is_empty() {
+            let mut full = scope
+                .iter()
+                .map(|part| part.to_ascii_lowercase())
+                .collect::<Vec<_>>();
+            full.push(dcl.ident.0.to_ascii_lowercase());
+            let joined = full.join("::");
+            self.declared.insert(format!("::{joined}"), entry.clone());
+            self.declared.insert(joined, entry);
         }
     }
 
@@ -52,29 +96,41 @@ impl Checker {
         if AnnotationDefinition::is_passthrough(&name) {
             return;
         }
-        let Some(definition) = AnnotationDefinition::lookup(&name) else {
-            if self.selected.is_none() {
-                self.unknown(name, span);
+        if let Some(definition) = AnnotationDefinition::lookup(&name) {
+            if self.selected.is_some_and(|kind| kind != definition.kind) {
+                return;
+            }
+            if !definition.allows(site) {
+                self.diagnostics.push(Diagnostic::error(
+                    DiagnosticCode::MisplacedAnnotation,
+                    span.clone(),
+                    format!("@{name} is not allowed on {site:?}"),
+                ));
+            }
+            if let Err(reason) = definition.check_arguments(annotation, site) {
+                self.diagnostics.push(Diagnostic::error(
+                    DiagnosticCode::BadAnnotationArgs,
+                    span,
+                    format!("@{name}: {reason}"),
+                ));
             }
             return;
-        };
-        if self.selected.is_some_and(|kind| kind != definition.kind) {
+        }
+        if self.selected.is_some() {
             return;
         }
-        if !definition.allows(site) {
-            self.diagnostics.push(Diagnostic::error(
-                DiagnosticCode::MisplacedAnnotation,
-                span.clone(),
-                format!("@{name} is not allowed on {site:?}"),
-            ));
+        let lowered = name.to_ascii_lowercase();
+        if let Some(declared) = self.declared.get(&lowered) {
+            if let Err(reason) = Arguments::check_declared(annotation, &declared.members) {
+                self.diagnostics.push(Diagnostic::error(
+                    DiagnosticCode::BadAnnotationArgs,
+                    span,
+                    format!("@{name}: {reason}"),
+                ));
+            }
+            return;
         }
-        if let Err(reason) = definition.check_arguments(annotation, site) {
-            self.diagnostics.push(Diagnostic::error(
-                DiagnosticCode::BadAnnotationArgs,
-                span,
-                format!("@{name}: {reason}"),
-            ));
-        }
+        self.unknown(name, span);
     }
 
     fn unknown(&mut self, name: String, span: Range<usize>) {

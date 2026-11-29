@@ -9,6 +9,9 @@ use xidl_parser_derive::Parser;
 mod annotation;
 pub use annotation::*;
 
+mod annotation_dcl;
+pub use annotation_dcl::*;
+
 mod annotation_builtin;
 pub use annotation_builtin::*;
 
@@ -49,6 +52,7 @@ pub enum Definition {
     ConstDcl(ConstDcl),
     ExceptDcl(ExceptDcl),
     InterfaceDcl(InterfaceDcl),
+    AnnotationDcl(AnnotationDcl),
     TemplateModuleDcl(TemplateModuleDcl),
     TemplateModuleInst(TemplateModuleInst),
     ImportDcl(ImportDcl),

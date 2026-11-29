@@ -3,6 +3,20 @@ use crate::typed_ast::*;
 use super::{Site, check::Checker};
 
 impl Checker {
+    pub(super) fn collect_declared(&mut self, definitions: &[Definition], scope: &mut Vec<String>) {
+        for definition in definitions {
+            match definition {
+                Definition::AnnotationDcl(dcl) => self.register_declared(scope, dcl),
+                Definition::ModuleDcl(module) => {
+                    scope.push(module.ident.0.clone());
+                    self.collect_declared(&module.definition, scope);
+                    scope.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn definitions(&mut self, definitions: &[Definition]) {
         for definition in definitions {
             self.definition(definition);
@@ -28,7 +42,8 @@ impl Checker {
                     }
                 }
             }
-            Definition::TemplateModuleInst(_)
+            Definition::AnnotationDcl(_)
+            | Definition::TemplateModuleInst(_)
             | Definition::ImportDcl(_)
             | Definition::PreprocInclude(_)
             | Definition::PreprocCall(_)

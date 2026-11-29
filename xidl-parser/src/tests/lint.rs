@@ -254,3 +254,115 @@ fn annotation_argument_policy_rejects_ambiguous_and_incomplete_contracts() {
         );
     }
 }
+
+#[test]
+fn declared_idl4_annotations_suppress_unknown_warnings_and_validate_arguments() {
+    let source = r#"
+@annotation jsonrpc {
+    string value;
+};
+@annotation route_meta {
+    string method;
+    string path default "/";
+};
+@annotation trace_only {};
+module vendor {
+    @annotation tag {
+        string label;
+    };
+};
+
+interface UserService {
+    @jsonrpc("user.get")
+    @route_meta(method = "GET", path = "/users/{id}")
+    @trace_only
+    @tag("v1")
+    string get_user(in string id);
+};
+"#;
+    let ast = parser_text(source).expect("parse @annotation declarations");
+    let diagnostics = lint(&ast);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+
+    let spec = crate::hir::Specification::from_typed_ast_with_path(
+        ast,
+        std::path::Path::new("annotations.idl"),
+    )
+    .expect("lower @annotation declarations to HIR");
+    let printed = crate::hir::printer::IdlPrinter::render(&spec);
+    assert!(printed.contains("@annotation jsonrpc {"), "{printed}");
+    assert!(printed.contains("string path default \"/\";"), "{printed}");
+
+    let bad = r#"
+@annotation jsonrpc { string value; };
+@annotation route_meta { string method; string path default "/"; };
+@annotation trace_only {};
+interface Bad {
+    @jsonrpc
+    @route_meta(unknown = "x")
+    @route_meta("GET", "/a", "extra")
+    @trace_only("extra")
+    void f();
+};
+"#;
+    let bad_diagnostics = lint(&parser_text(bad).unwrap());
+    assert_eq!(bad_diagnostics.len(), 4, "{bad_diagnostics:?}");
+    assert!(
+        bad_diagnostics
+            .iter()
+            .all(|d| d.code == DiagnosticCode::BadAnnotationArgs)
+    );
+}
+
+#[test]
+fn annotation_declarations_support_nested_body_items_any_and_scoped_member_types() {
+    let source = r#"
+@annotation rich_meta {
+    enum Mode { FAST, SAFE };
+    const long MAX_RETRIES = 3;
+    typedef string Label;
+    Mode mode default FAST;
+    any payload;
+    Label tag;
+};
+
+interface Demo {
+    @rich_meta("FAST", "ok", "v1")
+    void ping();
+};
+"#;
+    let ast = parser_text(source).expect("parse rich @annotation declaration");
+    let diagnostics = lint(&ast);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+
+    let spec = crate::hir::Specification::from_typed_ast_with_path(
+        ast,
+        std::path::Path::new("rich_annotations.idl"),
+    )
+    .expect("lower rich @annotation declaration");
+    let printed = crate::hir::printer::IdlPrinter::render(&spec);
+    assert!(printed.contains("@annotation rich_meta {"), "{printed}");
+    assert!(printed.contains("any payload;"), "{printed}");
+    assert!(printed.contains("Label tag;"), "{printed}");
+    assert!(printed.contains("enum Mode"), "{printed}");
+
+    let too_few = r#"
+@annotation pair {
+    string first;
+    string second;
+};
+interface Bad {
+    @pair("only_one")
+    void ping();
+};
+"#;
+    let diags = lint(&parser_text(too_few).unwrap());
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].code, DiagnosticCode::BadAnnotationArgs);
+}

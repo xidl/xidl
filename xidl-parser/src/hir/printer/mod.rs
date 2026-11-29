@@ -50,7 +50,41 @@ impl IdlPrinter {
             Definition::ConstDcl(value) => self.const_dcl(value),
             Definition::ExceptDcl(value) => self.exception(value),
             Definition::InterfaceDcl(value) => self.interface(value),
+            Definition::AnnotationDcl(value) => self.annotation_dcl(value),
         }
+    }
+
+    fn annotation_dcl(&mut self, value: &AnnotationDcl) {
+        self.line(format!("@annotation {} {{", value.ident));
+        self.indent += 1;
+        for item in &value.body {
+            match item {
+                AnnotationBody::AnnotationMember(member) => {
+                    let ty = match &member.ty {
+                        AnnotationMemberType::ConstType(ty) => Self::render_const_type(ty),
+                        AnnotationMemberType::Any => "any".to_string(),
+                        AnnotationMemberType::ScopedName(name) => Self::render_scoped(name),
+                    };
+                    match &member.default {
+                        Some(default) => self.line(format!(
+                            "{ty} {} default {};",
+                            member.ident,
+                            Self::render_expr(default)
+                        )),
+                        None => self.line(format!("{ty} {};", member.ident)),
+                    }
+                }
+                AnnotationBody::EnumDcl(enum_dcl) => {
+                    self.constr(&ConstrTypeDcl::EnumDcl(enum_dcl.clone()));
+                }
+                AnnotationBody::ConstDcl(const_dcl) => self.const_dcl(const_dcl),
+                AnnotationBody::TypedefDcl(typedef_dcl) => {
+                    self.type_dcl(&TypeDcl::TypedefDcl(typedef_dcl.clone()));
+                }
+            }
+        }
+        self.indent -= 1;
+        self.line("};");
     }
 
     fn module(&mut self, module: &ModuleDcl) {

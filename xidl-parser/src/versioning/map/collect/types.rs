@@ -91,7 +91,7 @@ fn collect_definitions(
             Definition::InterfaceDcl(interface) => {
                 collect_interface_types(interface, parent, types)
             }
-            Definition::Pragma(_) | Definition::ConstDcl(_) => {}
+            Definition::Pragma(_) | Definition::ConstDcl(_) | Definition::AnnotationDcl(_) => {}
         }
     }
 }
