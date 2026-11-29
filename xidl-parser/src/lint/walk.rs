@@ -12,6 +12,19 @@ impl Checker {
                     self.collect_declared(&module.definition, scope);
                     scope.pop();
                 }
+                Definition::TemplateModuleDcl(template) => {
+                    scope.push(template.ident.0.clone());
+                    let definitions = template
+                        .definition
+                        .iter()
+                        .filter_map(|definition| match definition {
+                            TplDefinition::Definition(definition) => Some(definition.clone()),
+                            TplDefinition::TemplateModuleRef(_) => None,
+                        })
+                        .collect::<Vec<_>>();
+                    self.collect_declared(&definitions, scope);
+                    scope.pop();
+                }
                 _ => {}
             }
         }
@@ -27,7 +40,9 @@ impl Checker {
         match definition {
             Definition::ModuleDcl(module) => {
                 self.annotations(&module.annotations, Site::Module);
+                self.scope.push(module.ident.0.clone());
                 self.definitions(&module.definition);
+                self.scope.pop();
             }
             Definition::TypeDcl(ty) => self.type_dcl(ty),
             Definition::ConstDcl(constant) => {
@@ -36,18 +51,41 @@ impl Checker {
             Definition::ExceptDcl(exception) => self.exception(exception),
             Definition::InterfaceDcl(interface) => self.interface(interface),
             Definition::TemplateModuleDcl(template) => {
+                self.scope.push(template.ident.0.clone());
                 for definition in &template.definition {
                     if let TplDefinition::Definition(definition) = definition {
                         self.definition(definition);
                     }
                 }
+                self.scope.pop();
             }
-            Definition::AnnotationDcl(_)
-            | Definition::TemplateModuleInst(_)
+            Definition::AnnotationDcl(dcl) => self.annotation_body(&dcl.body),
+            Definition::TemplateModuleInst(_)
             | Definition::ImportDcl(_)
             | Definition::PreprocInclude(_)
             | Definition::PreprocCall(_)
             | Definition::PreprocDefine(_) => {}
+        }
+    }
+
+    fn annotation_body(&mut self, body: &[AnnotationBody]) {
+        for item in body {
+            match item {
+                AnnotationBody::AnnotationMember(_) => {}
+                AnnotationBody::EnumDcl(enum_dcl) => {
+                    for member in &enum_dcl.member {
+                        self.annotations(&member.annotations, Site::Enumerator);
+                    }
+                }
+                AnnotationBody::ConstDcl(constant) => {
+                    self.annotations(&constant.annotations, Site::Constant);
+                }
+                AnnotationBody::TypedefDcl(typedef_dcl) => {
+                    if let TypeDeclaratorInner::ConstrTypeDcl(ty) = &typedef_dcl.decl.ty {
+                        self.compound(ty);
+                    }
+                }
+            }
         }
     }
 

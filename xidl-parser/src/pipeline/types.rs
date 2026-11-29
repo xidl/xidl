@@ -1,8 +1,7 @@
 use crate::diagnostic::DiagnosticBag;
-use crate::hir::{ParserProperties, Specification};
+use crate::hir::{ParserProperties, Specification, VersionDef};
 use crate::jsonrpc_hir;
 use crate::rest_hir;
-use crate::versioning::VersionedProjection;
 use crate::versioning::map::VersionMap;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -27,6 +26,18 @@ pub enum ProjectedHir {
     Http(rest_hir::RestHirDocument),
     /// Projected JSON-RPC document.
     JsonRpc(jsonrpc_hir::JsonRpcHirDocument),
+}
+
+/// One HIR projection produced from a specification.
+#[derive(Debug)]
+pub struct VersionedProjection {
+    /// API versions this projection contains; empty for unversioned contracts.
+    pub versions: Vec<VersionDef>,
+    /// Target version of a single-version projection; `None` for merged and
+    /// unversioned projections.
+    pub version: Option<VersionDef>,
+    /// The projected HIR.
+    pub hir: ProjectedHir,
 }
 
 /// Configuration for a single-pass [`super::Pipeline::compile_source`] invocation.

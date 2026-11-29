@@ -172,24 +172,25 @@ impl<'a> crate::parser::FromTreeSitter<'a> for OpTypeSpec {
         node: tree_sitter::Node<'a>,
         ctx: &mut crate::parser::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
-        #[allow(clippy::never_loop)]
-        for ch in node.children(&mut node.walk()) {
-            if ctx.node_text(&ch)? == "void" {
-                return Ok(Self::Void);
-            }
-
-            return match ch.kind_id() {
-                xidl_parser_derive::node_id!("type_spec") => Ok(Self::TypeSpec(
-                    crate::parser::FromTreeSitter::from_node(ch, ctx)?,
-                )),
-                _ => Err(crate::error::ParseError::UnexpectedNode(format!(
-                    "parent: {}, got: {}",
-                    node.kind(),
-                    ch.kind()
-                ))),
-            };
+        let child = node.children(&mut node.walk()).next().ok_or_else(|| {
+            crate::error::ParseError::UnexpectedNode(format!(
+                "parent: {}, got: missing operation type",
+                node.kind()
+            ))
+        })?;
+        if ctx.node_text(&child)? == "void" {
+            return Ok(Self::Void);
         }
-        unreachable!()
+        match child.kind_id() {
+            xidl_parser_derive::node_id!("type_spec") => Ok(Self::TypeSpec(
+                crate::parser::FromTreeSitter::from_node(child, ctx)?,
+            )),
+            _ => Err(crate::error::ParseError::UnexpectedNode(format!(
+                "parent: {}, got: {}",
+                node.kind(),
+                child.kind()
+            ))),
+        }
     }
 }
 

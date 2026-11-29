@@ -20,6 +20,7 @@ mod spec;
 mod struct_dcl;
 mod type_dcl;
 mod types;
+mod version;
 
 pub use annotation::*;
 pub use annotation_dcl::*;
@@ -30,7 +31,6 @@ pub use declarator::*;
 pub use enum_dcl::*;
 pub use exception_dcl::*;
 pub use expr::*;
-pub use include::*;
 pub(crate) use include::{NoopVersionedIncludes, VersionedIncludeExpander};
 pub use integer::*;
 pub use interface::*;
@@ -40,6 +40,7 @@ pub use scoped_name::*;
 pub use struct_dcl::*;
 pub use type_dcl::*;
 pub use types::*;
+pub use version::VersionDef;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

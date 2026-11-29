@@ -3,11 +3,12 @@
 use super::super::VersioningError;
 use super::super::lifecycle::{Availability, Site, SiteKind, availability};
 use super::super::paths::{declarators_name, join};
-use super::super::timeline::{VersionDef, VersionId, VersionTimeline};
+use super::super::timeline::{VersionId, VersionTimeline};
 use super::references::Reference;
 use super::strip_annotations;
 use crate::error::ParserResult;
 use crate::hir::DeclarationNames;
+use crate::hir::VersionDef;
 use crate::hir::{
     Annotation, AttrDclInner, AttrDeclarator, AttrRaisesExpr, ConstDcl, Definition, ExceptDcl,
     Export, InterfaceDclInner, ModuleDcl, ReadonlyAttrDeclarator, ScopedName, TypeDcl, TypedefDcl,

@@ -1,7 +1,7 @@
 use xidl_parser::hir::{Specification, printer::IdlPrinter};
 use xidl_parser::lint::{AnnotationDefinition, DiagnosticCode, Severity};
 use xidl_parser::parser::parser_text;
-use xidl_parser::rest_hir::ProjectedHir;
+use xidl_parser::pipeline::{Pipeline, ProjectedHir};
 use xidl_parser::versioning::VERSION_LAYOUT_PROPERTY;
 
 #[test]
@@ -23,10 +23,12 @@ fn dds_annotations_keep_source_data_without_builtin_semantics() {
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
         assert_eq!(diagnostics[0].code, DiagnosticCode::UnknownAnnotation);
         assert_eq!(diagnostics[0].severity, Severity::Warning);
-        let spec = Specification::from(typed);
+        let spec = Pipeline::lower_spec_default(typed).expect("lower HIR");
         assert_eq!(spec.0.len(), 1);
         let printed = IdlPrinter::render(&spec);
-        let reparsed = Specification::from(parser_text(&printed).expect("source round trip"));
+        let reparsed =
+            Pipeline::lower_spec_default(parser_text(&printed).expect("source round trip"))
+                .expect("lower reparsed HIR");
         assert_eq!(
             serde_json::to_value(&spec).unwrap(),
             serde_json::to_value(&reparsed).unwrap(),
@@ -50,7 +52,7 @@ fn version_layouts_preserve_only_the_selected_interface_declarations() {
         };
     "#;
     for layout in ["merged", "per_version"] {
-        let projections = Specification::project_typed_ast_versions(
+        let projections = Pipeline::project_typed_ast_versions(
             parser_text(source).expect("versioned source"),
             [(VERSION_LAYOUT_PROPERTY.to_string(), layout.into())].into(),
             "accounts.idl",

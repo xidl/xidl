@@ -2,7 +2,9 @@ use super::doc_lines_from_annotations;
 use xidl_parser::{hir, parser::parser_text};
 
 fn annotations(source: &str) -> Vec<hir::Annotation> {
-    let specification = hir::Specification::from(parser_text(source).unwrap());
+    let specification =
+        xidl_parser::pipeline::Pipeline::lower_spec_default(parser_text(source).unwrap())
+            .expect("lower HIR");
     let hir::Definition::TypeDcl(hir::TypeDcl::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(
         declaration,
     ))) = &specification.0[0]

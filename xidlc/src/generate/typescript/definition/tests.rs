@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use crate::generate::typescript::TypescriptRenderer;
-use xidl_parser::hir;
 
 use super::render_typescript;
 
@@ -16,7 +15,7 @@ fn types_only_output_ignores_interface_rooted_references() {
         "#,
     )
     .expect("rooted interface IDL");
-    let spec = hir::Specification::from(typed);
+    let spec = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
     let mut renderer = TypescriptRenderer::new().expect("renderer");
     renderer.extend(&HashMap::new());
     let output = render_typescript(&spec, "scope", &renderer).expect("models only");

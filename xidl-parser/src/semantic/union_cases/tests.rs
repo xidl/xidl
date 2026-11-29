@@ -2,7 +2,11 @@ use crate::error::ParserResult;
 use crate::hir::Specification;
 
 fn lower(source: &str) -> ParserResult<Specification> {
-    Specification::from_typed_ast_with_path(crate::parser::parser_text(source)?, "union-cases.idl")
+    crate::pipeline::Pipeline::lower_typed_ast(
+        crate::parser::parser_text(source)?,
+        Default::default(),
+        "union-cases.idl",
+    )
 }
 
 #[test]
@@ -146,9 +150,12 @@ fn source_validation_runs_before_version_projection() {
         "#,
     )
     .expect("the syntax tree preserves the bare label");
-    let error =
-        Specification::project_typed_ast_versions(typed, Default::default(), "retired-union.idl")
-            .expect_err("retiring a union cannot bypass source validation");
+    let error = crate::pipeline::Pipeline::project_typed_ast_versions(
+        typed,
+        Default::default(),
+        "retired-union.idl",
+    )
+    .expect_err("retiring a union cannot bypass source validation");
     assert!(error.to_string().contains("union 'Retired'"), "{error}");
     assert!(error.to_string().contains("case label 'sms'"), "{error}");
 }
@@ -220,7 +227,7 @@ fn versioned_projections_recompute_union_wire_tags_per_version() {
         "#,
     )
     .expect("parse versioned renamed union");
-    let projections = Specification::project_typed_ast_versions(
+    let projections = crate::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         std::collections::HashMap::from([(
             crate::versioning::VERSION_LAYOUT_PROPERTY.into(),
@@ -233,7 +240,7 @@ fn versioned_projections_recompute_union_wire_tags_per_version() {
     let union_wire_tags: Vec<serde_json::Value> = projections
         .iter()
         .map(|projection| match &projection.hir {
-            crate::rest_hir::ProjectedHir::Rpc(spec) => {
+            crate::pipeline::ProjectedHir::Rpc(spec) => {
                 let value = serde_json::to_value(spec).expect("serialize projected HIR");
                 let cases = value
                     .as_array()

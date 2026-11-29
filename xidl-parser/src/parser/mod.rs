@@ -3,15 +3,14 @@ mod include;
 mod normalize;
 pub(crate) mod raw;
 
-pub use include::split_version_selector;
+pub use include::{FsIncludeResolver, MountIncludeResolver, split_version_selector};
 
 use crate::error::ParserResult;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use tree_sitter::{InputEdit, Node, Parser, Point, Tree};
 
 pub struct ParseContext<'a> {
     pub source: &'a [u8],
-    pub symbols: HashMap<String, String>,
     doc_consumed: HashSet<usize>,
 }
 
@@ -36,7 +35,6 @@ impl<'a> ParseContext<'a> {
     pub fn new(source: &'a [u8]) -> Self {
         Self {
             source,
-            symbols: HashMap::new(),
             doc_consumed: HashSet::new(),
         }
     }
@@ -95,6 +93,13 @@ pub fn parser_text_with_resolver(
 
     let mut source = text.to_string();
     let mut tree_source = normalize::source(text).into_owned();
+    if source.len() != tree_source.len() {
+        return Err(crate::error::ParseError::Message(format!(
+            "xidl parser: source normalization changed byte length from {} to {}",
+            source.len(),
+            tree_source.len()
+        )));
+    }
 
     let mut tree = parser.parse(&tree_source, None).ok_or_else(|| {
         crate::error::ParseError::TreeSitterError("Failed to parse text".to_string())
@@ -171,6 +176,13 @@ fn expand_includes(
         let (actual_path, content) = resolver.resolve(Some(&current_path), &path_str)?;
 
         let normalized_content = normalize::source(&content);
+        if normalized_content.len() != content.len() {
+            return Err(crate::error::ParseError::Message(format!(
+                "include '{path_str}' normalization changed byte length from {} to {}",
+                content.len(),
+                normalized_content.len()
+            )));
+        }
         let new_len = normalized_content.len();
 
         // Edit tree

@@ -5,12 +5,12 @@ use crate::hir::Specification;
 
 fn parse(source: &str) -> Specification {
     let typed = crate::parser::parser_text(source).expect("parse typed ast");
-    Specification::from(typed)
+    crate::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR")
 }
 
 fn try_parse(source: &str) -> crate::error::ParserResult<Specification> {
     let typed = crate::parser::parser_text(source).expect("parse typed ast");
-    Specification::from_typed_ast_with_path(typed, "inheritance.idl")
+    crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "inheritance.idl")
 }
 
 fn struct_named<'a>(spec: &'a Specification, name: &str) -> &'a crate::hir::StructDcl {

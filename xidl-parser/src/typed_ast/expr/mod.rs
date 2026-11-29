@@ -164,8 +164,18 @@ impl<'a> crate::parser::FromTreeSitter<'a> for FloatingPtLiteral {
         }
         Ok(Self {
             sign,
-            integer: integer.unwrap(),
-            fraction: fraction.unwrap(),
+            integer: integer.ok_or_else(|| {
+                crate::error::ParseError::UnexpectedNode(format!(
+                    "parent: {}, got: missing integer digits",
+                    node.kind()
+                ))
+            })?,
+            fraction: fraction.ok_or_else(|| {
+                crate::error::ParseError::UnexpectedNode(format!(
+                    "parent: {}, got: missing fractional digits",
+                    node.kind()
+                ))
+            })?,
         })
     }
 }

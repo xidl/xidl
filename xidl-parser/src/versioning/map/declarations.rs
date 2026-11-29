@@ -1,12 +1,10 @@
 //! Source declaration identities, collected before lifecycle projection.
 
-use super::model::{OperationSurface, TypeSurface};
+use super::model::{OperationSource, OperationSurface, ParameterBindingResolver, TypeSurface};
 use crate::error::{ParseError, ParserResult};
 use crate::hir::{
     Annotation, ParamDcl, Specification, effective_wire_name, field_rename, is_skipped,
 };
-use crate::rest_hir::HttpOperationSource;
-use crate::rest_hir::project_params::sources::ParameterSources;
 use crate::versioning::lifecycle::{Availability, Site, SiteKind, VersionVisitor, availability};
 use crate::versioning::timeline::{VersionId, VersionTimeline};
 use serde_json::Value;
@@ -24,7 +22,7 @@ struct DeclarationQuery<'a> {
     path: &'a str,
     kind: SiteKind,
     wire_name: Option<&'a str>,
-    parameter_binding: Option<(&'a ParameterSources, &'a str)>,
+    parameter_binding: Option<(&'a dyn ParameterBindingResolver, &'a str)>,
 }
 
 impl Declaration {
@@ -32,15 +30,15 @@ impl Declaration {
         if self.kind != query.kind {
             return Ok(false);
         }
-        if let Some((sources, location)) = query.parameter_binding {
+        if let Some((resolver, location)) = query.parameter_binding {
             let Some(parameter) = &self.parameter else {
                 return Ok(false);
             };
-            let projected = sources.request(parameter).map_err(|reason| {
+            let projected = resolver.request(parameter).map_err(|reason| {
                 ParseError::Message(format!("version map: {}: {reason}", query.path))
             })?;
             return Ok(projected.is_some_and(|param| {
-                super::collect::render::render_param_kind(param.kind) == location
+                param.location == location
                     && query.wire_name.is_none_or(|wire| wire == param.wire_name)
             }));
         }
@@ -123,19 +121,15 @@ impl<'a> SourceDeclarations<'a> {
             let (interface, operation) = key.rsplit_once('.').ok_or_else(|| {
                 ParseError::Message(format!("version map: invalid operation key {key}"))
             })?;
-            let origin = match surface.source {
-                HttpOperationSource::Method => Some(operation),
-                HttpOperationSource::AttributeGet => operation.strip_prefix("get_attribute_"),
-                HttpOperationSource::AttributeSet => operation.strip_prefix("set_attribute_"),
-                HttpOperationSource::AttributeWatch => operation.strip_prefix("watch_attribute_"),
-            }
-            .ok_or_else(|| {
+            let source = surface.source;
+            let parameter_resolver = surface.parameter_resolver.as_deref();
+            let origin = source.origin(operation).ok_or_else(|| {
                 ParseError::Message(format!(
                     "version map: generated operation {key} has no source attribute name"
                 ))
             })?;
             let path = format!("{interface}::{origin}");
-            let kind = if surface.source == HttpOperationSource::Method {
+            let kind = if source == OperationSource::Method {
                 SiteKind::Operation
             } else {
                 SiteKind::Attribute
@@ -164,7 +158,7 @@ impl<'a> SourceDeclarations<'a> {
                             "version map: operation {key} has a parameter without a name"
                         ))
                     })?;
-                let parameter_path = if surface.source == HttpOperationSource::Method {
+                let parameter_path = if source == OperationSource::Method {
                     format!("{path}::{name}")
                 } else {
                     path.clone()
@@ -187,21 +181,23 @@ impl<'a> SourceDeclarations<'a> {
                     })?;
                 let query = DeclarationQuery {
                     path: &parameter_path,
-                    kind: if surface.source == HttpOperationSource::Method {
+                    kind: if source == OperationSource::Method {
                         SiteKind::Parameter
                     } else {
                         SiteKind::Attribute
                     },
-                    wire_name: (surface.source == HttpOperationSource::Method).then_some(wire_name),
-                    parameter_binding: (surface.source == HttpOperationSource::Method)
-                        .then_some((&surface.parameter_sources, location)),
+                    wire_name: (source == OperationSource::Method).then_some(wire_name),
+                    parameter_binding: parameter_resolver
+                        .filter(|_| source == OperationSource::Method)
+                        .map(|resolver| (resolver, location)),
                 };
                 let declaration = self.identity(query, version)?;
                 if !parameter.contains_key("optional") {
-                    let optional = if let Some(source) = &declaration.parameter {
-                        surface
-                            .parameter_sources
-                            .request(source)
+                    let optional = if let (Some(param_dcl), Some(resolver)) =
+                        (&declaration.parameter, parameter_resolver)
+                    {
+                        resolver
+                            .request(param_dcl)
                             .map_err(|reason| {
                                 ParseError::Message(format!(
                                     "version map: operation {key}: {reason}"
@@ -215,13 +211,13 @@ impl<'a> SourceDeclarations<'a> {
                 }
                 parameter.insert("declaration_id".into(), Value::String(declaration.token()));
             }
-            if surface.source == HttpOperationSource::Method {
-                if let Some(parameters) =
-                    self.response_parameters(&path, &surface.parameter_sources, version)?
-                {
-                    surface
-                        .descriptor
-                        .insert("response_parameters".into(), parameters);
+            if source == OperationSource::Method {
+                if let Some(resolver) = parameter_resolver {
+                    if let Some(parameters) = self.response_parameters(&path, resolver, version)? {
+                        surface
+                            .descriptor
+                            .insert("response_parameters".into(), parameters);
+                    }
                 }
             }
         }
@@ -231,7 +227,7 @@ impl<'a> SourceDeclarations<'a> {
     fn response_parameters(
         &self,
         operation: &str,
-        sources: &ParameterSources,
+        resolver: &dyn ParameterBindingResolver,
         version: VersionId,
     ) -> ParserResult<Option<Value>> {
         let prefix = format!("{operation}::");
@@ -249,19 +245,19 @@ impl<'a> SourceDeclarations<'a> {
                 let Some(source) = &declaration.parameter else {
                     continue;
                 };
-                let Some(projected) = sources.response(source).map_err(|reason| {
+                let Some(binding) = resolver.response(source).map_err(|reason| {
                     ParseError::Message(format!("version map: {path}: {reason}"))
                 })?
                 else {
                     continue;
                 };
-                let location = super::collect::render::render_param_kind(projected.kind);
-                let key = format!("{location}:{}", projected.wire_name);
+                let location = binding.location.as_str();
+                let key = format!("{location}:{}", binding.wire_name);
                 let descriptor = serde_json::json!({
                     "declaration_id": declaration.token(),
-                    "name": projected.name,
+                    "name": binding.name,
                     "location": location,
-                    "wire_name": projected.wire_name,
+                    "wire_name": binding.wire_name,
                 });
                 parameters
                     .entry(key)

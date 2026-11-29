@@ -1,17 +1,7 @@
 use super::{
-    AnnotationDcl, Definition, FsIncludeResolver, InterfaceDcl, ModuleDcl, ParserProperties,
-    Specification, TypeDcl, VersionedIncludeExpander, expand_annotations, parse_xidlc_pragma,
+    AnnotationDcl, Definition, InterfaceDcl, ModuleDcl, Specification, TypeDcl,
+    VersionedIncludeExpander, expand_annotations, parse_xidlc_pragma,
 };
-use crate::parser::IncludeResolver;
-use crate::pipeline::{CompileOptions, Pipeline, ProjectedHir};
-use crate::versioning::VersionedProjection;
-use std::path::Path;
-
-impl From<crate::typed_ast::Specification> for Specification {
-    fn from(value: crate::typed_ast::Specification) -> Self {
-        Pipeline::lower_spec_default(value).expect("HIR conversion should not fail")
-    }
-}
 
 impl Specification {
     /// Lowers a typed AST into raw HIR definitions without running validation passes.
@@ -22,108 +12,6 @@ impl Specification {
         let mut definitions = Vec::new();
         collect_defs(value.0, &mut definitions, includes)?;
         Ok(Self(definitions))
-    }
-
-    /// Lowers source declarations for an export index without evaluating them.
-    ///
-    /// Includes use the caller's resolver. Version projection and semantic
-    /// analysis remain the responsibility of compilation.
-    pub fn source_from_typed_ast_with_resolver(
-        value: crate::typed_ast::Specification,
-        path: impl AsRef<Path>,
-        resolver: &mut dyn IncludeResolver,
-    ) -> crate::error::ParserResult<Self> {
-        Pipeline::lower_source_spec(value, path.as_ref(), resolver)
-    }
-
-    /// Lowers an unprojected typed AST using the default filesystem include resolver.
-    pub fn from_typed_ast_with_properties_and_path(
-        value: crate::typed_ast::Specification,
-        properties: ParserProperties,
-        path: impl AsRef<Path>,
-    ) -> crate::error::ParserResult<Self> {
-        let mut resolver = FsIncludeResolver;
-        Self::from_typed_ast_with_resolver(value, properties, path, &mut resolver)
-    }
-
-    /// Lowers an unprojected typed AST using the caller's include resolver.
-    ///
-    /// Preserves dependency mounts when a versioned include is resolved during
-    /// lowering, after the outer source has already been parsed.
-    pub fn from_typed_ast_with_resolver(
-        value: crate::typed_ast::Specification,
-        properties: ParserProperties,
-        path: impl AsRef<Path>,
-        resolver: &mut dyn IncludeResolver,
-    ) -> crate::error::ParserResult<Self> {
-        Pipeline::lower_spec(value, &properties, path.as_ref(), resolver)
-    }
-
-    /// Lowers an unprojected typed AST with default properties and filesystem resolver.
-    pub fn from_typed_ast_with_path(
-        value: crate::typed_ast::Specification,
-        path: impl AsRef<Path>,
-    ) -> crate::error::ParserResult<Self> {
-        let mut resolver = FsIncludeResolver;
-        Pipeline::lower_spec(
-            value,
-            &ParserProperties::default(),
-            path.as_ref(),
-            &mut resolver,
-        )
-    }
-
-    /// Lowers a typed AST and returns one HIR projection per requested version.
-    ///
-    /// Unversioned specifications produce exactly one projection without a
-    /// version. Versioned specifications produce one merged projection holding
-    /// one module per selected version (`merged` layout, the default), or one
-    /// projection per selected version (`per_version` layout).
-    pub fn project_typed_ast_versions(
-        value: crate::typed_ast::Specification,
-        properties: ParserProperties,
-        path: impl AsRef<Path>,
-    ) -> crate::error::ParserResult<Vec<VersionedProjection>> {
-        let mut resolver = FsIncludeResolver;
-        Self::project_typed_ast_versions_with_resolver(value, properties, path, &mut resolver)
-    }
-
-    /// Lowers a typed AST with `resolver` for the includes it names.
-    ///
-    /// Versioned includes need the resolver that resolved the unit's own
-    /// includes, so a caller that has one passes it here instead of letting the
-    /// filesystem resolver stand in.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a versioned include cannot be resolved, read,
-    /// projected, or spliced.
-    pub fn project_typed_ast_versions_with_resolver(
-        value: crate::typed_ast::Specification,
-        properties: ParserProperties,
-        path: impl AsRef<Path>,
-        resolver: &mut dyn IncludeResolver,
-    ) -> crate::error::ParserResult<Vec<VersionedProjection>> {
-        let options = CompileOptions::new(path.as_ref(), properties);
-        Pipeline::compile_typed_ast(value, options, resolver).map(|unit| unit.projections)
-    }
-
-    /// Lowers a typed AST and projects the first request of the merged layout.
-    ///
-    /// Callers that need per-version output use [`Self::project_typed_ast_versions`].
-    pub fn project_typed_ast_with_properties_and_path(
-        value: crate::typed_ast::Specification,
-        properties: ParserProperties,
-        path: impl AsRef<Path>,
-    ) -> crate::error::ParserResult<ProjectedHir> {
-        let mut projections = Self::project_typed_ast_versions(value, properties, path)?;
-        match projections.len() {
-            1 => Ok(projections.remove(0).hir),
-            _ => Err(crate::error::ParseError::Message(
-                "xidl versioning: per-version layout requires project_typed_ast_versions"
-                    .to_string(),
-            )),
-        }
     }
 }
 

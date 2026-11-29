@@ -6,7 +6,7 @@ mod streams;
 
 fn parse(source: &str) -> hir::Specification {
     let typed = crate::parser::parser_text(source).expect("parse idl");
-    hir::Specification::from(typed)
+    crate::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR")
 }
 
 fn string_param(name: &str, kind: HttpParamKind) -> HttpParam {

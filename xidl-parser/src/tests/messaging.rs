@@ -3,7 +3,7 @@ use crate::{hir, parser::parser_text, versioning::VersioningRecord};
 const SOURCE: &str = include_str!("../../../bdd/features/data/relay_messaging/relay_messaging.idl");
 
 fn lower(source: &str) -> hir::Specification {
-    hir::Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         parser_text(source).expect("messaging syntax"),
         Default::default(),
         "relay_messaging.idl",
@@ -16,8 +16,16 @@ fn five_version_business_map_preserves_direct_declaration_boundaries() {
     let specification = lower(SOURCE);
     let record = VersioningRecord::analyze(&specification).unwrap().unwrap();
     assert_eq!(record.timeline().iter().count(), 5);
-    let map =
-        crate::versioning::map::from_spec(&specification, &record, "relay_messaging.idl").unwrap();
+    let map = crate::pipeline::Pipeline::version_map_from_spec(
+        &specification,
+        &record,
+        crate::versioning::map::MapOptions {
+            contract: "relay_messaging.idl".to_string(),
+            include_http_operations: true,
+            integer_imports: Default::default(),
+        },
+    )
+    .unwrap();
     assert_eq!(map.format, 2);
     assert_eq!(map.steps.len(), 4);
     let replacement = &map.steps[0].operations["Relay::Messages.legacy_send"];

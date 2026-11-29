@@ -6,7 +6,68 @@ use crate::rest_hir::{HttpException, HttpInterface, HttpOperation};
 
 use super::RestHirResult;
 
+impl HttpParameterLocation {
+    fn valid_name(self, name: &str) -> bool {
+        match self {
+            Self::Header | Self::Cookie => http::HeaderName::from_bytes(name.as_bytes()).is_ok(),
+            Self::Query => !name.is_empty() && !name.chars().any(char::is_control),
+        }
+    }
+}
+
 impl VersionParameter {
+    pub(crate) fn validate(&self) -> RestHirResult<()> {
+        if !self.location.valid_name(&self.name) {
+            return Err(format!(
+                "invalid {} parameter name {:?}",
+                self.location.as_str(),
+                self.name
+            ));
+        }
+        if self.location == HttpParameterLocation::Header {
+            let name = self.name.to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                "accept"
+                    | "content-type"
+                    | "content-length"
+                    | "content-encoding"
+                    | "content-range"
+                    | "transfer-encoding"
+                    | "host"
+                    | "connection"
+                    | "upgrade"
+                    | "trailer"
+                    | "te"
+                    | "cookie"
+                    | "set-cookie"
+            ) || name.starts_with("sec-websocket-")
+            {
+                return Err(format!(
+                    "version header {:?} is reserved for HTTP transport metadata",
+                    self.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_value(&self, value: &str) -> RestHirResult<()> {
+        if self.location == HttpParameterLocation::Header {
+            if value.trim_matches([' ', '\t']) != value {
+                return Err(
+                    "version header value cannot start or end with HTTP whitespace".to_string(),
+                );
+            }
+            let header = http::HeaderValue::from_str(value)
+                .map_err(|error| format!("invalid version header value: {error}"))?;
+            header
+                .to_str()
+                .map_err(|error| format!("version header value must be visible ASCII: {error}"))?;
+        }
+        Ok(())
+    }
+
     pub(in crate::rest_hir) fn validate_interfaces(
         &self,
         interfaces: &[HttpInterface],

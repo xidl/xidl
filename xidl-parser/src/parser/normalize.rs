@@ -18,6 +18,7 @@ struct SourceNormalization<'a> {
 
 impl<'a> SourceNormalization<'a> {
     fn apply(mut self) -> Cow<'a, str> {
+        let original_len = self.text.len();
         let bytes = self.text.as_bytes();
         let mut index = 0;
         while index < bytes.len() {
@@ -44,10 +45,21 @@ impl<'a> SourceNormalization<'a> {
         if self.edits.is_empty() {
             return Cow::Borrowed(self.text);
         }
+        debug_assert!(
+            self.edits
+                .iter()
+                .all(|(range, replacement)| range.len() == replacement.len()),
+            "tree-sitter source normalization must preserve byte lengths"
+        );
         let mut out = self.text.to_owned();
         for (range, replacement) in self.edits.into_iter().rev() {
             out.replace_range(range, &replacement);
         }
+        debug_assert_eq!(
+            out.len(),
+            original_len,
+            "tree-sitter source normalization changed the source byte length"
+        );
         Cow::Owned(out)
     }
 

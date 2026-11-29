@@ -25,17 +25,16 @@ mod timeline;
 #[cfg(test)]
 mod tests;
 
+pub use crate::hir::VersionDef;
 pub use error::VersioningError;
 pub(crate) use timeline::VersionSelection;
-pub use timeline::{VersionDef, VersionId, VersionTimeline};
+pub use timeline::{VersionId, VersionTimeline};
 
 use lifecycle::VersionVisitor as _;
 
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::{ParseError, ParserResult};
 use crate::hir::{ParserProperties, Specification, VersionParameter};
-use crate::pipeline::ProjectedHir;
-
 /// One versioning error together with its logical declaration path.
 pub(crate) struct VersioningDiagnostic {
     pub(crate) location: String,
@@ -91,18 +90,6 @@ pub struct MemberInterval {
     pub from: usize,
     /// First timeline index where it no longer exists (exclusive).
     pub until: usize,
-}
-
-/// One HIR projection produced from a specification.
-#[derive(Debug)]
-pub struct VersionedProjection {
-    /// API versions this projection contains; empty for unversioned contracts.
-    pub versions: Vec<VersionDef>,
-    /// Target version of a single-version projection; `None` for merged and
-    /// unversioned projections.
-    pub version: Option<VersionDef>,
-    /// The projected HIR.
-    pub hir: ProjectedHir,
 }
 
 /// Result of analysing the API versioning annotations of a specification.
@@ -171,17 +158,6 @@ impl VersioningRecord {
                 return (None, errors);
             }
         };
-        if let Some(parameter) = &discovery.version_parameter {
-            for (_, version) in timeline.iter() {
-                if let Err(reason) = parameter.validate_value(&version.value) {
-                    let decl = format!("{ident}::{}", version.ident);
-                    errors.push(VersioningDiagnostic {
-                        location: decl.clone(),
-                        error: VersioningError::MalformedVersionParameter { decl, reason },
-                    });
-                }
-            }
-        }
         let mut validator = lifecycle::LifecycleCollector {
             timeline: &timeline,
             errors: Vec::new(),

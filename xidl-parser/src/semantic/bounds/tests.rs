@@ -85,7 +85,7 @@ fn map_bounds_resolve_in_the_declaring_scope_and_reject_invalid_dimensions() {
 
 fn parse(source: &str) -> ParserResult<Specification> {
     let typed = crate::parser::parser_text(source).expect("legal IDL syntax");
-    Specification::from_typed_ast_with_path(typed, "dimensions.idl")
+    crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "dimensions.idl")
 }
 
 fn dimensions(spec: &Specification) -> BTreeMap<String, Vec<i64>> {
@@ -223,11 +223,14 @@ fn dimensions_are_evaluated_after_selecting_the_version() {
             crate::versioning::API_VERSION_PROPERTY.to_string(),
             version.into(),
         )]);
-        let projections =
-            Specification::project_typed_ast_versions(typed, properties, "dimensions.idl")
-                .expect("project constants before evaluating dimensions");
+        let projections = crate::pipeline::Pipeline::project_typed_ast_versions(
+            typed,
+            properties,
+            "dimensions.idl",
+        )
+        .expect("project constants before evaluating dimensions");
         assert_eq!(projections.len(), 1);
-        let crate::rest_hir::ProjectedHir::Rpc(spec) = &projections[0].hir else {
+        let crate::pipeline::ProjectedHir::Rpc(spec) = &projections[0].hir else {
             panic!("RPC HIR projection");
         };
         assert_eq!(dimensions(spec)["Coordinates"], [size], "{version}");

@@ -116,6 +116,15 @@ impl Pipeline {
         UnionCasePass.run(&source_spec, &mut bag);
         HttpUnionPass.run(&source_spec, &mut bag);
         let record = VersioningRecord::collect_diagnostics(&source_spec, &mut bag);
+        if let Some(record) = &record
+            && let Err(err) = Self::validate_version_transport(record)
+        {
+            bag.push(Diagnostic::error(
+                DiagnosticCode::VersioningError,
+                0..0,
+                err.to_string(),
+            ));
+        }
 
         let run_http = match options.protocol {
             Some(HirProjectionKind::Http) => true,

@@ -1,7 +1,7 @@
-use crate::{hir, parser::parser_text, rest_hir::*};
+use crate::{parser::parser_text, rest_hir::*};
 
 fn project_contract(source: &str) -> Result<RestHirDocument, String> {
-    let spec = hir::Specification::from_typed_ast_with_properties_and_path(
+    let spec = crate::pipeline::Pipeline::lower_typed_ast(
         parser_text(source).expect("contract syntax"),
         Default::default(),
         "workflow.idl",

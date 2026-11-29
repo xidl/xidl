@@ -1,4 +1,4 @@
-use crate::{hir, parser::parser_text};
+use crate::parser::parser_text;
 
 #[test]
 fn compiler_http_types_cannot_escape_into_user_values_bounds_or_exceptions() {
@@ -22,7 +22,7 @@ fn compiler_http_types_cannot_escape_into_user_values_bounds_or_exceptions() {
             "@http union Payload switch(ContentType) {{ case ContentType::Json: string value; }}; {declaration}"
         );
         let ast = parser_text(&source).unwrap_or_else(|error| panic!("{declaration}: {error}"));
-        let error = hir::Specification::from_typed_ast_with_properties_and_path(
+        let error = crate::pipeline::Pipeline::lower_typed_ast(
             ast,
             [("hir_kind".into(), "http".into())].into(),
             "contract.idl",

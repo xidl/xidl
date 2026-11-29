@@ -2,7 +2,7 @@
 
 mod collect;
 mod compare;
-mod declarations;
+pub(crate) mod declarations;
 mod helpers;
 mod model;
 
@@ -13,32 +13,40 @@ use crate::semantic::IntegerImports;
 use serde_json;
 use std::collections::BTreeMap;
 
+pub(crate) use collect::render::render_type;
 pub use model::{Change, ChangeKind, MapStep, MapVersion, TypeChange, VersionMap};
+pub(crate) use model::{
+    OperationSource, OperationSurface, ParameterBinding, ParameterBindingResolver,
+};
 
 /// Source context used while comparing fully projected version contracts.
 pub struct MapOptions {
     /// Contract name recorded in the artifact.
     pub contract: String,
-    /// Whether the contract exposes HTTP operations.
+    /// Whether REST operation facts are included in the result.
     pub include_http_operations: bool,
     /// Immutable dependency declarations used by array dimensions.
     pub integer_imports: IntegerImports,
 }
 
-/// Computes the complete, unselected version map for a validated contract.
+/// Computes type facts for the complete, unselected version timeline.
+///
+/// Protocol operation facts are assembled by the compilation pipeline, which
+/// owns the REST projection context they require.
 pub fn from_spec(
     spec: &Specification,
     record: &VersioningRecord,
     contract: impl Into<String>,
 ) -> ParserResult<VersionMap> {
-    from_spec_with_http(
+    from_spec_with_operations(
         spec,
         record,
         MapOptions {
             contract: contract.into(),
-            include_http_operations: true,
+            include_http_operations: false,
             integer_imports: IntegerImports::default(),
         },
+        |_| Ok(BTreeMap::new()),
     )
 }
 
@@ -47,11 +55,15 @@ pub fn from_spec(
 /// JSON-RPC generators pass `false`: a REST projection would otherwise invent
 /// HTTP routes for ordinary RPC interfaces. Type and declaration facts remain
 /// protocol-independent in both modes.
-pub fn from_spec_with_http(
+pub(crate) fn from_spec_with_operations<F>(
     spec: &Specification,
     record: &VersioningRecord,
     options: MapOptions,
-) -> ParserResult<VersionMap> {
+    mut collect_operations: F,
+) -> ParserResult<VersionMap>
+where
+    F: FnMut(&Specification) -> ParserResult<BTreeMap<String, OperationSurface>>,
+{
     let versions = record
         .timeline()
         .iter()
@@ -71,6 +83,14 @@ pub fn from_spec_with_http(
             Ok(projected)
         })
         .collect::<ParserResult<Vec<_>>>()?;
+    let operations = if options.include_http_operations {
+        projections
+            .iter()
+            .map(&mut collect_operations)
+            .collect::<ParserResult<Vec<_>>>()?
+    } else {
+        (0..projections.len()).map(|_| BTreeMap::new()).collect()
+    };
     for index in 0..versions.len().saturating_sub(1) {
         let from = &projections[index];
         let to = &projections[index + 1];
@@ -81,8 +101,8 @@ pub fn from_spec_with_http(
         declarations.stamp_types(&mut from_types, from_id)?;
         declarations.stamp_types(&mut to_types, to_id)?;
         let operations = if options.include_http_operations {
-            let mut from_operations = collect::collect_operations(from)?;
-            let mut to_operations = collect::collect_operations(to)?;
+            let mut from_operations = operations[index].clone();
+            let mut to_operations = operations[index + 1].clone();
             declarations.stamp_operations(&mut from_operations, from_id)?;
             declarations.stamp_operations(&mut to_operations, to_id)?;
             compare::compare_operations(&from_operations, &to_operations)

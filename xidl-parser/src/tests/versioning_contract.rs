@@ -1,7 +1,7 @@
 use crate::{hir, parser::parser_text, versioning::VersioningRecord};
 
 fn lower(source: &str) -> hir::Specification {
-    hir::Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         parser_text(source).expect("parse contract"),
         Default::default(),
         "contract.idl",

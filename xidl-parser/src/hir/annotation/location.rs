@@ -38,14 +38,6 @@ impl HttpParameterLocation {
             Self::Query | Self::Cookie => first == second,
         }
     }
-
-    /// Checks a name before it is emitted in a URL, header or cookie.
-    pub fn valid_name(self, name: &str) -> bool {
-        match self {
-            Self::Header | Self::Cookie => http::HeaderName::from_bytes(name.as_bytes()).is_ok(),
-            Self::Query => !name.is_empty() && !name.chars().any(char::is_control),
-        }
-    }
 }
 
 /// The location and wire name declared by `@version(in = ..., name = ...)`.
@@ -55,22 +47,4 @@ pub struct VersionParameter {
     pub location: HttpParameterLocation,
     /// The parameter's name at that location.
     pub name: String,
-}
-
-impl VersionParameter {
-    pub(crate) fn validate_value(&self, value: &str) -> Result<(), String> {
-        if self.location == HttpParameterLocation::Header {
-            if value.trim_matches([' ', '\t']) != value {
-                return Err(
-                    "version header value cannot start or end with HTTP whitespace".to_string(),
-                );
-            }
-            let header = http::HeaderValue::from_str(value)
-                .map_err(|error| format!("invalid version header value: {error}"))?;
-            header
-                .to_str()
-                .map_err(|error| format!("version header value must be visible ASCII: {error}"))?;
-        }
-        Ok(())
-    }
 }

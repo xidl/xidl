@@ -10,7 +10,7 @@ use crate::hir;
 
 fn parse(source: &str) -> hir::Specification {
     let typed = crate::parser::parser_text(source).expect("parse idl");
-    hir::Specification::from_typed_ast_with_properties_and_path(
+    crate::pipeline::Pipeline::lower_typed_ast(
         typed,
         HashMap::new(),
         std::path::Path::new("input.idl"),
@@ -326,12 +326,8 @@ fn http_union_rejects_array_case_declarators() {
         "#,
     )
     .expect("parse idl");
-    let error = hir::Specification::from_typed_ast_with_properties_and_path(
-        typed,
-        HashMap::new(),
-        "input.idl",
-    )
-    .expect_err("unsupported array case");
+    let error = crate::pipeline::Pipeline::lower_typed_ast(typed, HashMap::new(), "input.idl")
+        .expect_err("unsupported array case");
     assert!(
         error
             .to_string()
@@ -349,12 +345,8 @@ fn http_union_rejects_unprojected_case_metadata() {
         "#,
     )
     .expect("parse idl");
-    let error = hir::Specification::from_typed_ast_with_properties_and_path(
-        typed,
-        HashMap::new(),
-        "input.idl",
-    )
-    .expect_err("unsupported case metadata");
+    let error = crate::pipeline::Pipeline::lower_typed_ast(typed, HashMap::new(), "input.idl")
+        .expect_err("unsupported case metadata");
     assert!(
         error
             .to_string()

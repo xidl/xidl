@@ -24,6 +24,7 @@ pub(super) struct Checker {
     diagnostics: Vec<Diagnostic>,
     selected: Option<AnnotationKind>,
     declared: BTreeMap<String, DeclaredAnnotation>,
+    pub(super) scope: Vec<String>,
 }
 
 impl Checker {
@@ -49,18 +50,12 @@ impl Checker {
             })
             .collect();
         let entry = DeclaredAnnotation { members };
-        let short = dcl.ident.0.to_ascii_lowercase();
-        self.declared.insert(short, entry.clone());
-        if !scope.is_empty() {
-            let mut full = scope
-                .iter()
-                .map(|part| part.to_ascii_lowercase())
-                .collect::<Vec<_>>();
-            full.push(dcl.ident.0.to_ascii_lowercase());
-            let joined = full.join("::");
-            self.declared.insert(format!("::{joined}"), entry.clone());
-            self.declared.insert(joined, entry);
-        }
+        let mut full = scope
+            .iter()
+            .map(|part| part.to_ascii_lowercase())
+            .collect::<Vec<_>>();
+        full.push(dcl.ident.0.to_ascii_lowercase());
+        self.declared.insert(full.join("::"), entry);
     }
 
     pub(super) fn finish(mut self) -> Vec<Diagnostic> {
@@ -119,8 +114,7 @@ impl Checker {
         if self.selected.is_some() {
             return;
         }
-        let lowered = name.to_ascii_lowercase();
-        if let Some(declared) = self.declared.get(&lowered) {
+        if let Some(declared) = self.declared_annotation(&name) {
             if let Err(reason) = Arguments::check_declared(annotation, &declared.members) {
                 self.diagnostics.push(Diagnostic::error(
                     DiagnosticCode::BadAnnotationArgs,
@@ -131,6 +125,32 @@ impl Checker {
             return;
         }
         self.unknown(name, span);
+    }
+
+    fn declared_annotation(&self, name: &str) -> Option<&DeclaredAnnotation> {
+        let is_root = name.starts_with("::");
+        let path = name
+            .trim_start_matches("::")
+            .split("::")
+            .map(str::to_ascii_lowercase)
+            .collect::<Vec<_>>();
+        if path.is_empty() {
+            return None;
+        }
+        if is_root {
+            return self.declared.get(&path.join("::"));
+        }
+        for depth in (0..=self.scope.len()).rev() {
+            let mut qualified = self.scope[..depth]
+                .iter()
+                .map(|part| part.to_ascii_lowercase())
+                .collect::<Vec<_>>();
+            qualified.extend(path.iter().cloned());
+            if let Some(declared) = self.declared.get(&qualified.join("::")) {
+                return Some(declared);
+            }
+        }
+        None
     }
 
     fn unknown(&mut self, name: String, span: Range<usize>) {

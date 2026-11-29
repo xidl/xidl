@@ -1,6 +1,7 @@
 pub mod annotations;
 pub mod diagnostic;
 pub mod error;
+pub(crate) mod http_annotations;
 pub mod parser;
 pub mod semantic;
 pub mod typed_ast;

@@ -1,7 +1,7 @@
 use crate::{hir, parser::parser_text, rest_hir::semantics::*};
 
 fn annotations(source: &str) -> Vec<hir::Annotation> {
-    let spec = hir::Specification::from_typed_ast_with_properties_and_path(
+    let spec = crate::pipeline::Pipeline::lower_typed_ast(
         parser_text(&format!("{source} interface Api {{}};")).unwrap(),
         Default::default(),
         "security.idl",

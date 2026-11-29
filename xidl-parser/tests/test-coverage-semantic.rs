@@ -1,4 +1,4 @@
-use xidl_parser::hir::{Definition, Specification, TypeDcl};
+use xidl_parser::hir::{Definition, TypeDcl};
 use xidl_parser::parser::parser_text;
 
 #[test]
@@ -41,7 +41,7 @@ fn converts_semantic_matrix_without_interface_expansion() {
     )
     .expect("parse should succeed");
 
-    let hir = Specification::from(typed);
+    let hir = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
 
     assert!(hir.0.iter().any(|def| matches!(def, Definition::Pragma(_))));
     assert!(

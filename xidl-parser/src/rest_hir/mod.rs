@@ -14,7 +14,8 @@ mod types;
 mod unions;
 mod validate;
 
-pub use crate::pipeline::{HirProjectionKind, ProjectedHir};
+use crate::hir::VersionParameter;
+
 pub use diagnostics::collect_diagnostics;
 pub use mapping::is_byte_sequence;
 pub use model::ProjectOptions;
@@ -23,3 +24,16 @@ pub use project::{project, project_with_options};
 pub use semantics::{UpgradeMode, WebSocketCodec, WebSocketConfig};
 
 pub(crate) type RestHirResult<T> = Result<T, String>;
+
+/// Validates the transport-level shape of a declared API version parameter.
+pub(crate) fn validate_version_parameter(parameter: &VersionParameter) -> RestHirResult<()> {
+    parameter.validate()
+}
+
+/// Validates one version value before it is carried on the wire.
+pub(crate) fn validate_version_parameter_value(
+    parameter: &VersionParameter,
+    value: &str,
+) -> RestHirResult<()> {
+    parameter.validate_value(value)
+}

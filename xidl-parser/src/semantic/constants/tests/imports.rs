@@ -1,13 +1,14 @@
 use super::{integer, plans, project, values};
-use crate::hir::{FsIncludeResolver, ParserProperties, Specification};
+use crate::hir::{ParserProperties, Specification};
+use crate::parser::FsIncludeResolver;
 use crate::semantic::{INTEGER_IMPORTS_PROPERTY, IntegerExports, IntegerImports};
 use crate::versioning::VersioningRecord;
 
 fn source(source: &str) -> Specification {
     let typed = crate::parser::parser_text(source).expect("dependency IDL syntax");
-    Specification::source_from_typed_ast_with_resolver(
+    crate::pipeline::Pipeline::lower_source_spec(
         typed,
-        "dependency.idl",
+        std::path::Path::new("dependency.idl"),
         &mut FsIncludeResolver,
     )
     .expect("dependency source declarations")
@@ -139,10 +140,13 @@ fn imported_constant_and_alias_cycles_name_the_failing_contract() {
         let mut imports = IntegerImports::new(["dep".into()]);
         imports.bind("dep", &exports(dependency), []);
         let typed = crate::parser::parser_text(consumer).expect("consumer IDL syntax");
-        let error =
-            Specification::project_typed_ast_versions(typed, properties(&imports), "consumer.idl")
-                .expect_err("invalid imported integer contract")
-                .to_string();
+        let error = crate::pipeline::Pipeline::project_typed_ast_versions(
+            typed,
+            properties(&imports),
+            "consumer.idl",
+        )
+        .expect_err("invalid imported integer contract")
+        .to_string();
         for fragment in expected {
             assert!(error.contains(fragment), "{error}");
         }
@@ -171,11 +175,11 @@ fn version_maps_evaluate_imported_array_sizes_after_selecting_each_version() {
         &exports("const unsigned long TWO = 2; const unsigned long THREE = 3;"),
         [],
     );
-    let map = crate::versioning::map::from_spec_with_http(
+    let map = crate::pipeline::Pipeline::version_map_from_spec(
         &spec,
         &record,
         crate::versioning::map::MapOptions {
-            contract: "arrays.idl".into(),
+            contract: "arrays.idl".to_string(),
             include_http_operations: false,
             integer_imports: imports,
         },
@@ -188,7 +192,7 @@ fn version_maps_evaluate_imported_array_sizes_after_selecting_each_version() {
 #[test]
 fn malformed_import_facts_report_the_metadata_contract() {
     let typed = crate::parser::parser_text("const long VALUE = 1;").unwrap();
-    let error = Specification::project_typed_ast_versions(
+    let error = crate::pipeline::Pipeline::project_typed_ast_versions(
         typed,
         [(INTEGER_IMPORTS_PROPERTY.into(), true.into())]
             .into_iter()

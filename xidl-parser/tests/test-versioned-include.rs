@@ -28,9 +28,9 @@ fn parse_hir(path: &Path) -> xidl_parser::error::ParserResult<hir::Specification
     let typed = xidl_parser::parser::parser_text_with_resolver(
         &source,
         Some(path.to_str().unwrap()),
-        &mut hir::FsIncludeResolver,
+        &mut xidl_parser::parser::FsIncludeResolver,
     )?;
-    hir::Specification::from_typed_ast_with_path(typed, path)
+    xidl_parser::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), path)
 }
 
 /// Module idents of `spec`, in declaration order.

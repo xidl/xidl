@@ -1,5 +1,5 @@
 use super::{plans, project, values};
-use crate::hir::{ParserProperties, Specification};
+use crate::hir::ParserProperties;
 
 #[test]
 fn ordinary_constants_retain_expressions_and_resolving_types_is_stable() {
@@ -14,7 +14,9 @@ fn ordinary_constants_retain_expressions_and_resolving_types_is_stable() {
         "const unsigned long VALUE = 0xffffffff + 1;",
     ] {
         let typed = crate::parser::parser_text(source).unwrap();
-        let raw = Specification::from_typed_ast_with_path(typed, "constants.idl").unwrap();
+        let raw =
+            crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "constants.idl")
+                .unwrap();
         let mut spec = project(source, ParserProperties::new());
         assert_eq!(
             values(&spec),
@@ -69,8 +71,9 @@ fn non_integral_and_external_constants_retain_their_expressions() {
         const pkg::Channel EXTERNAL_ENUM = pkg::Channel::sms;
     "#;
     let typed = crate::parser::parser_text(source).expect("symbolic constant syntax");
-    let raw = Specification::from_typed_ast_with_path(typed, "constants.idl")
-        .expect("source constant contract");
+    let raw =
+        crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "constants.idl")
+            .expect("source constant contract");
     assert_eq!(
         values(&project(source, ParserProperties::new())),
         values(&raw)
@@ -99,7 +102,7 @@ fn invalid_literal_types_and_cycles_name_the_integer_contract() {
     ] {
         let source = format!("module policy {{ {declaration} }};");
         let typed = crate::parser::parser_text(&source).expect("integer expression syntax");
-        let error = Specification::project_typed_ast_versions(
+        let error = crate::pipeline::Pipeline::project_typed_ast_versions(
             typed,
             ParserProperties::new(),
             "constants.idl",

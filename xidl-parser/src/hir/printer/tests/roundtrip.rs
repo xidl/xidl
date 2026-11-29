@@ -28,11 +28,11 @@ fn builtin_annotations_reparse_with_their_original_semantics() {
     {
         let typed =
             crate::parser::parser_text(contract).unwrap_or_else(|err| panic!("{contract}: {err}"));
-        let spec = Specification::from(typed);
+        let spec = crate::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
         let printed = IdlPrinter::render(&spec);
         let typed = crate::parser::parser_text(&printed)
             .unwrap_or_else(|err| panic!("rendered {printed}: {err}"));
-        let reparsed = Specification::from(typed);
+        let reparsed = crate::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
         assert_eq!(
             serde_json::to_value(&reparsed).unwrap(),
             serde_json::to_value(&spec).unwrap(),

@@ -1,5 +1,5 @@
 use xidl_parser::hir::{
-    BitFieldType, ConstrTypeDcl, Definition, Specification, TypeDcl, TypeSpec, expand_annotations,
+    BitFieldType, ConstrTypeDcl, Definition, TypeDcl, TypeSpec, expand_annotations,
 };
 use xidl_parser::parser::parser_text;
 use xidl_parser::typed_ast::{
@@ -47,7 +47,7 @@ fn hir_conversion_handles_union_field_ids_bitfields_and_typedef_shapes() {
         "#,
     )
     .expect("parse should succeed");
-    let hir = Specification::from(typed);
+    let hir = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
 
     let Definition::TypeDcl(type_dcl) = &hir.0[0] else {
         panic!("expected bitset");
@@ -144,7 +144,7 @@ fn hir_struct_and_type_dcl_cover_optional_and_inline_typedef_paths() {
         "#,
     )
     .expect("parse should succeed");
-    let hir = Specification::from(typed);
+    let hir = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
 
     let Definition::TypeDcl(struct_dcl) = &hir.0[0] else {
         panic!("expected struct");
@@ -311,7 +311,7 @@ fn hir_marks_recursive_struct_members() {
         "#,
     )
     .expect("parse should succeed");
-    let hir = Specification::from(typed);
+    let hir = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower HIR");
 
     let Definition::TypeDcl(TypeDcl::ConstrTypeDcl(ConstrTypeDcl::StructDcl(node))) = &hir.0[1]
     else {

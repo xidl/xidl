@@ -1,4 +1,4 @@
-use super::{analyze, parse};
+use super::{analyze, parse, version_map};
 
 mod declarations;
 
@@ -6,8 +6,7 @@ mod declarations;
 fn version_map_snapshot_contains_only_adjacent_direct_facts() {
     let source = include_str!("../../../../../bdd/features/data/versioned_rest.idl");
     let (spec, record) = analyze(source);
-    let map = crate::versioning::map::from_spec(&spec, &record, "versioned_rest.idl")
-        .expect("map should compute");
+    let map = version_map(&spec, &record, "versioned_rest.idl");
     insta::assert_snapshot!(crate::versioning::map::to_json(&map).expect("serialize map"));
 }
 
@@ -23,7 +22,7 @@ fn member_descriptors_record_declared_defaults() {
         };
     "#;
     let (spec, record) = analyze(source);
-    let map = crate::versioning::map::from_spec(&spec, &record, "defaults.idl").expect("map");
+    let map = version_map(&spec, &record, "defaults.idl");
     let value = serde_json::to_value(map).expect("serializable map");
     let members = &value["steps"][0]["types"]["Request"]["members"];
     assert_eq!(members["fallback"]["to"]["default"], "false");
@@ -62,8 +61,7 @@ fn version_map_keeps_body_moves_and_declaration_details() {
         };
     "#;
     let (spec, record) = analyze(source);
-    let map =
-        crate::versioning::map::from_spec(&spec, &record, "edge.idl").expect("map should compute");
+    let map = version_map(&spec, &record, "edge.idl");
     let json = crate::versioning::map::to_json(&map).expect("map should serialize");
     assert!(
         json.contains("body:payload"),
@@ -140,8 +138,7 @@ fn version_map_walks_all_type_and_http_shapes() {
         };
     "#;
     let (spec, record) = analyze(source);
-    let map = crate::versioning::map::from_spec(&spec, &record, "shapes.idl")
-        .expect("map should compute");
+    let map = version_map(&spec, &record, "shapes.idl");
     let step = &map.steps[0];
     let changed = step
         .operations
