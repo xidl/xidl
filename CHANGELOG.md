@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.116.0](https://github.com/xidl/xidl/compare/v0.115.0...v0.116.0) (2026-12-02)
+
+
+### Features
+
+* **xidl-parser:** support IDL4 [@annotation](https://github.com/annotation) declarations and dynamic lint validation ([665b983](https://github.com/xidl/xidl/commit/665b983110831122cb64fcee4b4a1f808649c853))
+
+
+### Bug Fixes
+
+* **go:** harden sdk and rest generation ([f385c41](https://github.com/xidl/xidl/commit/f385c410629ea46ee43a9510ba171028f4c06ac7)), closes [#531](https://github.com/xidl/xidl/issues/531)
+* **xidl-parser:** ignore empty raw annotation parameter strings ([f130cb2](https://github.com/xidl/xidl/commit/f130cb23480e809bc0e87bc09020d0c00a025b17))
+
 ## [0.115.0](https://github.com/xidl/xidl/compare/v0.114.0...v0.115.0) (2026-11-28)
 
 
