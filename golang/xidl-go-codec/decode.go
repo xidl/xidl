@@ -132,6 +132,13 @@ func (d *decoder) skipValue() error {
 			}
 			if d.data[d.idx] == ',' {
 				d.idx++
+				d.skipSpace()
+				if d.idx >= len(d.data) {
+					return io.ErrUnexpectedEOF
+				}
+				if d.data[d.idx] == '}' {
+					return fmt.Errorf("json: trailing comma in object at offset %d", d.idx)
+				}
 				continue
 			}
 			if d.data[d.idx] == '}' {
@@ -160,6 +167,13 @@ func (d *decoder) skipValue() error {
 			}
 			if d.data[d.idx] == ',' {
 				d.idx++
+				d.skipSpace()
+				if d.idx >= len(d.data) {
+					return io.ErrUnexpectedEOF
+				}
+				if d.data[d.idx] == ']' {
+					return fmt.Errorf("json: trailing comma in array at offset %d", d.idx)
+				}
 				continue
 			}
 			if d.data[d.idx] == ']' {

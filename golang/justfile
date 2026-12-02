@@ -2,10 +2,18 @@ set shell := ["bash", "-c"]
 
 go_cache := env("GO_CACHE", "/tmp/xidl-go-cache")
 go_path := env("GO_PATH", "/tmp/xidl-go-path")
+xidlc_snapshot_version := env("XIDLC_SNAPSHOT_VERSION", "0.0.1")
+xidlc_snapshot_hash := env("XIDLC_SNAPSHOT_HASH", "snapshot")
 
-# Run all go tests
-test: test-go-runtime
+# Run all Go runtime and code generation tests
+test: test-go-runtime test-go-codegen
 
-# Test go runtime
+# Test Go runtime packages
 test-go-runtime:
     cd xidl-go-codec && GOCACHE={{go_cache}} GOPATH={{go_path}} go test ./...
+    cd xidl-go && GOCACHE={{go_cache}} GOPATH={{go_path}} go test ./...
+    cd xidl-go-rest && GOCACHE={{go_cache}} GOPATH={{go_path}} go test ./...
+
+# Test Go REST code generation
+test-go-codegen:
+    cd .. && RUSTC_WRAPPER= XIDLC_VERSION={{xidlc_snapshot_version}} XIDLC_GIT_HASH={{xidlc_snapshot_hash}} cargo test -p xidlc --test codegen_snapshot

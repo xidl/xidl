@@ -155,6 +155,7 @@ fn emit_response_encode(
             wire_name: &param.wire_name,
             field: input.field,
             ty: &param.ty,
+            optional: param.optional,
         },
     )?);
     out.push('\n');

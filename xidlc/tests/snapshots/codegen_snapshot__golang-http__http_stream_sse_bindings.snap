@@ -94,7 +94,11 @@ func NewHttpStreamSseBindingsServiceClient(baseURL string, httpClient *http.Clie
 }
 
 func (c *HttpStreamSseBindingsServiceClient) TailFile(ctx context.Context, req *HttpStreamSseBindingsServiceTailFileRequest) (*xidlgohttp.SSEStreamReader[[]string], error) {
-	requestURL := c.baseURL + formatHttpStreamSseBindingsServiceTailFilePath(req)
+	path, err := formatHttpStreamSseBindingsServiceTailFilePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Lang)
@@ -149,11 +153,17 @@ func HttpStreamSseBindingsServiceTailFileDeprecated() xidlgohttp.DeprecatedInfo 
 	}
 }
 
-func formatHttpStreamSseBindingsServiceTailFilePath(req *HttpStreamSseBindingsServiceTailFileRequest) string {
+func formatHttpStreamSseBindingsServiceTailFilePath(req *HttpStreamSseBindingsServiceTailFileRequest) (string, error) {
 	path := "/files/{*path}"
-	path = strings.ReplaceAll(path, "{path}", req.Path)
-	path = strings.ReplaceAll(path, "{*path}", req.Path)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Path)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{path}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*path}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpStreamSseBindingsServiceTailFileResponse(resp *http.Response) (HttpStreamSseBindingsServiceTailFileResponse, error) {
 	out := HttpStreamSseBindingsServiceTailFileResponse{}

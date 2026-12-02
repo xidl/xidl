@@ -1,6 +1,7 @@
 package xidlgorest
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -81,6 +82,24 @@ func TestRequireAccept(t *testing.T) {
 			mime:   "",
 			wantOK: true,
 		},
+		{
+			name:   "exact zero quality overrides wildcard",
+			accept: "application/json;q=0, */*;q=0.8",
+			mime:   "application/json",
+			wantOK: false,
+		},
+		{
+			name:   "exact positive quality overrides wildcard zero",
+			accept: "application/json;q=0.8, */*;q=0",
+			mime:   "application/json",
+			wantOK: true,
+		},
+		{
+			name:   "wildcard zero quality excludes unmatched type",
+			accept: "text/*;q=0",
+			mime:   "text/plain",
+			wantOK: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -95,6 +114,15 @@ func TestRequireAccept(t *testing.T) {
 			}
 			if !tt.wantOK && err == nil {
 				t.Fatalf("RequireAccept(accept=%q, mime=%q) expected error, got nil", tt.accept, tt.mime)
+			}
+			if !tt.wantOK {
+				var httpErr *HttpError
+				if !errors.As(err, &httpErr) {
+					t.Fatalf("RequireAccept(accept=%q, mime=%q) returned %T, want *HttpError", tt.accept, tt.mime, err)
+				}
+				if httpErr.Status != http.StatusNotAcceptable {
+					t.Fatalf("RequireAccept(accept=%q, mime=%q) returned status %d, want HTTP 406", tt.accept, tt.mime, httpErr.Status)
+				}
 			}
 		})
 	}

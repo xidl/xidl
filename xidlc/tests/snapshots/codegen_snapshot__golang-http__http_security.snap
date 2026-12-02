@@ -171,7 +171,11 @@ func NewHttpSecurityServiceClient(baseURL string, httpClient *http.Client, auth 
 }
 
 func (c *HttpSecurityServiceClient) GetUser(ctx context.Context, req *HttpSecurityServiceGetUserRequest) (*HttpSecurityServiceGetUserResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityServiceGetUserPath(req)
+	path, err := formatHttpSecurityServiceGetUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	if req.Locale != nil {
 		raw, err := xidlgohttp.FormatText(req.Locale)
@@ -213,7 +217,11 @@ func (c *HttpSecurityServiceClient) GetUser(ctx context.Context, req *HttpSecuri
 }
 
 func (c *HttpSecurityServiceClient) SearchUser(ctx context.Context, req *HttpSecurityServiceSearchUserRequest) (*HttpSecurityServiceSearchUserResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityServiceSearchUserPath(req)
+	path, err := formatHttpSecurityServiceSearchUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpSecurityServiceSearchUserRequestBody{
 		Keyword: req.Keyword,
 		Page:    req.Page,
@@ -245,7 +253,11 @@ func (c *HttpSecurityServiceClient) SearchUser(ctx context.Context, req *HttpSec
 }
 
 func (c *HttpSecurityServiceClient) Health(ctx context.Context, req *HttpSecurityServiceHealthRequest) (*HttpSecurityServiceHealthResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityServiceHealthPath(req)
+	path, err := formatHttpSecurityServiceHealthPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -292,11 +304,17 @@ func HttpSecurityServiceGetUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpSecurityServiceGetUserPath(req *HttpSecurityServiceGetUserRequest) string {
+func formatHttpSecurityServiceGetUserPath(req *HttpSecurityServiceGetUserRequest) (string, error) {
 	path := "/users/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatUint32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatUint32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpSecurityServiceGetUserResponse(resp *http.Response) (HttpSecurityServiceGetUserResponse, error) {
 	out := HttpSecurityServiceGetUserResponse{}
@@ -342,9 +360,9 @@ func HttpSecurityServiceSearchUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpSecurityServiceSearchUserPath(req *HttpSecurityServiceSearchUserRequest) string {
+func formatHttpSecurityServiceSearchUserPath(req *HttpSecurityServiceSearchUserRequest) (string, error) {
 	path := "/users/search"
-	return path
+	return path, nil
 }
 func decodeHttpSecurityServiceSearchUserResponse(resp *http.Response) (HttpSecurityServiceSearchUserResponse, error) {
 	out := HttpSecurityServiceSearchUserResponse{}
@@ -386,9 +404,9 @@ func HttpSecurityServiceHealthDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpSecurityServiceHealthPath(req *HttpSecurityServiceHealthRequest) string {
+func formatHttpSecurityServiceHealthPath(req *HttpSecurityServiceHealthRequest) (string, error) {
 	path := "/health"
-	return path
+	return path, nil
 }
 func decodeHttpSecurityServiceHealthResponse(resp *http.Response) (HttpSecurityServiceHealthResponse, error) {
 	out := HttpSecurityServiceHealthResponse{}

@@ -85,21 +85,60 @@ func RequireAccept(r *http.Request, mime string) error {
 		return nil
 	}
 	accept := r.Header.Get("Accept")
-	if accept == "" || accept == "*/*" {
+	if accept == "" {
 		return nil
 	}
-	// Split on commas (browser compound headers, e.g.
-	// "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-	// and match each media range against the required media type, honoring
-	// wildcards such as "*/*" and "application/*".
+	bestSpecificity := -1
+	bestQuality := 0.0
 	parts := strings.Split(accept, ",")
 	for _, part := range parts {
-		mediaType := strings.TrimSpace(strings.Split(part, ";")[0])
-		if mediaRangeMatches(mediaType, mime) {
-			return nil
+		segments := strings.Split(part, ";")
+		mediaType := strings.TrimSpace(segments[0])
+		if !mediaRangeMatches(mediaType, mime) {
+			continue
+		}
+		quality := 1.0
+		for _, parameter := range segments[1:] {
+			name, value, ok := strings.Cut(strings.TrimSpace(parameter), "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(name), "q") {
+				continue
+			}
+			parsed, err := strconv.ParseFloat(strings.Trim(strings.TrimSpace(value), `"`), 64)
+			if err != nil || parsed < 0 {
+				quality = 0
+			} else if parsed > 1 {
+				quality = 1
+			} else {
+				quality = parsed
+			}
+		}
+		specificity := mediaRangeSpecificity(mediaType)
+		if specificity > bestSpecificity ||
+			(specificity == bestSpecificity && quality > bestQuality) {
+			bestSpecificity = specificity
+			bestQuality = quality
 		}
 	}
+	if bestSpecificity >= 0 && bestQuality > 0 {
+		return nil
+	}
 	return NewHttpError(http.StatusNotAcceptable, fmt.Sprintf("accept %q does not include %q", accept, mime))
+}
+
+func mediaRangeSpecificity(mediaRange string) int {
+	separator := strings.IndexByte(mediaRange, '/')
+	if separator < 0 {
+		return -1
+	}
+	mediaType, mediaSubtype := mediaRange[:separator], mediaRange[separator+1:]
+	switch {
+	case mediaType != "*" && mediaSubtype != "*":
+		return 2
+	case mediaType != "*":
+		return 1
+	default:
+		return 0
+	}
 }
 
 func RequireContentType(r *http.Request, mime string) error {
@@ -223,4 +262,10 @@ func FormatUint64(value uint64) string {
 
 func FormatInt64(value int64) string {
 	return strconv.FormatInt(value, 10)
+}
+
+// PathEscapeCatchAll escapes a catch-all path value while preserving its
+// embedded slash separators.
+func PathEscapeCatchAll(value string) string {
+	return strings.ReplaceAll(url.PathEscape(value), "%2F", "/")
 }

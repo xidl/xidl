@@ -204,7 +204,11 @@ func NewHttpResponseShapeServiceClient(baseURL string, httpClient *http.Client, 
 }
 
 func (c *HttpResponseShapeServiceClient) Hello(ctx context.Context, req *HttpResponseShapeServiceHelloRequest) (*HttpResponseShapeServiceHelloResponse, error) {
-	requestURL := c.baseURL + formatHttpResponseShapeServiceHelloPath(req)
+	path, err := formatHttpResponseShapeServiceHelloPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -227,7 +231,11 @@ func (c *HttpResponseShapeServiceClient) Hello(ctx context.Context, req *HttpRes
 }
 
 func (c *HttpResponseShapeServiceClient) GetCount(ctx context.Context, req *HttpResponseShapeServiceGetCountRequest) (*HttpResponseShapeServiceGetCountResponse, error) {
-	requestURL := c.baseURL + formatHttpResponseShapeServiceGetCountPath(req)
+	path, err := formatHttpResponseShapeServiceGetCountPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -250,7 +258,11 @@ func (c *HttpResponseShapeServiceClient) GetCount(ctx context.Context, req *Http
 }
 
 func (c *HttpResponseShapeServiceClient) Add(ctx context.Context, req *HttpResponseShapeServiceAddRequest) (*HttpResponseShapeServiceAddResponse, error) {
-	requestURL := c.baseURL + formatHttpResponseShapeServiceAddPath(req)
+	path, err := formatHttpResponseShapeServiceAddPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpResponseShapeServiceAddRequestBody{
 		A: req.A,
 		B: req.B,
@@ -282,7 +294,11 @@ func (c *HttpResponseShapeServiceClient) Add(ctx context.Context, req *HttpRespo
 }
 
 func (c *HttpResponseShapeServiceClient) Bump(ctx context.Context, req *HttpResponseShapeServiceBumpRequest) (*HttpResponseShapeServiceBumpResponse, error) {
-	requestURL := c.baseURL + formatHttpResponseShapeServiceBumpPath(req)
+	path, err := formatHttpResponseShapeServiceBumpPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Value
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("text/plain").Encode(&requestBody, body); err != nil {
@@ -311,7 +327,11 @@ func (c *HttpResponseShapeServiceClient) Bump(ctx context.Context, req *HttpResp
 }
 
 func (c *HttpResponseShapeServiceClient) Ping(ctx context.Context, req *HttpResponseShapeServicePingRequest) (*HttpResponseShapeServicePingResponse, error) {
-	requestURL := c.baseURL + formatHttpResponseShapeServicePingPath(req)
+	path, err := formatHttpResponseShapeServicePingPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -350,9 +370,9 @@ func HttpResponseShapeServiceHelloDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpResponseShapeServiceHelloPath(req *HttpResponseShapeServiceHelloRequest) string {
+func formatHttpResponseShapeServiceHelloPath(req *HttpResponseShapeServiceHelloRequest) (string, error) {
 	path := "/hello"
-	return path
+	return path, nil
 }
 func decodeHttpResponseShapeServiceHelloResponse(resp *http.Response) (HttpResponseShapeServiceHelloResponse, error) {
 	out := HttpResponseShapeServiceHelloResponse{}
@@ -391,9 +411,9 @@ func HttpResponseShapeServiceGetCountDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpResponseShapeServiceGetCountPath(req *HttpResponseShapeServiceGetCountRequest) string {
+func formatHttpResponseShapeServiceGetCountPath(req *HttpResponseShapeServiceGetCountRequest) (string, error) {
 	path := "/get_count"
-	return path
+	return path, nil
 }
 func decodeHttpResponseShapeServiceGetCountResponse(resp *http.Response) (HttpResponseShapeServiceGetCountResponse, error) {
 	out := HttpResponseShapeServiceGetCountResponse{}
@@ -445,9 +465,9 @@ func HttpResponseShapeServiceAddDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpResponseShapeServiceAddPath(req *HttpResponseShapeServiceAddRequest) string {
+func formatHttpResponseShapeServiceAddPath(req *HttpResponseShapeServiceAddRequest) (string, error) {
 	path := "/add"
-	return path
+	return path, nil
 }
 func decodeHttpResponseShapeServiceAddResponse(resp *http.Response) (HttpResponseShapeServiceAddResponse, error) {
 	out := HttpResponseShapeServiceAddResponse{}
@@ -494,9 +514,9 @@ func HttpResponseShapeServiceBumpDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpResponseShapeServiceBumpPath(req *HttpResponseShapeServiceBumpRequest) string {
+func formatHttpResponseShapeServiceBumpPath(req *HttpResponseShapeServiceBumpRequest) (string, error) {
 	path := "/bump"
-	return path
+	return path, nil
 }
 func decodeHttpResponseShapeServiceBumpResponse(resp *http.Response) (HttpResponseShapeServiceBumpResponse, error) {
 	out := HttpResponseShapeServiceBumpResponse{}
@@ -535,9 +555,9 @@ func HttpResponseShapeServicePingDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpResponseShapeServicePingPath(req *HttpResponseShapeServicePingRequest) string {
+func formatHttpResponseShapeServicePingPath(req *HttpResponseShapeServicePingRequest) (string, error) {
 	path := "/ping"
-	return path
+	return path, nil
 }
 func decodeHttpResponseShapeServicePingResponse(resp *http.Response) (HttpResponseShapeServicePingResponse, error) {
 	out := HttpResponseShapeServicePingResponse{}

@@ -116,7 +116,11 @@ func NewIssue171ReproServiceClient(baseURL string, httpClient *http.Client, auth
 }
 
 func (c *Issue171ReproServiceClient) FlattenAny(ctx context.Context, req *Issue171ReproServiceFlattenAnyRequest) (*Issue171ReproServiceFlattenAnyResponse, error) {
-	requestURL := c.baseURL + formatIssue171ReproServiceFlattenAnyPath(req)
+	path, err := formatIssue171ReproServiceFlattenAnyPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Payload
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -145,7 +149,11 @@ func (c *Issue171ReproServiceClient) FlattenAny(ctx context.Context, req *Issue1
 }
 
 func (c *Issue171ReproServiceClient) FlattenStructWithAny(ctx context.Context, req *Issue171ReproServiceFlattenStructWithAnyRequest) (*Issue171ReproServiceFlattenStructWithAnyResponse, error) {
-	requestURL := c.baseURL + formatIssue171ReproServiceFlattenStructWithAnyPath(req)
+	path, err := formatIssue171ReproServiceFlattenStructWithAnyPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Payload
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -190,9 +198,9 @@ func Issue171ReproServiceFlattenAnyDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatIssue171ReproServiceFlattenAnyPath(req *Issue171ReproServiceFlattenAnyRequest) string {
+func formatIssue171ReproServiceFlattenAnyPath(req *Issue171ReproServiceFlattenAnyRequest) (string, error) {
 	path := "/flatten-any"
-	return path
+	return path, nil
 }
 func decodeIssue171ReproServiceFlattenAnyResponse(resp *http.Response) (Issue171ReproServiceFlattenAnyResponse, error) {
 	out := Issue171ReproServiceFlattenAnyResponse{}
@@ -226,9 +234,9 @@ func Issue171ReproServiceFlattenStructWithAnyDeprecated() xidlgohttp.DeprecatedI
 	}
 }
 
-func formatIssue171ReproServiceFlattenStructWithAnyPath(req *Issue171ReproServiceFlattenStructWithAnyRequest) string {
+func formatIssue171ReproServiceFlattenStructWithAnyPath(req *Issue171ReproServiceFlattenStructWithAnyRequest) (string, error) {
 	path := "/flatten-struct-with-any"
-	return path
+	return path, nil
 }
 func decodeIssue171ReproServiceFlattenStructWithAnyResponse(resp *http.Response) (Issue171ReproServiceFlattenStructWithAnyResponse, error) {
 	out := Issue171ReproServiceFlattenStructWithAnyResponse{}

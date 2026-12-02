@@ -1,13 +1,16 @@
 package xidlgorest
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type countedBody struct {
@@ -146,6 +149,76 @@ type streamTransport func(*http.Request) (*http.Response, error)
 
 func (f streamTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+type nilBodyGuardTransport struct {
+	inner http.RoundTripper
+}
+
+func (transport nilBodyGuardTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body == nil {
+		return nil, errors.New("no request body")
+	}
+	return transport.inner.RoundTrip(r)
+}
+
+type notifyingTransport struct {
+	base *http.Transport
+	done chan error
+}
+
+func (transport notifyingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	response, err := transport.base.RoundTrip(r)
+	transport.done <- err
+	return response, err
+}
+
+func TestUploadCancellationReleasesIdleTransport(t *testing.T) {
+	peer, clientConn := net.Pipe()
+	t.Cleanup(func() {
+		_ = peer.Close()
+		_ = clientConn.Close()
+	})
+	requestRead := make(chan error, 1)
+	go func() {
+		_, err := http.ReadRequest(bufio.NewReader(peer))
+		requestRead <- err
+	}()
+	transport := notifyingTransport{
+		base: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return clientConn, nil
+		}},
+		done: make(chan error, 1),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequest(http.MethodPost, "http://local/import", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := NewClientStreamWriter[int, int](ctx, &http.Client{Transport: transport}, req, func(*http.Response) (int, error) {
+		return 0, nil
+	})
+	select {
+	case err := <-requestRead:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("HTTP headers did not arrive")
+	}
+	cancel()
+	select {
+	case err := <-transport.done:
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("transport was not released: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not release the transport")
+	}
+	if _, err := writer.Close(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("unexpected upload result: %v", err)
+	}
+}
+
 func TestUploadRetainsEarlyHTTPFailureAndNeverCompletesAfterEncodingFailure(t *testing.T) {
 	client := &http.Client{Transport: streamTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader("locked"))}, nil
@@ -159,14 +232,14 @@ func TestUploadRetainsEarlyHTTPFailureAndNeverCompletesAfterEncodingFailure(t *t
 		}
 	}
 	var wire string
-	client.Transport = streamTransport(func(r *http.Request) (*http.Response, error) {
+	client.Transport = nilBodyGuardTransport{inner: streamTransport(func(r *http.Request) (*http.Response, error) {
 		data, err := io.ReadAll(r.Body)
 		wire = string(data)
 		if err != nil {
 			return nil, err
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
-	})
+	})}
 	writer2 := NewClientStreamWriter[any, int](context.Background(), client, request, func(*http.Response) (int, error) { return 1, nil })
 	if err := writer2.Write(0); err != nil {
 		t.Fatal(err)

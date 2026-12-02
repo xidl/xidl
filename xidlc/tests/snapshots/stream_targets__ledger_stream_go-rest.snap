@@ -94,7 +94,11 @@ func NewLedgerClient(baseURL string, httpClient *http.Client, auth xidlgohttp.Cl
 }
 
 func (c *LedgerClient) ExportRows(ctx context.Context, req *LedgerExportRowsRequest) (*xidlgohttp.SSEStreamReader[ExportRow], error) {
-	requestURL := c.baseURL + formatLedgerExportRowsPath(req)
+	path, err := formatLedgerExportRowsPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -147,11 +151,15 @@ func LedgerExportRowsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatLedgerExportRowsPath(req *LedgerExportRowsRequest) string {
+func formatLedgerExportRowsPath(req *LedgerExportRowsRequest) (string, error) {
 	path := "/exports/{job}"
-	path = strings.ReplaceAll(path, "{job}", req.Job)
-	path = strings.ReplaceAll(path, "{*job}", req.Job)
-	return path
+	value, err := xidlgohttp.FormatText(req.Job)
+	if err != nil {
+		return "", err
+	}
+	path = strings.ReplaceAll(path, "{job}", url.PathEscape(value))
+	path = strings.ReplaceAll(path, "{*job}", xidlgohttp.PathEscapeCatchAll(value))
+	return path, nil
 }
 func decodeLedgerExportRowsResponse(resp *http.Response) (LedgerExportRowsResponse, error) {
 	out := LedgerExportRowsResponse{}
@@ -255,9 +263,9 @@ func LedgerImportRowsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatLedgerImportRowsPath(req *LedgerImportRowsRequest) string {
+func formatLedgerImportRowsPath(req *LedgerImportRowsRequest) (string, error) {
 	path := "/imports"
-	return path
+	return path, nil
 }
 func decodeLedgerImportRowsResponse(resp *http.Response) (LedgerImportRowsResponse, error) {
 	out := LedgerImportRowsResponse{}

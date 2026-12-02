@@ -1,4 +1,4 @@
-{
+{% if optional %}if {{ field }} != nil {% endif %}{
     raw, err := xidlgohttp.FormatText({{ field }})
     if err != nil {
         xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())

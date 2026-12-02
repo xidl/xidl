@@ -209,7 +209,8 @@ func RegisterV1BusinessStoreHandler(r gin.IRouter, svc V1BusinessStoreService) {
 		}
 		stream := xidlgohttp.NewWSBidiServer[V1BusinessStoreChatStreamIn, V1BusinessStoreChatStreamOut](conn)
 		if err := svc.Chat(c.Request.Context(), stream, req.Room); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -267,7 +268,8 @@ func RegisterV1BusinessDuplexShapesHandler(r gin.IRouter, svc V1BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V1BusinessDuplexShapesScalarStreamIn, V1BusinessDuplexShapesScalarStreamOut](conn)
 		if err := svc.Scalar(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -283,7 +285,8 @@ func RegisterV1BusinessDuplexShapesHandler(r gin.IRouter, svc V1BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V1BusinessDuplexShapesModelStreamIn, V1BusinessDuplexShapesModelStreamOut](conn)
 		if err := svc.Model(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -299,7 +302,8 @@ func RegisterV1BusinessDuplexShapesHandler(r gin.IRouter, svc V1BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V1BusinessDuplexShapesSinkStreamIn, V1BusinessDuplexShapesSinkStreamOut](conn)
 		if err := svc.Sink(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -315,7 +319,8 @@ func RegisterV1BusinessDuplexShapesHandler(r gin.IRouter, svc V1BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V1BusinessDuplexShapesSourceStreamIn, V1BusinessDuplexShapesSourceStreamOut](conn)
 		if err := svc.Source(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -468,7 +473,8 @@ func RegisterV2BusinessStoreHandler(r gin.IRouter, svc V2BusinessStoreService) {
 		}
 		stream := xidlgohttp.NewWSBidiServer[V2BusinessStoreChatStreamIn, V2BusinessStoreChatStreamOut](conn)
 		if err := svc.Chat(c.Request.Context(), stream, req.Room); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -526,7 +532,8 @@ func RegisterV2BusinessDuplexShapesHandler(r gin.IRouter, svc V2BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V2BusinessDuplexShapesScalarStreamIn, V2BusinessDuplexShapesScalarStreamOut](conn)
 		if err := svc.Scalar(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -542,7 +549,8 @@ func RegisterV2BusinessDuplexShapesHandler(r gin.IRouter, svc V2BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V2BusinessDuplexShapesModelStreamIn, V2BusinessDuplexShapesModelStreamOut](conn)
 		if err := svc.Model(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -558,7 +566,8 @@ func RegisterV2BusinessDuplexShapesHandler(r gin.IRouter, svc V2BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V2BusinessDuplexShapesSinkStreamIn, V2BusinessDuplexShapesSinkStreamOut](conn)
 		if err := svc.Sink(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -574,7 +583,8 @@ func RegisterV2BusinessDuplexShapesHandler(r gin.IRouter, svc V2BusinessDuplexSh
 		}
 		stream := xidlgohttp.NewWSBidiServer[V2BusinessDuplexShapesSourceStreamIn, V2BusinessDuplexShapesSourceStreamOut](conn)
 		if err := svc.Source(c.Request.Context(), stream); err != nil {
-			xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
+			_ = stream.CloseWithError(err)
+			return
 		}
 		_ = stream.Close()
 	})
@@ -596,7 +606,11 @@ func NewV1BusinessStoreClient(baseURL string, httpClient *http.Client, auth xidl
 }
 
 func (c *V1BusinessStoreClient) Get(ctx context.Context, req *V1BusinessStoreGetRequest) (*V1BusinessStoreGetResponse, error) {
-	requestURL := c.baseURL + formatV1BusinessStoreGetPath(req)
+	path, err := formatV1BusinessStoreGetPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Search)
@@ -638,7 +652,11 @@ func (c *V1BusinessStoreClient) Get(ctx context.Context, req *V1BusinessStoreGet
 }
 
 func (c *V1BusinessStoreClient) Remove(ctx context.Context, req *V1BusinessStoreRemoveRequest) (*V1BusinessStoreRemoveResponse, error) {
-	requestURL := c.baseURL + formatV1BusinessStoreRemovePath(req)
+	path, err := formatV1BusinessStoreRemovePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 
 	query.Set("api_version", "2026-04")
@@ -667,7 +685,11 @@ func (c *V1BusinessStoreClient) Remove(ctx context.Context, req *V1BusinessStore
 }
 
 func (c *V1BusinessStoreClient) Fail(ctx context.Context, req *V1BusinessStoreFailRequest) (*V1BusinessStoreFailResponse, error) {
-	requestURL := c.baseURL + formatV1BusinessStoreFailPath(req)
+	path, err := formatV1BusinessStoreFailPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 
 	query.Set("api_version", "2026-04")
@@ -697,28 +719,45 @@ func (c *V1BusinessStoreClient) Fail(ctx context.Context, req *V1BusinessStoreFa
 
 func (c *V1BusinessStoreClient) Chat(ctx context.Context, room string) (*xidlgohttp.WSBidiStream[V1BusinessStoreChatStreamOut, V1BusinessStoreChatStreamIn], error) {
 	req := &V1BusinessStoreChatRequest{Room: room}
-	path := formatV1BusinessStoreChatPath(req)
+	path, err := formatV1BusinessStoreChatPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	{
+
 		raw, err := xidlgohttp.FormatText(req.Room)
+
 		if err != nil {
 			return nil, err
 		}
+
 		query.Set("room", raw)
+
 	}
+
 	query.Set("api_version", "2026-04")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +780,11 @@ func NewV1BusinessHealthClient(baseURL string, httpClient *http.Client, auth xid
 }
 
 func (c *V1BusinessHealthClient) Health(ctx context.Context, req *V1BusinessHealthHealthRequest) (*V1BusinessHealthHealthResponse, error) {
-	requestURL := c.baseURL + formatV1BusinessHealthHealthPath(req)
+	path, err := formatV1BusinessHealthHealthPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 
 	query.Set("api_version", "2026-04")
@@ -786,21 +829,33 @@ func NewV1BusinessDuplexShapesClient(baseURL string, httpClient *http.Client, au
 
 func (c *V1BusinessDuplexShapesClient) Scalar(ctx context.Context) (*xidlgohttp.WSBidiStream[V1BusinessDuplexShapesScalarStreamOut, V1BusinessDuplexShapesScalarStreamIn], error) {
 	req := &V1BusinessDuplexShapesScalarRequest{}
-	path := formatV1BusinessDuplexShapesScalarPath(req)
+	path, err := formatV1BusinessDuplexShapesScalarPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-04")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -809,21 +864,33 @@ func (c *V1BusinessDuplexShapesClient) Scalar(ctx context.Context) (*xidlgohttp.
 
 func (c *V1BusinessDuplexShapesClient) Model(ctx context.Context) (*xidlgohttp.WSBidiStream[V1BusinessDuplexShapesModelStreamOut, V1BusinessDuplexShapesModelStreamIn], error) {
 	req := &V1BusinessDuplexShapesModelRequest{}
-	path := formatV1BusinessDuplexShapesModelPath(req)
+	path, err := formatV1BusinessDuplexShapesModelPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-04")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -832,21 +899,33 @@ func (c *V1BusinessDuplexShapesClient) Model(ctx context.Context) (*xidlgohttp.W
 
 func (c *V1BusinessDuplexShapesClient) Sink(ctx context.Context) (*xidlgohttp.WSBidiStream[V1BusinessDuplexShapesSinkStreamOut, V1BusinessDuplexShapesSinkStreamIn], error) {
 	req := &V1BusinessDuplexShapesSinkRequest{}
-	path := formatV1BusinessDuplexShapesSinkPath(req)
+	path, err := formatV1BusinessDuplexShapesSinkPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-04")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -855,21 +934,33 @@ func (c *V1BusinessDuplexShapesClient) Sink(ctx context.Context) (*xidlgohttp.WS
 
 func (c *V1BusinessDuplexShapesClient) Source(ctx context.Context) (*xidlgohttp.WSBidiStream[V1BusinessDuplexShapesSourceStreamOut, V1BusinessDuplexShapesSourceStreamIn], error) {
 	req := &V1BusinessDuplexShapesSourceRequest{}
-	path := formatV1BusinessDuplexShapesSourcePath(req)
+	path, err := formatV1BusinessDuplexShapesSourcePath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-04")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -892,7 +983,11 @@ func NewV2BusinessStoreClient(baseURL string, httpClient *http.Client, auth xidl
 }
 
 func (c *V2BusinessStoreClient) Get(ctx context.Context, req *V2BusinessStoreGetRequest) (*V2BusinessStoreGetResponse, error) {
-	requestURL := c.baseURL + formatV2BusinessStoreGetPath(req)
+	path, err := formatV2BusinessStoreGetPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Search)
@@ -934,7 +1029,11 @@ func (c *V2BusinessStoreClient) Get(ctx context.Context, req *V2BusinessStoreGet
 }
 
 func (c *V2BusinessStoreClient) Remove(ctx context.Context, req *V2BusinessStoreRemoveRequest) (*V2BusinessStoreRemoveResponse, error) {
-	requestURL := c.baseURL + formatV2BusinessStoreRemovePath(req)
+	path, err := formatV2BusinessStoreRemovePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 
 	query.Set("api_version", "2026-07")
@@ -963,7 +1062,11 @@ func (c *V2BusinessStoreClient) Remove(ctx context.Context, req *V2BusinessStore
 }
 
 func (c *V2BusinessStoreClient) Fail(ctx context.Context, req *V2BusinessStoreFailRequest) (*V2BusinessStoreFailResponse, error) {
-	requestURL := c.baseURL + formatV2BusinessStoreFailPath(req)
+	path, err := formatV2BusinessStoreFailPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 
 	query.Set("api_version", "2026-07")
@@ -993,28 +1096,45 @@ func (c *V2BusinessStoreClient) Fail(ctx context.Context, req *V2BusinessStoreFa
 
 func (c *V2BusinessStoreClient) Chat(ctx context.Context, room string) (*xidlgohttp.WSBidiStream[V2BusinessStoreChatStreamOut, V2BusinessStoreChatStreamIn], error) {
 	req := &V2BusinessStoreChatRequest{Room: room}
-	path := formatV2BusinessStoreChatPath(req)
+	path, err := formatV2BusinessStoreChatPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	{
+
 		raw, err := xidlgohttp.FormatText(req.Room)
+
 		if err != nil {
 			return nil, err
 		}
+
 		query.Set("room", raw)
+
 	}
+
 	query.Set("api_version", "2026-07")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -1037,7 +1157,11 @@ func NewV2BusinessHealthClient(baseURL string, httpClient *http.Client, auth xid
 }
 
 func (c *V2BusinessHealthClient) Health(ctx context.Context, req *V2BusinessHealthHealthRequest) (*V2BusinessHealthHealthResponse, error) {
-	requestURL := c.baseURL + formatV2BusinessHealthHealthPath(req)
+	path, err := formatV2BusinessHealthHealthPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 
 	query.Set("api_version", "2026-07")
@@ -1082,21 +1206,33 @@ func NewV2BusinessDuplexShapesClient(baseURL string, httpClient *http.Client, au
 
 func (c *V2BusinessDuplexShapesClient) Scalar(ctx context.Context) (*xidlgohttp.WSBidiStream[V2BusinessDuplexShapesScalarStreamOut, V2BusinessDuplexShapesScalarStreamIn], error) {
 	req := &V2BusinessDuplexShapesScalarRequest{}
-	path := formatV2BusinessDuplexShapesScalarPath(req)
+	path, err := formatV2BusinessDuplexShapesScalarPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-07")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -1105,21 +1241,33 @@ func (c *V2BusinessDuplexShapesClient) Scalar(ctx context.Context) (*xidlgohttp.
 
 func (c *V2BusinessDuplexShapesClient) Model(ctx context.Context) (*xidlgohttp.WSBidiStream[V2BusinessDuplexShapesModelStreamOut, V2BusinessDuplexShapesModelStreamIn], error) {
 	req := &V2BusinessDuplexShapesModelRequest{}
-	path := formatV2BusinessDuplexShapesModelPath(req)
+	path, err := formatV2BusinessDuplexShapesModelPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-07")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -1128,21 +1276,33 @@ func (c *V2BusinessDuplexShapesClient) Model(ctx context.Context) (*xidlgohttp.W
 
 func (c *V2BusinessDuplexShapesClient) Sink(ctx context.Context) (*xidlgohttp.WSBidiStream[V2BusinessDuplexShapesSinkStreamOut, V2BusinessDuplexShapesSinkStreamIn], error) {
 	req := &V2BusinessDuplexShapesSinkRequest{}
-	path := formatV2BusinessDuplexShapesSinkPath(req)
+	path, err := formatV2BusinessDuplexShapesSinkPath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-07")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -1151,21 +1311,33 @@ func (c *V2BusinessDuplexShapesClient) Sink(ctx context.Context) (*xidlgohttp.WS
 
 func (c *V2BusinessDuplexShapesClient) Source(ctx context.Context) (*xidlgohttp.WSBidiStream[V2BusinessDuplexShapesSourceStreamOut, V2BusinessDuplexShapesSourceStreamIn], error) {
 	req := &V2BusinessDuplexShapesSourceRequest{}
-	path := formatV2BusinessDuplexShapesSourcePath(req)
+	path, err := formatV2BusinessDuplexShapesSourcePath(req)
+	if err != nil {
+		return nil, err
+	}
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
+
 	query := url.Values{}
+
 	query.Set("api_version", "2026-07")
+
 	if encoded := query.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	var subprotocols []string
 	if "" != "" {
 		subprotocols = []string{""}
 	}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil {
 		return nil, err
 	}
@@ -1192,11 +1364,17 @@ func V1BusinessStoreGetDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessStoreGetPath(req *V1BusinessStoreGetRequest) string {
+func formatV1BusinessStoreGetPath(req *V1BusinessStoreGetRequest) (string, error) {
 	path := "/items/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatInt32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatInt32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeV1BusinessStoreGetResponse(resp *http.Response) (V1BusinessStoreGetResponse, error) {
 	out := V1BusinessStoreGetResponse{}
@@ -1235,11 +1413,17 @@ func V1BusinessStoreRemoveDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessStoreRemovePath(req *V1BusinessStoreRemoveRequest) string {
+func formatV1BusinessStoreRemovePath(req *V1BusinessStoreRemoveRequest) (string, error) {
 	path := "/items/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatInt32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatInt32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeV1BusinessStoreRemoveResponse(resp *http.Response) (V1BusinessStoreRemoveResponse, error) {
 	out := V1BusinessStoreRemoveResponse{}
@@ -1274,11 +1458,17 @@ func V1BusinessStoreFailDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessStoreFailPath(req *V1BusinessStoreFailRequest) string {
+func formatV1BusinessStoreFailPath(req *V1BusinessStoreFailRequest) (string, error) {
 	path := "/fail/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatInt32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatInt32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeV1BusinessStoreFailResponse(resp *http.Response) (V1BusinessStoreFailResponse, error) {
 	out := V1BusinessStoreFailResponse{}
@@ -1362,9 +1552,9 @@ func V1BusinessStoreChatDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessStoreChatPath(req *V1BusinessStoreChatRequest) string {
+func formatV1BusinessStoreChatPath(req *V1BusinessStoreChatRequest) (string, error) {
 	path := "/chat"
-	return path
+	return path, nil
 }
 func decodeV1BusinessStoreChatResponse(resp *http.Response) (V1BusinessStoreChatResponse, error) {
 	out := V1BusinessStoreChatResponse{}
@@ -1388,9 +1578,9 @@ func V1BusinessHealthHealthDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessHealthHealthPath(req *V1BusinessHealthHealthRequest) string {
+func formatV1BusinessHealthHealthPath(req *V1BusinessHealthHealthRequest) (string, error) {
 	path := "/health"
-	return path
+	return path, nil
 }
 func decodeV1BusinessHealthHealthResponse(resp *http.Response) (V1BusinessHealthHealthResponse, error) {
 	out := V1BusinessHealthHealthResponse{}
@@ -1438,9 +1628,9 @@ func V1BusinessDuplexShapesScalarDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessDuplexShapesScalarPath(req *V1BusinessDuplexShapesScalarRequest) string {
+func formatV1BusinessDuplexShapesScalarPath(req *V1BusinessDuplexShapesScalarRequest) (string, error) {
 	path := "/scalar"
-	return path
+	return path, nil
 }
 func decodeV1BusinessDuplexShapesScalarResponse(resp *http.Response) (V1BusinessDuplexShapesScalarResponse, error) {
 	out := V1BusinessDuplexShapesScalarResponse{}
@@ -1473,9 +1663,9 @@ func V1BusinessDuplexShapesModelDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessDuplexShapesModelPath(req *V1BusinessDuplexShapesModelRequest) string {
+func formatV1BusinessDuplexShapesModelPath(req *V1BusinessDuplexShapesModelRequest) (string, error) {
 	path := "/model"
-	return path
+	return path, nil
 }
 func decodeV1BusinessDuplexShapesModelResponse(resp *http.Response) (V1BusinessDuplexShapesModelResponse, error) {
 	out := V1BusinessDuplexShapesModelResponse{}
@@ -1506,9 +1696,9 @@ func V1BusinessDuplexShapesSinkDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessDuplexShapesSinkPath(req *V1BusinessDuplexShapesSinkRequest) string {
+func formatV1BusinessDuplexShapesSinkPath(req *V1BusinessDuplexShapesSinkRequest) (string, error) {
 	path := "/sink"
-	return path
+	return path, nil
 }
 func decodeV1BusinessDuplexShapesSinkResponse(resp *http.Response) (V1BusinessDuplexShapesSinkResponse, error) {
 	out := V1BusinessDuplexShapesSinkResponse{}
@@ -1539,9 +1729,9 @@ func V1BusinessDuplexShapesSourceDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BusinessDuplexShapesSourcePath(req *V1BusinessDuplexShapesSourceRequest) string {
+func formatV1BusinessDuplexShapesSourcePath(req *V1BusinessDuplexShapesSourceRequest) (string, error) {
 	path := "/source"
-	return path
+	return path, nil
 }
 func decodeV1BusinessDuplexShapesSourceResponse(resp *http.Response) (V1BusinessDuplexShapesSourceResponse, error) {
 	out := V1BusinessDuplexShapesSourceResponse{}
@@ -1568,11 +1758,17 @@ func V2BusinessStoreGetDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessStoreGetPath(req *V2BusinessStoreGetRequest) string {
+func formatV2BusinessStoreGetPath(req *V2BusinessStoreGetRequest) (string, error) {
 	path := "/items/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatInt32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatInt32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeV2BusinessStoreGetResponse(resp *http.Response) (V2BusinessStoreGetResponse, error) {
 	out := V2BusinessStoreGetResponse{}
@@ -1611,11 +1807,17 @@ func V2BusinessStoreRemoveDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessStoreRemovePath(req *V2BusinessStoreRemoveRequest) string {
+func formatV2BusinessStoreRemovePath(req *V2BusinessStoreRemoveRequest) (string, error) {
 	path := "/items/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatInt32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatInt32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeV2BusinessStoreRemoveResponse(resp *http.Response) (V2BusinessStoreRemoveResponse, error) {
 	out := V2BusinessStoreRemoveResponse{}
@@ -1650,11 +1852,17 @@ func V2BusinessStoreFailDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessStoreFailPath(req *V2BusinessStoreFailRequest) string {
+func formatV2BusinessStoreFailPath(req *V2BusinessStoreFailRequest) (string, error) {
 	path := "/fail/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatInt32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatInt32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeV2BusinessStoreFailResponse(resp *http.Response) (V2BusinessStoreFailResponse, error) {
 	out := V2BusinessStoreFailResponse{}
@@ -1738,9 +1946,9 @@ func V2BusinessStoreChatDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessStoreChatPath(req *V2BusinessStoreChatRequest) string {
+func formatV2BusinessStoreChatPath(req *V2BusinessStoreChatRequest) (string, error) {
 	path := "/chat"
-	return path
+	return path, nil
 }
 func decodeV2BusinessStoreChatResponse(resp *http.Response) (V2BusinessStoreChatResponse, error) {
 	out := V2BusinessStoreChatResponse{}
@@ -1764,9 +1972,9 @@ func V2BusinessHealthHealthDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessHealthHealthPath(req *V2BusinessHealthHealthRequest) string {
+func formatV2BusinessHealthHealthPath(req *V2BusinessHealthHealthRequest) (string, error) {
 	path := "/health"
-	return path
+	return path, nil
 }
 func decodeV2BusinessHealthHealthResponse(resp *http.Response) (V2BusinessHealthHealthResponse, error) {
 	out := V2BusinessHealthHealthResponse{}
@@ -1814,9 +2022,9 @@ func V2BusinessDuplexShapesScalarDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessDuplexShapesScalarPath(req *V2BusinessDuplexShapesScalarRequest) string {
+func formatV2BusinessDuplexShapesScalarPath(req *V2BusinessDuplexShapesScalarRequest) (string, error) {
 	path := "/scalar"
-	return path
+	return path, nil
 }
 func decodeV2BusinessDuplexShapesScalarResponse(resp *http.Response) (V2BusinessDuplexShapesScalarResponse, error) {
 	out := V2BusinessDuplexShapesScalarResponse{}
@@ -1849,9 +2057,9 @@ func V2BusinessDuplexShapesModelDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessDuplexShapesModelPath(req *V2BusinessDuplexShapesModelRequest) string {
+func formatV2BusinessDuplexShapesModelPath(req *V2BusinessDuplexShapesModelRequest) (string, error) {
 	path := "/model"
-	return path
+	return path, nil
 }
 func decodeV2BusinessDuplexShapesModelResponse(resp *http.Response) (V2BusinessDuplexShapesModelResponse, error) {
 	out := V2BusinessDuplexShapesModelResponse{}
@@ -1882,9 +2090,9 @@ func V2BusinessDuplexShapesSinkDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessDuplexShapesSinkPath(req *V2BusinessDuplexShapesSinkRequest) string {
+func formatV2BusinessDuplexShapesSinkPath(req *V2BusinessDuplexShapesSinkRequest) (string, error) {
 	path := "/sink"
-	return path
+	return path, nil
 }
 func decodeV2BusinessDuplexShapesSinkResponse(resp *http.Response) (V2BusinessDuplexShapesSinkResponse, error) {
 	out := V2BusinessDuplexShapesSinkResponse{}
@@ -1915,9 +2123,9 @@ func V2BusinessDuplexShapesSourceDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BusinessDuplexShapesSourcePath(req *V2BusinessDuplexShapesSourceRequest) string {
+func formatV2BusinessDuplexShapesSourcePath(req *V2BusinessDuplexShapesSourceRequest) (string, error) {
 	path := "/source"
-	return path
+	return path, nil
 }
 func decodeV2BusinessDuplexShapesSourceResponse(resp *http.Response) (V2BusinessDuplexShapesSourceResponse, error) {
 	out := V2BusinessDuplexShapesSourceResponse{}

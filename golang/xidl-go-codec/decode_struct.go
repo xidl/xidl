@@ -92,7 +92,11 @@ func (d *decoder) valueStruct(v reflect.Value) error {
 			if err := d.value(mapValue); err != nil {
 				return err
 			}
-			catchAllMap.SetMapIndex(reflect.ValueOf(key), mapValue)
+			mapKey := reflect.ValueOf(key)
+			if mapKey.Type() != catchAllMap.Type().Key() {
+				mapKey = mapKey.Convert(catchAllMap.Type().Key())
+			}
+			catchAllMap.SetMapIndex(mapKey, mapValue)
 		} else if err := d.skipValue(); err != nil {
 			return err
 		}
@@ -103,6 +107,13 @@ func (d *decoder) valueStruct(v reflect.Value) error {
 		}
 		if d.data[d.idx] == ',' {
 			d.idx++
+			d.skipSpace()
+			if d.idx >= len(d.data) {
+				return io.ErrUnexpectedEOF
+			}
+			if d.data[d.idx] == '}' {
+				return fmt.Errorf("json: trailing comma in object at offset %d", d.idx)
+			}
 			continue
 		}
 		if d.data[d.idx] == '}' {

@@ -609,7 +609,11 @@ func NewHttpScopeMatrixServiceClient(baseURL string, httpClient *http.Client, au
 }
 
 func (c *HttpScopeMatrixServiceClient) GetAttributeInheritedAttr(ctx context.Context, req *HttpScopeMatrixServiceGetAttributeInheritedAttrRequest) (*HttpScopeMatrixServiceGetAttributeInheritedAttrResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceGetAttributeInheritedAttrPath(req)
+	path, err := formatHttpScopeMatrixServiceGetAttributeInheritedAttrPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -632,7 +636,11 @@ func (c *HttpScopeMatrixServiceClient) GetAttributeInheritedAttr(ctx context.Con
 }
 
 func (c *HttpScopeMatrixServiceClient) GetAttributeBareAttr(ctx context.Context, req *HttpScopeMatrixServiceGetAttributeBareAttrRequest) (*HttpScopeMatrixServiceGetAttributeBareAttrResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceGetAttributeBareAttrPath(req)
+	path, err := formatHttpScopeMatrixServiceGetAttributeBareAttrPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -655,7 +663,11 @@ func (c *HttpScopeMatrixServiceClient) GetAttributeBareAttr(ctx context.Context,
 }
 
 func (c *HttpScopeMatrixServiceClient) DefaultScope(ctx context.Context, req *HttpScopeMatrixServiceDefaultScopeRequest) (*HttpScopeMatrixServiceDefaultScopeResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceDefaultScopePath(req)
+	path, err := formatHttpScopeMatrixServiceDefaultScopePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Req
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -684,7 +696,11 @@ func (c *HttpScopeMatrixServiceClient) DefaultScope(ctx context.Context, req *Ht
 }
 
 func (c *HttpScopeMatrixServiceClient) OverrideConsumesOnly(ctx context.Context, req *HttpScopeMatrixServiceOverrideConsumesOnlyRequest) (*HttpScopeMatrixServiceOverrideConsumesOnlyResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceOverrideConsumesOnlyPath(req)
+	path, err := formatHttpScopeMatrixServiceOverrideConsumesOnlyPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpScopeMatrixServiceOverrideConsumesOnlyRequestBody{
 		Name: req.Name,
 		Age:  req.Age,
@@ -716,7 +732,11 @@ func (c *HttpScopeMatrixServiceClient) OverrideConsumesOnly(ctx context.Context,
 }
 
 func (c *HttpScopeMatrixServiceClient) OverrideProducesOnly(ctx context.Context, req *HttpScopeMatrixServiceOverrideProducesOnlyRequest) (*HttpScopeMatrixServiceOverrideProducesOnlyResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceOverrideProducesOnlyPath(req)
+	path, err := formatHttpScopeMatrixServiceOverrideProducesOnlyPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -739,7 +759,11 @@ func (c *HttpScopeMatrixServiceClient) OverrideProducesOnly(ctx context.Context,
 }
 
 func (c *HttpScopeMatrixServiceClient) OverrideBothMedia(ctx context.Context, req *HttpScopeMatrixServiceOverrideBothMediaRequest) (*HttpScopeMatrixServiceOverrideBothMediaResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceOverrideBothMediaPath(req)
+	path, err := formatHttpScopeMatrixServiceOverrideBothMediaPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpScopeMatrixServiceOverrideBothMediaRequestBody{
 		Name: req.Name,
 		Age:  req.Age,
@@ -771,7 +795,11 @@ func (c *HttpScopeMatrixServiceClient) OverrideBothMedia(ctx context.Context, re
 }
 
 func (c *HttpScopeMatrixServiceClient) DeprecatedPlain(ctx context.Context, req *HttpScopeMatrixServiceDeprecatedPlainRequest) (*HttpScopeMatrixServiceDeprecatedPlainResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceDeprecatedPlainPath(req)
+	path, err := formatHttpScopeMatrixServiceDeprecatedPlainPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -794,7 +822,11 @@ func (c *HttpScopeMatrixServiceClient) DeprecatedPlain(ctx context.Context, req 
 }
 
 func (c *HttpScopeMatrixServiceClient) DeprecatedSinceOnly(ctx context.Context, req *HttpScopeMatrixServiceDeprecatedSinceOnlyRequest) (*HttpScopeMatrixServiceDeprecatedSinceOnlyResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceDeprecatedSinceOnlyPath(req)
+	path, err := formatHttpScopeMatrixServiceDeprecatedSinceOnlyPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -817,7 +849,11 @@ func (c *HttpScopeMatrixServiceClient) DeprecatedSinceOnly(ctx context.Context, 
 }
 
 func (c *HttpScopeMatrixServiceClient) DeprecatedWindow(ctx context.Context, req *HttpScopeMatrixServiceDeprecatedWindowRequest) (*HttpScopeMatrixServiceDeprecatedWindowResponse, error) {
-	requestURL := c.baseURL + formatHttpScopeMatrixServiceDeprecatedWindowPath(req)
+	path, err := formatHttpScopeMatrixServiceDeprecatedWindowPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -853,7 +889,11 @@ func NewHttpSecurityMatrixServiceClient(baseURL string, httpClient *http.Client,
 }
 
 func (c *HttpSecurityMatrixServiceClient) InheritedSecurity(ctx context.Context, req *HttpSecurityMatrixServiceInheritedSecurityRequest) (*HttpSecurityMatrixServiceInheritedSecurityResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityMatrixServiceInheritedSecurityPath(req)
+	path, err := formatHttpSecurityMatrixServiceInheritedSecurityPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -884,7 +924,11 @@ func (c *HttpSecurityMatrixServiceClient) InheritedSecurity(ctx context.Context,
 }
 
 func (c *HttpSecurityMatrixServiceClient) BearerOrCookieSecurity(ctx context.Context, req *HttpSecurityMatrixServiceBearerOrCookieSecurityRequest) (*HttpSecurityMatrixServiceBearerOrCookieSecurityResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityMatrixServiceBearerOrCookieSecurityPath(req)
+	path, err := formatHttpSecurityMatrixServiceBearerOrCookieSecurityPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpSecurityMatrixServiceBearerOrCookieSecurityRequestBody{
 		Action: req.Action,
 		Note:   req.Note,
@@ -917,7 +961,11 @@ func (c *HttpSecurityMatrixServiceClient) BearerOrCookieSecurity(ctx context.Con
 }
 
 func (c *HttpSecurityMatrixServiceClient) AlternativeSecurity(ctx context.Context, req *HttpSecurityMatrixServiceAlternativeSecurityRequest) (*HttpSecurityMatrixServiceAlternativeSecurityResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityMatrixServiceAlternativeSecurityPath(req)
+	path, err := formatHttpSecurityMatrixServiceAlternativeSecurityPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	if req.Locale != nil {
 		raw, err := xidlgohttp.FormatText(req.Locale)
@@ -952,7 +1000,11 @@ func (c *HttpSecurityMatrixServiceClient) AlternativeSecurity(ctx context.Contex
 }
 
 func (c *HttpSecurityMatrixServiceClient) OauthSecurity(ctx context.Context, req *HttpSecurityMatrixServiceOauthSecurityRequest) (*HttpSecurityMatrixServiceOauthSecurityResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityMatrixServiceOauthSecurityPath(req)
+	path, err := formatHttpSecurityMatrixServiceOauthSecurityPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpSecurityMatrixServiceOauthSecurityRequestBody{
 		Keyword: req.Keyword,
 		Page:    req.Page,
@@ -985,7 +1037,11 @@ func (c *HttpSecurityMatrixServiceClient) OauthSecurity(ctx context.Context, req
 }
 
 func (c *HttpSecurityMatrixServiceClient) PublicPing(ctx context.Context, req *HttpSecurityMatrixServicePublicPingRequest) (*HttpSecurityMatrixServicePublicPingResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityMatrixServicePublicPingPath(req)
+	path, err := formatHttpSecurityMatrixServicePublicPingPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -1026,9 +1082,9 @@ func HttpScopeMatrixServiceGetAttributeInheritedAttrDeprecated() xidlgohttp.Depr
 	}
 }
 
-func formatHttpScopeMatrixServiceGetAttributeInheritedAttrPath(req *HttpScopeMatrixServiceGetAttributeInheritedAttrRequest) string {
+func formatHttpScopeMatrixServiceGetAttributeInheritedAttrPath(req *HttpScopeMatrixServiceGetAttributeInheritedAttrRequest) (string, error) {
 	path := "/attribute/inherited_attr"
-	return path
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceGetAttributeInheritedAttrResponse(resp *http.Response) (HttpScopeMatrixServiceGetAttributeInheritedAttrResponse, error) {
 	out := HttpScopeMatrixServiceGetAttributeInheritedAttrResponse{}
@@ -1068,9 +1124,9 @@ func HttpScopeMatrixServiceGetAttributeBareAttrDeprecated() xidlgohttp.Deprecate
 	}
 }
 
-func formatHttpScopeMatrixServiceGetAttributeBareAttrPath(req *HttpScopeMatrixServiceGetAttributeBareAttrRequest) string {
+func formatHttpScopeMatrixServiceGetAttributeBareAttrPath(req *HttpScopeMatrixServiceGetAttributeBareAttrRequest) (string, error) {
 	path := "/attribute/bare_attr"
-	return path
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceGetAttributeBareAttrResponse(resp *http.Response) (HttpScopeMatrixServiceGetAttributeBareAttrResponse, error) {
 	out := HttpScopeMatrixServiceGetAttributeBareAttrResponse{}
@@ -1112,9 +1168,9 @@ func HttpScopeMatrixServiceDefaultScopeDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpScopeMatrixServiceDefaultScopePath(req *HttpScopeMatrixServiceDefaultScopeRequest) string {
+func formatHttpScopeMatrixServiceDefaultScopePath(req *HttpScopeMatrixServiceDefaultScopeRequest) (string, error) {
 	path := "/v2/scope/default"
-	return path
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceDefaultScopeResponse(resp *http.Response) (HttpScopeMatrixServiceDefaultScopeResponse, error) {
 	out := HttpScopeMatrixServiceDefaultScopeResponse{}
@@ -1168,9 +1224,9 @@ func HttpScopeMatrixServiceOverrideConsumesOnlyDeprecated() xidlgohttp.Deprecate
 	}
 }
 
-func formatHttpScopeMatrixServiceOverrideConsumesOnlyPath(req *HttpScopeMatrixServiceOverrideConsumesOnlyRequest) string {
+func formatHttpScopeMatrixServiceOverrideConsumesOnlyPath(req *HttpScopeMatrixServiceOverrideConsumesOnlyRequest) (string, error) {
 	path := "/v2/scope/override-consumes"
-	return path
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceOverrideConsumesOnlyResponse(resp *http.Response) (HttpScopeMatrixServiceOverrideConsumesOnlyResponse, error) {
 	out := HttpScopeMatrixServiceOverrideConsumesOnlyResponse{}
@@ -1219,11 +1275,17 @@ func HttpScopeMatrixServiceOverrideProducesOnlyDeprecated() xidlgohttp.Deprecate
 	}
 }
 
-func formatHttpScopeMatrixServiceOverrideProducesOnlyPath(req *HttpScopeMatrixServiceOverrideProducesOnlyRequest) string {
+func formatHttpScopeMatrixServiceOverrideProducesOnlyPath(req *HttpScopeMatrixServiceOverrideProducesOnlyRequest) (string, error) {
 	path := "/v2/scope/override-produces/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceOverrideProducesOnlyResponse(resp *http.Response) (HttpScopeMatrixServiceOverrideProducesOnlyResponse, error) {
 	out := HttpScopeMatrixServiceOverrideProducesOnlyResponse{}
@@ -1278,9 +1340,9 @@ func HttpScopeMatrixServiceOverrideBothMediaDeprecated() xidlgohttp.DeprecatedIn
 	}
 }
 
-func formatHttpScopeMatrixServiceOverrideBothMediaPath(req *HttpScopeMatrixServiceOverrideBothMediaRequest) string {
+func formatHttpScopeMatrixServiceOverrideBothMediaPath(req *HttpScopeMatrixServiceOverrideBothMediaRequest) (string, error) {
 	path := "/v2/scope/override-both"
-	return path
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceOverrideBothMediaResponse(resp *http.Response) (HttpScopeMatrixServiceOverrideBothMediaResponse, error) {
 	out := HttpScopeMatrixServiceOverrideBothMediaResponse{}
@@ -1322,11 +1384,17 @@ func HttpScopeMatrixServiceDeprecatedPlainDeprecated() xidlgohttp.DeprecatedInfo
 	}
 }
 
-func formatHttpScopeMatrixServiceDeprecatedPlainPath(req *HttpScopeMatrixServiceDeprecatedPlainRequest) string {
+func formatHttpScopeMatrixServiceDeprecatedPlainPath(req *HttpScopeMatrixServiceDeprecatedPlainRequest) (string, error) {
 	path := "/v2/scope/deprecated/plain/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceDeprecatedPlainResponse(resp *http.Response) (HttpScopeMatrixServiceDeprecatedPlainResponse, error) {
 	out := HttpScopeMatrixServiceDeprecatedPlainResponse{}
@@ -1368,11 +1436,17 @@ func HttpScopeMatrixServiceDeprecatedSinceOnlyDeprecated() xidlgohttp.Deprecated
 	}
 }
 
-func formatHttpScopeMatrixServiceDeprecatedSinceOnlyPath(req *HttpScopeMatrixServiceDeprecatedSinceOnlyRequest) string {
+func formatHttpScopeMatrixServiceDeprecatedSinceOnlyPath(req *HttpScopeMatrixServiceDeprecatedSinceOnlyRequest) (string, error) {
 	path := "/v2/scope/deprecated/since/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceDeprecatedSinceOnlyResponse(resp *http.Response) (HttpScopeMatrixServiceDeprecatedSinceOnlyResponse, error) {
 	out := HttpScopeMatrixServiceDeprecatedSinceOnlyResponse{}
@@ -1415,11 +1489,17 @@ func HttpScopeMatrixServiceDeprecatedWindowDeprecated() xidlgohttp.DeprecatedInf
 	}
 }
 
-func formatHttpScopeMatrixServiceDeprecatedWindowPath(req *HttpScopeMatrixServiceDeprecatedWindowRequest) string {
+func formatHttpScopeMatrixServiceDeprecatedWindowPath(req *HttpScopeMatrixServiceDeprecatedWindowRequest) (string, error) {
 	path := "/v2/scope/deprecated/window/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpScopeMatrixServiceDeprecatedWindowResponse(resp *http.Response) (HttpScopeMatrixServiceDeprecatedWindowResponse, error) {
 	out := HttpScopeMatrixServiceDeprecatedWindowResponse{}
@@ -1463,11 +1543,17 @@ func HttpSecurityMatrixServiceInheritedSecurityDeprecated() xidlgohttp.Deprecate
 	}
 }
 
-func formatHttpSecurityMatrixServiceInheritedSecurityPath(req *HttpSecurityMatrixServiceInheritedSecurityRequest) string {
+func formatHttpSecurityMatrixServiceInheritedSecurityPath(req *HttpSecurityMatrixServiceInheritedSecurityRequest) (string, error) {
 	path := "/v2/security/inherited/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpSecurityMatrixServiceInheritedSecurityResponse(resp *http.Response) (HttpSecurityMatrixServiceInheritedSecurityResponse, error) {
 	out := HttpSecurityMatrixServiceInheritedSecurityResponse{}
@@ -1516,9 +1602,9 @@ func HttpSecurityMatrixServiceBearerOrCookieSecurityDeprecated() xidlgohttp.Depr
 	}
 }
 
-func formatHttpSecurityMatrixServiceBearerOrCookieSecurityPath(req *HttpSecurityMatrixServiceBearerOrCookieSecurityRequest) string {
+func formatHttpSecurityMatrixServiceBearerOrCookieSecurityPath(req *HttpSecurityMatrixServiceBearerOrCookieSecurityRequest) (string, error) {
 	path := "/v2/security/bearer-cookie"
-	return path
+	return path, nil
 }
 func decodeHttpSecurityMatrixServiceBearerOrCookieSecurityResponse(resp *http.Response) (HttpSecurityMatrixServiceBearerOrCookieSecurityResponse, error) {
 	out := HttpSecurityMatrixServiceBearerOrCookieSecurityResponse{}
@@ -1562,11 +1648,17 @@ func HttpSecurityMatrixServiceAlternativeSecurityDeprecated() xidlgohttp.Depreca
 	}
 }
 
-func formatHttpSecurityMatrixServiceAlternativeSecurityPath(req *HttpSecurityMatrixServiceAlternativeSecurityRequest) string {
+func formatHttpSecurityMatrixServiceAlternativeSecurityPath(req *HttpSecurityMatrixServiceAlternativeSecurityRequest) (string, error) {
 	path := "/v2/security/alternatives/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpSecurityMatrixServiceAlternativeSecurityResponse(resp *http.Response) (HttpSecurityMatrixServiceAlternativeSecurityResponse, error) {
 	out := HttpSecurityMatrixServiceAlternativeSecurityResponse{}
@@ -1615,9 +1707,9 @@ func HttpSecurityMatrixServiceOauthSecurityDeprecated() xidlgohttp.DeprecatedInf
 	}
 }
 
-func formatHttpSecurityMatrixServiceOauthSecurityPath(req *HttpSecurityMatrixServiceOauthSecurityRequest) string {
+func formatHttpSecurityMatrixServiceOauthSecurityPath(req *HttpSecurityMatrixServiceOauthSecurityRequest) (string, error) {
 	path := "/v2/security/oauth-search"
-	return path
+	return path, nil
 }
 func decodeHttpSecurityMatrixServiceOauthSecurityResponse(resp *http.Response) (HttpSecurityMatrixServiceOauthSecurityResponse, error) {
 	out := HttpSecurityMatrixServiceOauthSecurityResponse{}
@@ -1656,9 +1748,9 @@ func HttpSecurityMatrixServicePublicPingDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpSecurityMatrixServicePublicPingPath(req *HttpSecurityMatrixServicePublicPingRequest) string {
+func formatHttpSecurityMatrixServicePublicPingPath(req *HttpSecurityMatrixServicePublicPingRequest) (string, error) {
 	path := "/v2/security/public/ping"
-	return path
+	return path, nil
 }
 func decodeHttpSecurityMatrixServicePublicPingResponse(resp *http.Response) (HttpSecurityMatrixServicePublicPingResponse, error) {
 	out := HttpSecurityMatrixServicePublicPingResponse{}
