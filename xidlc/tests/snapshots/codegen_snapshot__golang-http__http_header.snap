@@ -225,7 +225,11 @@ func NewTestHeaderServiceClient(baseURL string, httpClient *http.Client, auth xi
 }
 
 func (c *TestHeaderServiceClient) GetUser(ctx context.Context, req *TestHeaderServiceGetUserRequest) (*TestHeaderServiceGetUserResponse, error) {
-	requestURL := c.baseURL + formatTestHeaderServiceGetUserPath(req)
+	path, err := formatTestHeaderServiceGetUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -283,7 +287,11 @@ func (c *TestHeaderServiceClient) GetUser(ctx context.Context, req *TestHeaderSe
 }
 
 func (c *TestHeaderServiceClient) CreateUser(ctx context.Context, req *TestHeaderServiceCreateUserRequest) (*TestHeaderServiceCreateUserResponse, error) {
-	requestURL := c.baseURL + formatTestHeaderServiceCreateUserPath(req)
+	path, err := formatTestHeaderServiceCreateUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Name
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("text/plain").Encode(&requestBody, body); err != nil {
@@ -348,11 +356,17 @@ func TestHeaderServiceGetUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatTestHeaderServiceGetUserPath(req *TestHeaderServiceGetUserRequest) string {
+func formatTestHeaderServiceGetUserPath(req *TestHeaderServiceGetUserRequest) (string, error) {
 	path := "/v1/headers/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatUint32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatUint32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeTestHeaderServiceGetUserResponse(resp *http.Response) (TestHeaderServiceGetUserResponse, error) {
 	out := TestHeaderServiceGetUserResponse{}
@@ -393,9 +407,9 @@ func TestHeaderServiceCreateUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatTestHeaderServiceCreateUserPath(req *TestHeaderServiceCreateUserRequest) string {
+func formatTestHeaderServiceCreateUserPath(req *TestHeaderServiceCreateUserRequest) (string, error) {
 	path := "/v1/headers"
-	return path
+	return path, nil
 }
 func decodeTestHeaderServiceCreateUserResponse(resp *http.Response) (TestHeaderServiceCreateUserResponse, error) {
 	out := TestHeaderServiceCreateUserResponse{}

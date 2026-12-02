@@ -1,33 +1,42 @@
 func (c *{{ interface_name }}Client) {{ method_name }}({{ params }}) (*xidlgohttp.WSBidiStream[{{ stream_out_ty }}, {{ stream_in_ty }}], error) {
 	req := &{{ request_struct }}{{ "{" }}{{ req_fields }}{{ "}" }}
-	path := format{{ struct_prefix }}Path(req)
+	path, err := format{{ struct_prefix }}Path(req)
+	if err != nil { return nil, err }
 	base := strings.TrimRight(c.baseURL, "/")
 	base = strings.Replace(base, "http://", "ws://", 1)
 	base = strings.Replace(base, "https://", "wss://", 1)
 	endpoint := base + path
-{%- if has_query %}
+{% if has_query %}
 	query := url.Values{}
-{%- for line in query_lines %}
+{% for line in query_lines %}
 	{{ line }}
-{%- endfor %}
-{%- if version_query %}
+{% endfor %}
+{% if version_query %}
 	query.Set({{ version_query.name | tojson }}, {{ version_query.value | tojson }})
-{%- endif %}
+{% endif %}
 	if encoded := query.Encode(); encoded != "" { endpoint += "?" + encoded }
-{%- endif %}
+{% endif %}
 	var subprotocols []string
 	if {{ subproto }} != "" { subprotocols = []string{{ "{" }}{{ subproto }}{{ "}" }} }
-{%- if ws_version_header %}
-	wsHeaders := http.Header{}
-{%- if ws_version_header.is_cookie %}
-	wsHeaders.Add("Cookie", {{ ws_version_header.name | tojson }} + "=" + xidlgohttp.EncodeCookieValue({{ ws_version_header.value | tojson }}))
-{%- else %}
-	wsHeaders.Set({{ ws_version_header.name | tojson }}, {{ ws_version_header.value | tojson }})
-{%- endif %}
-	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, endpoint, subprotocols, wsHeaders)
-{%- else %}
-	conn, err := xidlgohttp.DialWebSocket(ctx, endpoint, subprotocols)
-{%- endif %}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil { return nil, err }
+{% if header_encode %}
+	{{ header_encode | indent(1, true) }}
+{% endif %}
+{% if cookie_encode %}
+	{{ cookie_encode | indent(1, true) }}
+{% endif %}
+{% if ws_version_header %}
+{% if ws_version_header.is_cookie %}
+	httpReq.AddCookie(&http.Cookie{Name: {{ ws_version_header.name | tojson }}, Value: xidlgohttp.EncodeCookieValue({{ ws_version_header.value | tojson }})})
+{% else %}
+	httpReq.Header.Set({{ ws_version_header.name | tojson }}, {{ ws_version_header.value | tojson }})
+{% endif %}
+{% endif %}
+{% if has_security %}
+	xidlgohttp.ApplyClientAuth(httpReq, c.auth, {{ struct_prefix }}SecurityRequirements())
+{% endif %}
+	conn, err := xidlgohttp.DialWebSocketWithHeaders(ctx, httpReq.URL.String(), subprotocols, httpReq.Header)
 	if err != nil { return nil, err }
 	return xidlgohttp.NewWSBidiClient[{{ stream_in_ty }}, {{ stream_out_ty }}](conn), nil
 }

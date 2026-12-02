@@ -42,15 +42,7 @@ pub(crate) fn model_spec(spec: hir::Specification) -> hir::Specification {
 }
 
 fn path_param_expr(param: &ParamMeta) -> String {
-    let field = format!("req.{}", param.field_name);
-    match param.ty.as_str() {
-        "uint32" => format!("xidlgohttp.FormatUint32({field})"),
-        "int32" => format!("xidlgohttp.FormatInt32({field})"),
-        "uint64" => format!("xidlgohttp.FormatUint64({field})"),
-        "int64" => format!("xidlgohttp.FormatInt64({field})"),
-        "bool" => format!("xidlgohttp.FormatBool({field})"),
-        _ => field,
-    }
+    format!("req.{}", param.field_name)
 }
 
 fn strip_defs(defs: Vec<hir::Definition>) -> Vec<hir::Definition> {

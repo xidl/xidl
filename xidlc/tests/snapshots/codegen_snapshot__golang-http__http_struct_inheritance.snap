@@ -90,7 +90,11 @@ func NewMediaClient(baseURL string, httpClient *http.Client, auth xidlgohttp.Cli
 }
 
 func (c *MediaClient) Who(ctx context.Context, req *MediaWhoRequest) (*MediaWhoResponse, error) {
-	requestURL := c.baseURL + formatMediaWhoPath(req)
+	path, err := formatMediaWhoPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -129,9 +133,9 @@ func MediaWhoDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatMediaWhoPath(req *MediaWhoRequest) string {
+func formatMediaWhoPath(req *MediaWhoRequest) (string, error) {
 	path := "/participant"
-	return path
+	return path, nil
 }
 func decodeMediaWhoResponse(resp *http.Response) (MediaWhoResponse, error) {
 	out := MediaWhoResponse{}

@@ -114,7 +114,19 @@ pub(crate) fn build_method_meta(
                     HttpOutputSource::ReturnValue => "Return".to_string(),
                     HttpOutputSource::Param { name } => name.to_case(Case::Pascal),
                 };
-                (None, Some(name), Some(scope.type_ref(ty)))
+                let optional = match source {
+                    HttpOutputSource::Param { name } => response_body_params
+                        .iter()
+                        .any(|param| param.raw_name == *name && param.optional),
+                    HttpOutputSource::ReturnValue => false,
+                };
+                let direct_ty = scope.type_ref(ty);
+                let direct_ty = if optional {
+                    format!("*{direct_ty}")
+                } else {
+                    direct_ty
+                };
+                (None, Some(name), Some(direct_ty))
             }
             _ => (None, None, None),
         };
@@ -320,7 +332,7 @@ fn build_response_param_meta(
         raw_name: name.to_string(),
         wire_name,
         ty: scope.type_ref(&p.ty),
-        optional: false,
+        optional: p.is_optional,
         requires_presence: false,
         source,
     }

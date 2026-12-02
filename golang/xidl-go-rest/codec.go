@@ -212,7 +212,7 @@ func assignReflectValue(dst reflect.Value, values []string) error {
 		}
 		return nil
 	}
-	if dst.Kind() == reflect.Slice && dst.Type().Elem().Kind() != reflect.Uint8 {
+	if dst.Kind() == reflect.Slice {
 		slice := reflect.MakeSlice(dst.Type(), 0, len(values))
 		for _, item := range values {
 			elem := reflect.New(dst.Type().Elem()).Elem()

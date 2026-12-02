@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -41,9 +42,15 @@ func (s *WSBidiStream[TRead, TWrite]) Read() (TRead, error) {
 	for {
 		msgType, data, err := s.conn.ReadMessage()
 		if err != nil {
-			if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) ||
-				errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) ||
-				websocket.IsUnexpectedCloseError(err) {
+			var closeErr *websocket.CloseError
+			if errors.As(err, &closeErr) {
+				if closeErr.Code == websocket.CloseNormalClosure ||
+					closeErr.Code == websocket.CloseGoingAway {
+					return zero, io.EOF
+				}
+				return zero, err
+			}
+			if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 				return zero, io.EOF
 			}
 			return zero, err
@@ -84,6 +91,57 @@ func (s *WSBidiStream[TRead, TWrite]) Close() error {
 	msg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
 	_ = s.conn.WriteControl(websocket.CloseMessage, msg, time.Now().Add(defaultWSWriteWait))
 	return s.conn.Close()
+}
+
+// CloseWithError sends a protocol close frame that preserves an application
+// failure for the peer and then releases the connection.
+func (s *WSBidiStream[TRead, TWrite]) CloseWithError(err error) error {
+	code := websocket.CloseInternalServerErr
+	reason := "internal server error"
+	var httpErr *HttpError
+	if errors.As(err, &httpErr) {
+		code = websocketCloseCode(httpErr.Status)
+		if httpErr.Message != "" {
+			reason = httpErr.Message
+		}
+	} else if err != nil && err.Error() != "" {
+		reason = err.Error()
+	}
+	reason = truncateCloseReason(reason)
+	message := websocket.FormatCloseMessage(code, reason)
+	writeErr := s.conn.WriteControl(websocket.CloseMessage, message, time.Now().Add(defaultWSWriteWait))
+	closeErr := s.conn.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
+}
+
+func websocketCloseCode(status int) int {
+	switch {
+	case status == http.StatusRequestEntityTooLarge:
+		return websocket.CloseMessageTooBig
+	case status >= http.StatusUnauthorized && status < http.StatusInternalServerError:
+		return websocket.ClosePolicyViolation
+	case status >= http.StatusInternalServerError:
+		return websocket.CloseInternalServerErr
+	default:
+		return websocket.ClosePolicyViolation
+	}
+}
+
+func truncateCloseReason(reason string) string {
+	const maxReasonBytes = 123
+	reason = strings.ToValidUTF8(reason, "\uFFFD")
+	data := []byte(reason)
+	if len(data) <= maxReasonBytes {
+		return reason
+	}
+	data = data[:maxReasonBytes]
+	for len(data) > 0 && !utf8.Valid(data) {
+		data = data[:len(data)-1]
+	}
+	return string(data)
 }
 
 // UpgradeWebSocket upgrades a gin request to RFC 6455 WebSocket, optionally

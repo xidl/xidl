@@ -300,7 +300,11 @@ func NewHttpDefaultsServiceClient(baseURL string, httpClient *http.Client, auth 
 }
 
 func (c *HttpDefaultsServiceClient) GetName(ctx context.Context, req *HttpDefaultsServiceGetNameRequest) (*HttpDefaultsServiceGetNameResponse, error) {
-	requestURL := c.baseURL + formatHttpDefaultsServiceGetNamePath(req)
+	path, err := formatHttpDefaultsServiceGetNamePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Name)
@@ -334,7 +338,11 @@ func (c *HttpDefaultsServiceClient) GetName(ctx context.Context, req *HttpDefaul
 }
 
 func (c *HttpDefaultsServiceClient) ListOrders(ctx context.Context, req *HttpDefaultsServiceListOrdersRequest) (*HttpDefaultsServiceListOrdersResponse, error) {
-	requestURL := c.baseURL + formatHttpDefaultsServiceListOrdersPath(req)
+	path, err := formatHttpDefaultsServiceListOrdersPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Page)
@@ -375,7 +383,11 @@ func (c *HttpDefaultsServiceClient) ListOrders(ctx context.Context, req *HttpDef
 }
 
 func (c *HttpDefaultsServiceClient) CreateUser(ctx context.Context, req *HttpDefaultsServiceCreateUserRequest) (*HttpDefaultsServiceCreateUserResponse, error) {
-	requestURL := c.baseURL + formatHttpDefaultsServiceCreateUserPath(req)
+	path, err := formatHttpDefaultsServiceCreateUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Req
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -404,7 +416,11 @@ func (c *HttpDefaultsServiceClient) CreateUser(ctx context.Context, req *HttpDef
 }
 
 func (c *HttpDefaultsServiceClient) SearchUser(ctx context.Context, req *HttpDefaultsServiceSearchUserRequest) (*HttpDefaultsServiceSearchUserResponse, error) {
-	requestURL := c.baseURL + formatHttpDefaultsServiceSearchUserPath(req)
+	path, err := formatHttpDefaultsServiceSearchUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := HttpDefaultsServiceSearchUserRequestBody{
 		Name: req.Name,
 		Age:  req.Age,
@@ -436,7 +452,11 @@ func (c *HttpDefaultsServiceClient) SearchUser(ctx context.Context, req *HttpDef
 }
 
 func (c *HttpDefaultsServiceClient) GetUser(ctx context.Context, req *HttpDefaultsServiceGetUserRequest) (*HttpDefaultsServiceGetUserResponse, error) {
-	requestURL := c.baseURL + formatHttpDefaultsServiceGetUserPath(req)
+	path, err := formatHttpDefaultsServiceGetUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Lang)
@@ -470,7 +490,11 @@ func (c *HttpDefaultsServiceClient) GetUser(ctx context.Context, req *HttpDefaul
 }
 
 func (c *HttpDefaultsServiceClient) GetUserAlias(ctx context.Context, req *HttpDefaultsServiceGetUserAliasRequest) (*HttpDefaultsServiceGetUserAliasResponse, error) {
-	requestURL := c.baseURL + formatHttpDefaultsServiceGetUserAliasPath(req)
+	path, err := formatHttpDefaultsServiceGetUserAliasPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Locale)
@@ -521,9 +545,9 @@ func HttpDefaultsServiceGetNameDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpDefaultsServiceGetNamePath(req *HttpDefaultsServiceGetNameRequest) string {
+func formatHttpDefaultsServiceGetNamePath(req *HttpDefaultsServiceGetNameRequest) (string, error) {
 	path := "/get_name"
-	return path
+	return path, nil
 }
 func decodeHttpDefaultsServiceGetNameResponse(resp *http.Response) (HttpDefaultsServiceGetNameResponse, error) {
 	out := HttpDefaultsServiceGetNameResponse{}
@@ -565,11 +589,17 @@ func HttpDefaultsServiceListOrdersDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpDefaultsServiceListOrdersPath(req *HttpDefaultsServiceListOrdersRequest) string {
+func formatHttpDefaultsServiceListOrdersPath(req *HttpDefaultsServiceListOrdersRequest) (string, error) {
 	path := "/list_orders/{uid}"
-	path = strings.ReplaceAll(path, "{uid}", xidlgohttp.FormatUint32(req.UserId))
-	path = strings.ReplaceAll(path, "{*uid}", xidlgohttp.FormatUint32(req.UserId))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.UserId)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{uid}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*uid}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpDefaultsServiceListOrdersResponse(resp *http.Response) (HttpDefaultsServiceListOrdersResponse, error) {
 	out := HttpDefaultsServiceListOrdersResponse{}
@@ -609,9 +639,9 @@ func HttpDefaultsServiceCreateUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpDefaultsServiceCreateUserPath(req *HttpDefaultsServiceCreateUserRequest) string {
+func formatHttpDefaultsServiceCreateUserPath(req *HttpDefaultsServiceCreateUserRequest) (string, error) {
 	path := "/users"
-	return path
+	return path, nil
 }
 func decodeHttpDefaultsServiceCreateUserResponse(resp *http.Response) (HttpDefaultsServiceCreateUserResponse, error) {
 	out := HttpDefaultsServiceCreateUserResponse{}
@@ -657,9 +687,9 @@ func HttpDefaultsServiceSearchUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpDefaultsServiceSearchUserPath(req *HttpDefaultsServiceSearchUserRequest) string {
+func formatHttpDefaultsServiceSearchUserPath(req *HttpDefaultsServiceSearchUserRequest) (string, error) {
 	path := "/users/search"
-	return path
+	return path, nil
 }
 func decodeHttpDefaultsServiceSearchUserResponse(resp *http.Response) (HttpDefaultsServiceSearchUserResponse, error) {
 	out := HttpDefaultsServiceSearchUserResponse{}
@@ -700,11 +730,17 @@ func HttpDefaultsServiceGetUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpDefaultsServiceGetUserPath(req *HttpDefaultsServiceGetUserRequest) string {
+func formatHttpDefaultsServiceGetUserPath(req *HttpDefaultsServiceGetUserRequest) (string, error) {
 	path := "/v1/users/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatUint32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatUint32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpDefaultsServiceGetUserResponse(resp *http.Response) (HttpDefaultsServiceGetUserResponse, error) {
 	out := HttpDefaultsServiceGetUserResponse{}
@@ -745,11 +781,17 @@ func HttpDefaultsServiceGetUserAliasDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpDefaultsServiceGetUserAliasPath(req *HttpDefaultsServiceGetUserAliasRequest) string {
+func formatHttpDefaultsServiceGetUserAliasPath(req *HttpDefaultsServiceGetUserAliasRequest) (string, error) {
 	path := "/get_user_alias/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatUint32(req.UserId))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatUint32(req.UserId))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.UserId)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpDefaultsServiceGetUserAliasResponse(resp *http.Response) (HttpDefaultsServiceGetUserAliasResponse, error) {
 	out := HttpDefaultsServiceGetUserAliasResponse{}

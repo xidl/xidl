@@ -140,7 +140,11 @@ func NewRestMediaTypesApiClient(baseURL string, httpClient *http.Client, auth xi
 }
 
 func (c *RestMediaTypesApiClient) SubmitProfile(ctx context.Context, req *RestMediaTypesApiSubmitProfileRequest) (*RestMediaTypesApiSubmitProfileResponse, error) {
-	requestURL := c.baseURL + formatRestMediaTypesApiSubmitProfilePath(req)
+	path, err := formatRestMediaTypesApiSubmitProfilePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := RestMediaTypesApiSubmitProfileRequestBody{
 		Name: req.Name,
 		Age:  req.Age,
@@ -172,7 +176,11 @@ func (c *RestMediaTypesApiClient) SubmitProfile(ctx context.Context, req *RestMe
 }
 
 func (c *RestMediaTypesApiClient) GetMsgpackUser(ctx context.Context, req *RestMediaTypesApiGetMsgpackUserRequest) (*RestMediaTypesApiGetMsgpackUserResponse, error) {
-	requestURL := c.baseURL + formatRestMediaTypesApiGetMsgpackUserPath(req)
+	path, err := formatRestMediaTypesApiGetMsgpackUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -224,9 +232,9 @@ func RestMediaTypesApiSubmitProfileDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatRestMediaTypesApiSubmitProfilePath(req *RestMediaTypesApiSubmitProfileRequest) string {
+func formatRestMediaTypesApiSubmitProfilePath(req *RestMediaTypesApiSubmitProfileRequest) (string, error) {
 	path := "/v1/forms/profile"
-	return path
+	return path, nil
 }
 func decodeRestMediaTypesApiSubmitProfileResponse(resp *http.Response) (RestMediaTypesApiSubmitProfileResponse, error) {
 	out := RestMediaTypesApiSubmitProfileResponse{}
@@ -273,11 +281,17 @@ func RestMediaTypesApiGetMsgpackUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatRestMediaTypesApiGetMsgpackUserPath(req *RestMediaTypesApiGetMsgpackUserRequest) string {
+func formatRestMediaTypesApiGetMsgpackUserPath(req *RestMediaTypesApiGetMsgpackUserRequest) (string, error) {
 	path := "/v1/msgpack/users/{user_id}"
-	path = strings.ReplaceAll(path, "{user_id}", req.UserId)
-	path = strings.ReplaceAll(path, "{*user_id}", req.UserId)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.UserId)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{user_id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*user_id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeRestMediaTypesApiGetMsgpackUserResponse(resp *http.Response) (RestMediaTypesApiGetMsgpackUserResponse, error) {
 	out := RestMediaTypesApiGetMsgpackUserResponse{}

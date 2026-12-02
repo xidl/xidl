@@ -139,7 +139,7 @@ fn response_struct_fields<'a>(
     for param in params {
         fields.push(StructFieldTemplate {
             name: param.field_name.clone(),
-            ty: param.ty.clone(),
+            ty: optional_go_type(param),
             tag: format!("xjson:\"{}\"", param.raw_name),
         });
     }

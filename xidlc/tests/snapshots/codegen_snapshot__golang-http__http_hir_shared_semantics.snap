@@ -130,7 +130,11 @@ func NewReportApiClient(baseURL string, httpClient *http.Client, auth xidlgohttp
 }
 
 func (c *ReportApiClient) GetReport(ctx context.Context, req *ReportApiGetReportRequest) (*ReportApiGetReportResponse, error) {
-	requestURL := c.baseURL + formatReportApiGetReportPath(req)
+	path, err := formatReportApiGetReportPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	if req.Lang != nil {
 		raw, err := xidlgohttp.FormatText(req.Lang)
@@ -172,7 +176,11 @@ func (c *ReportApiClient) GetReport(ctx context.Context, req *ReportApiGetReport
 }
 
 func (c *ReportApiClient) WatchReport(ctx context.Context, req *ReportApiWatchReportRequest) (*xidlgohttp.SSEStreamReader[string], error) {
-	requestURL := c.baseURL + formatReportApiWatchReportPath(req)
+	path, err := formatReportApiWatchReportPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -212,11 +220,17 @@ func ReportApiGetReportDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatReportApiGetReportPath(req *ReportApiGetReportRequest) string {
+func formatReportApiGetReportPath(req *ReportApiGetReportRequest) (string, error) {
 	path := "/reports/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeReportApiGetReportResponse(resp *http.Response) (ReportApiGetReportResponse, error) {
 	out := ReportApiGetReportResponse{}
@@ -258,11 +272,17 @@ func ReportApiWatchReportDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatReportApiWatchReportPath(req *ReportApiWatchReportRequest) string {
+func formatReportApiWatchReportPath(req *ReportApiWatchReportRequest) (string, error) {
 	path := "/reports/{id}/events"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeReportApiWatchReportResponse(resp *http.Response) (ReportApiWatchReportResponse, error) {
 	out := ReportApiWatchReportResponse{}

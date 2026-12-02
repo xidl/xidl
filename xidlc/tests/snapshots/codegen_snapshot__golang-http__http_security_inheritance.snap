@@ -170,7 +170,11 @@ func NewHttpSecurityInheritanceServiceClient(baseURL string, httpClient *http.Cl
 }
 
 func (c *HttpSecurityInheritanceServiceClient) GetReport(ctx context.Context, req *HttpSecurityInheritanceServiceGetReportRequest) (*HttpSecurityInheritanceServiceGetReportResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityInheritanceServiceGetReportPath(req)
+	path, err := formatHttpSecurityInheritanceServiceGetReportPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -194,7 +198,11 @@ func (c *HttpSecurityInheritanceServiceClient) GetReport(ctx context.Context, re
 }
 
 func (c *HttpSecurityInheritanceServiceClient) UpdateReport(ctx context.Context, req *HttpSecurityInheritanceServiceUpdateReportRequest) (*HttpSecurityInheritanceServiceUpdateReportResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityInheritanceServiceUpdateReportPath(req)
+	path, err := formatHttpSecurityInheritanceServiceUpdateReportPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Body
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("text/plain").Encode(&requestBody, body); err != nil {
@@ -224,7 +232,11 @@ func (c *HttpSecurityInheritanceServiceClient) UpdateReport(ctx context.Context,
 }
 
 func (c *HttpSecurityInheritanceServiceClient) Health(ctx context.Context, req *HttpSecurityInheritanceServiceHealthRequest) (*HttpSecurityInheritanceServiceHealthResponse, error) {
-	requestURL := c.baseURL + formatHttpSecurityInheritanceServiceHealthPath(req)
+	path, err := formatHttpSecurityInheritanceServiceHealthPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -267,11 +279,17 @@ func HttpSecurityInheritanceServiceGetReportDeprecated() xidlgohttp.DeprecatedIn
 	}
 }
 
-func formatHttpSecurityInheritanceServiceGetReportPath(req *HttpSecurityInheritanceServiceGetReportRequest) string {
+func formatHttpSecurityInheritanceServiceGetReportPath(req *HttpSecurityInheritanceServiceGetReportRequest) (string, error) {
 	path := "/reports/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpSecurityInheritanceServiceGetReportResponse(resp *http.Response) (HttpSecurityInheritanceServiceGetReportResponse, error) {
 	out := HttpSecurityInheritanceServiceGetReportResponse{}
@@ -315,11 +333,17 @@ func HttpSecurityInheritanceServiceUpdateReportDeprecated() xidlgohttp.Deprecate
 	}
 }
 
-func formatHttpSecurityInheritanceServiceUpdateReportPath(req *HttpSecurityInheritanceServiceUpdateReportRequest) string {
+func formatHttpSecurityInheritanceServiceUpdateReportPath(req *HttpSecurityInheritanceServiceUpdateReportRequest) (string, error) {
 	path := "/reports/{id}"
-	path = strings.ReplaceAll(path, "{id}", req.Id)
-	path = strings.ReplaceAll(path, "{*id}", req.Id)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpSecurityInheritanceServiceUpdateReportResponse(resp *http.Response) (HttpSecurityInheritanceServiceUpdateReportResponse, error) {
 	out := HttpSecurityInheritanceServiceUpdateReportResponse{}
@@ -358,9 +382,9 @@ func HttpSecurityInheritanceServiceHealthDeprecated() xidlgohttp.DeprecatedInfo 
 	}
 }
 
-func formatHttpSecurityInheritanceServiceHealthPath(req *HttpSecurityInheritanceServiceHealthRequest) string {
+func formatHttpSecurityInheritanceServiceHealthPath(req *HttpSecurityInheritanceServiceHealthRequest) (string, error) {
 	path := "/health"
-	return path
+	return path, nil
 }
 func decodeHttpSecurityInheritanceServiceHealthResponse(resp *http.Response) (HttpSecurityInheritanceServiceHealthResponse, error) {
 	out := HttpSecurityInheritanceServiceHealthResponse{}

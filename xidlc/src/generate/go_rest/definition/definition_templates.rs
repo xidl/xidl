@@ -21,6 +21,7 @@ pub(super) struct ResponseEncodeTemplate<'a> {
     pub(super) wire_name: &'a str,
     pub(super) field: &'a str,
     pub(super) ty: &'a str,
+    pub(super) optional: bool,
 }
 
 #[derive(Serialize)]

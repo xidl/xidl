@@ -64,6 +64,30 @@ func TestTextValuesRespectTheDeclaredType(t *testing.T) {
 	if wire, err := FormatText(matrix); err != nil || wire != "0,1,2" {
 		t.Fatalf("array output: %q %v", wire, err)
 	}
+	octets := []byte{0, 127, 255}
+	wire, err := FormatText(octets)
+	if err != nil || wire != "0,127,255" {
+		t.Fatalf("octet output: %q %v", wire, err)
+	}
+	var decoded []byte
+	if err := ParseText("0,127,255", &decoded); err != nil || !reflect.DeepEqual(decoded, octets) {
+		t.Fatalf("octet fixture: %#v %v", decoded, err)
+	}
+	if err := ParseText("0,256", &decoded); err == nil {
+		t.Fatal("octet overflow was accepted")
+	}
+}
+
+func TestPathEscapingPreservesCatchAllSeparators(t *testing.T) {
+	if got := url.PathEscape("a?b"); got != "a%3Fb" {
+		t.Fatalf("segment query delimiter: %q", got)
+	}
+	if got := url.PathEscape("a#b"); got != "a%23b" {
+		t.Fatalf("segment fragment delimiter: %q", got)
+	}
+	if got := PathEscapeCatchAll("a/b?c#d"); got != "a/b%3Fc%23d" {
+		t.Fatalf("catch-all path: %q", got)
+	}
 }
 
 func TestCookieTextIsDecodedExactlyOnce(t *testing.T) {

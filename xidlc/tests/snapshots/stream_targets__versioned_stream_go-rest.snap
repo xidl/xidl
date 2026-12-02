@@ -132,7 +132,11 @@ func NewV1BillingExportsClient(baseURL string, httpClient *http.Client, auth xid
 }
 
 func (c *V1BillingExportsClient) Rows(ctx context.Context, req *V1BillingExportsRowsRequest) (*xidlgohttp.SSEStreamReader[string], error) {
-	requestURL := c.baseURL + formatV1BillingExportsRowsPath(req)
+	path, err := formatV1BillingExportsRowsPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -185,7 +189,11 @@ func NewV2BillingExportsClient(baseURL string, httpClient *http.Client, auth xid
 }
 
 func (c *V2BillingExportsClient) Rows(ctx context.Context, req *V2BillingExportsRowsRequest) (*xidlgohttp.SSEStreamReader[string], error) {
-	requestURL := c.baseURL + formatV2BillingExportsRowsPath(req)
+	path, err := formatV2BillingExportsRowsPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -239,9 +247,9 @@ func V1BillingExportsRowsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BillingExportsRowsPath(req *V1BillingExportsRowsRequest) string {
+func formatV1BillingExportsRowsPath(req *V1BillingExportsRowsRequest) (string, error) {
 	path := "/exports"
-	return path
+	return path, nil
 }
 func decodeV1BillingExportsRowsResponse(resp *http.Response) (V1BillingExportsRowsResponse, error) {
 	out := V1BillingExportsRowsResponse{}
@@ -311,9 +319,9 @@ func V1BillingExportsImportRowsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV1BillingExportsImportRowsPath(req *V1BillingExportsImportRowsRequest) string {
+func formatV1BillingExportsImportRowsPath(req *V1BillingExportsImportRowsRequest) (string, error) {
 	path := "/imports"
-	return path
+	return path, nil
 }
 func decodeV1BillingExportsImportRowsResponse(resp *http.Response) (V1BillingExportsImportRowsResponse, error) {
 	out := V1BillingExportsImportRowsResponse{}
@@ -387,9 +395,9 @@ func V2BillingExportsRowsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BillingExportsRowsPath(req *V2BillingExportsRowsRequest) string {
+func formatV2BillingExportsRowsPath(req *V2BillingExportsRowsRequest) (string, error) {
 	path := "/exports"
-	return path
+	return path, nil
 }
 func decodeV2BillingExportsRowsResponse(resp *http.Response) (V2BillingExportsRowsResponse, error) {
 	out := V2BillingExportsRowsResponse{}
@@ -476,9 +484,9 @@ func V2BillingExportsImportRowsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatV2BillingExportsImportRowsPath(req *V2BillingExportsImportRowsRequest) string {
+func formatV2BillingExportsImportRowsPath(req *V2BillingExportsImportRowsRequest) (string, error) {
 	path := "/imports"
-	return path
+	return path, nil
 }
 func decodeV2BillingExportsImportRowsResponse(resp *http.Response) (V2BillingExportsImportRowsResponse, error) {
 	out := V2BillingExportsImportRowsResponse{}

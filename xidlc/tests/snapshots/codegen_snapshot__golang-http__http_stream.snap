@@ -104,7 +104,11 @@ func NewHttpStreamApiClient(baseURL string, httpClient *http.Client, auth xidlgo
 }
 
 func (c *HttpStreamApiClient) Alerts(ctx context.Context, req *HttpStreamApiAlertsRequest) (*xidlgohttp.SSEStreamReader[string], error) {
-	requestURL := c.baseURL + formatHttpStreamApiAlertsPath(req)
+	path, err := formatHttpStreamApiAlertsPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -160,11 +164,17 @@ func HttpStreamApiAlertsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpStreamApiAlertsPath(req *HttpStreamApiAlertsRequest) string {
+func formatHttpStreamApiAlertsPath(req *HttpStreamApiAlertsRequest) (string, error) {
 	path := "/alerts/{district}"
-	path = strings.ReplaceAll(path, "{district}", req.District)
-	path = strings.ReplaceAll(path, "{*district}", req.District)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.District)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{district}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*district}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpStreamApiAlertsResponse(resp *http.Response) (HttpStreamApiAlertsResponse, error) {
 	out := HttpStreamApiAlertsResponse{}
@@ -202,9 +212,9 @@ func HttpStreamApiUploadAssetDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpStreamApiUploadAssetPath(req *HttpStreamApiUploadAssetRequest) string {
+func formatHttpStreamApiUploadAssetPath(req *HttpStreamApiUploadAssetRequest) (string, error) {
 	path := "/upload"
-	return path
+	return path, nil
 }
 func decodeHttpStreamApiUploadAssetResponse(resp *http.Response) (HttpStreamApiUploadAssetResponse, error) {
 	out := HttpStreamApiUploadAssetResponse{}

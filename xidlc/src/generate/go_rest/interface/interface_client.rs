@@ -59,9 +59,12 @@ struct ClientBidiTemplate<'a> {
     struct_prefix: &'a str,
     has_query: bool,
     query_lines: Vec<String>,
+    header_encode: String,
+    cookie_encode: String,
     version_query: Option<VersionBindingTemplate<'a>>,
     subproto: String,
     ws_version_header: Option<VersionBindingTemplate<'a>>,
+    has_security: bool,
 }
 
 pub(super) fn render_client(
@@ -184,6 +187,14 @@ fn render_client_bidi_stream(
     for param in &method.query_params {
         definition::emit_query_encode(&mut query_encode, param, renderer)?;
     }
+    let mut header_encode = String::new();
+    for param in &method.header_params {
+        definition::emit_header_encode(&mut header_encode, param, renderer)?;
+    }
+    let mut cookie_encode = String::new();
+    for param in &method.cookie_params {
+        definition::emit_cookie_encode(&mut cookie_encode, param, renderer)?;
+    }
     let mut params = vec!["ctx context.Context".to_string()];
     let mut req_fields = Vec::new();
     for param in &method.handshake_params {
@@ -238,9 +249,12 @@ fn render_client_bidi_stream(
             struct_prefix: &method.struct_prefix,
             has_query: !query_lines.is_empty() || version_query.is_some(),
             query_lines,
+            header_encode,
+            cookie_encode,
             version_query,
             subproto,
             ws_version_header,
+            has_security: !method.security.is_empty(),
         },
     )?);
     out.push_str("\n\n");

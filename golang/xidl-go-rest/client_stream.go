@@ -2,6 +2,7 @@ package xidlgorest
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"sync"
@@ -30,16 +31,29 @@ func NewClientStreamWriter[TReq any, TResp any](
 	req *http.Request,
 	decode func(*http.Response) (TResp, error),
 ) *ClientStreamWriter[TReq, TResp] {
-	pr, pw := io.Pipe()
+	reader, writer := io.Pipe()
 	req = req.WithContext(ctx)
-	req.Body = io.NopCloser(pr)
+	req.Body = io.NopCloser(reader)
 	req.Header.Set("Content-Type", "application/x-ndjson")
 	req.Header.Set("X-Xidl-Stream-Mode", "client")
 	req.Header.Set("X-Xidl-Stream-Version", "1")
 	done := make(chan result[TResp], 1)
-	go func() {
-		defer pr.Close()
+	stop := context.AfterFunc(ctx, func() {
+		_ = reader.CloseWithError(context.Cause(ctx))
+	})
+	start := func() (*http.Response, error) {
 		resp, err := client.Do(req)
+		if err != nil && context.Cause(ctx) != nil && errors.Is(err, io.ErrClosedPipe) {
+			err = context.Cause(ctx)
+		}
+		return resp, err
+	}
+	go func() {
+		defer func() {
+			stop()
+			_ = reader.CloseWithError(io.EOF)
+		}()
+		resp, err := start()
 		if err != nil {
 			var zero TResp
 			done <- result[TResp]{value: zero, err: err}
@@ -50,8 +64,8 @@ func NewClientStreamWriter[TReq any, TResp any](
 		done <- result[TResp]{value: value, err: err}
 	}()
 	return &ClientStreamWriter[TReq, TResp]{
-		encoder: json.NewEncoder(pw),
-		writer:  pw,
+		encoder: json.NewEncoder(writer),
+		writer:  writer,
 		done:    done,
 	}
 }

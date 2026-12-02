@@ -3,6 +3,7 @@ package json
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +65,12 @@ type StandardJSONStruct struct {
 
 type XJSONPreferredStruct struct {
 	Id string `json:"id" xjson:"xid"`
+}
+
+type namedCatchAllKey string
+
+type NamedCatchAll struct {
+	Extra map[namedCatchAllKey]int `xjson:",flatten"`
 }
 
 func TestMarshalStruct(t *testing.T) {
@@ -201,6 +208,36 @@ func TestUnmarshalBasic(t *testing.T) {
 		}
 	})
 
+	t.Run("narrow integer map keys", func(t *testing.T) {
+		integers := map[int16]int{}
+		if err := Unmarshal([]byte(`{"-32768":1,"32767":2}`), &integers); err != nil {
+			t.Fatalf("Unmarshal(map[int16]int) failed at bounds: %v", err)
+		}
+		if integers[-32768] != 1 || integers[32767] != 2 {
+			t.Fatalf("Unmarshal(map[int16]int) = %v, want both signed bounds", integers)
+		}
+		for _, input := range []string{`{"32768":1}`, `{"-32769":1}`} {
+			integers = map[int16]int{}
+			if err := Unmarshal([]byte(input), &integers); err == nil {
+				t.Fatalf("Unmarshal(map[int16]int) accepted overflow %s", input)
+			}
+		}
+
+		uintegers := map[uint16]int{}
+		if err := Unmarshal([]byte(`{"0":1,"65535":2}`), &uintegers); err != nil {
+			t.Fatalf("Unmarshal(map[uint16]int) failed at bounds: %v", err)
+		}
+		if uintegers[0] != 1 || uintegers[65535] != 2 {
+			t.Fatalf("Unmarshal(map[uint16]int) = %v, want both unsigned bounds", uintegers)
+		}
+		for _, input := range []string{`{"65536":1}`, `{"-1":1}`} {
+			uintegers = map[uint16]int{}
+			if err := Unmarshal([]byte(input), &uintegers); err == nil {
+				t.Fatalf("Unmarshal(map[uint16]int) accepted overflow %s", input)
+			}
+		}
+	})
+
 	t.Run("interface", func(t *testing.T) {
 		var v any
 		if err := Unmarshal([]byte(`{"a":1,"b":[true, "hello"]}`), &v); err != nil {
@@ -230,6 +267,21 @@ func TestUnmarshalBasic(t *testing.T) {
 		var v **SimpleStruct
 		if err := Unmarshal([]byte(`{"a":5,"d":"0"}`), &v); err != nil || v == nil || *v == nil || (*v).A != 5 {
 			t.Errorf("Unmarshal into nested pointer failed: %v, %v", v, err)
+		}
+	})
+
+	t.Run("strict JSON number and trailing comma grammar", func(t *testing.T) {
+		for _, input := range []string{"1.", "1e", "01", "[1,]", `{"value":1,}`} {
+			var value any
+			if err := Unmarshal([]byte(input), &value); err == nil {
+				t.Fatalf("accepted invalid JSON %q", input)
+			}
+		}
+		for _, input := range []string{"1.", "[1,]", `{"value":1,}`} {
+			var value any
+			if err := NewDecoder(strings.NewReader(input)).Decode(&value); err == nil {
+				t.Fatalf("streaming decoder accepted invalid JSON %q", input)
+			}
 		}
 	})
 }
@@ -474,6 +526,16 @@ type AgeStruct2 struct {
 }
 
 func TestCatchAllFlatten(t *testing.T) {
+	t.Run("named string map key", func(t *testing.T) {
+		var value NamedCatchAll
+		if err := Unmarshal([]byte(`{"extra":7}`), &value); err != nil {
+			t.Fatalf("named catch-all key failed: %v", err)
+		}
+		if value.Extra[namedCatchAllKey("extra")] != 7 {
+			t.Fatalf("named catch-all value: %#v", value.Extra)
+		}
+	})
+
 	t.Run("map[string]any flatten marshal/unmarshal", func(t *testing.T) {
 		// Marshal non-nil map
 		m := MapCatchAll{

@@ -236,7 +236,11 @@ func NewStoreClient(baseURL string, httpClient *http.Client, auth xidlgohttp.Cli
 }
 
 func (c *StoreClient) Echo(ctx context.Context, req *StoreEchoRequest) (*StoreEchoResponse, error) {
-	requestURL := c.baseURL + formatStoreEchoPath(req)
+	path, err := formatStoreEchoPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Item
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -265,7 +269,11 @@ func (c *StoreClient) Echo(ctx context.Context, req *StoreEchoRequest) (*StoreEc
 }
 
 func (c *StoreClient) Apply(ctx context.Context, req *StoreApplyRequest) (*StoreApplyResponse, error) {
-	requestURL := c.baseURL + formatStoreApplyPath(req)
+	path, err := formatStoreApplyPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Change
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -294,7 +302,11 @@ func (c *StoreClient) Apply(ctx context.Context, req *StoreApplyRequest) (*Store
 }
 
 func (c *StoreClient) Label(ctx context.Context, req *StoreLabelRequest) (*StoreLabelResponse, error) {
-	requestURL := c.baseURL + formatStoreLabelPath(req)
+	path, err := formatStoreLabelPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	body := req.Change
 	var requestBody bytes.Buffer
 	if err := xidlgohttp.MustCodecForMime("application/json").Encode(&requestBody, body); err != nil {
@@ -323,7 +335,11 @@ func (c *StoreClient) Label(ctx context.Context, req *StoreLabelRequest) (*Store
 }
 
 func (c *StoreClient) Bindings(ctx context.Context, req *StoreBindingsRequest) (*StoreBindingsResponse, error) {
-	requestURL := c.baseURL + formatStoreBindingsPath(req)
+	path, err := formatStoreBindingsPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Count)
@@ -371,7 +387,11 @@ func (c *StoreClient) Bindings(ctx context.Context, req *StoreBindingsRequest) (
 }
 
 func (c *StoreClient) Feed(ctx context.Context, req *StoreFeedRequest) (*xidlgohttp.SSEStreamReader[CatalogChange], error) {
-	requestURL := c.baseURL + formatStoreFeedPath(req)
+	path, err := formatStoreFeedPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -406,9 +426,9 @@ func StoreEchoDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatStoreEchoPath(req *StoreEchoRequest) string {
+func formatStoreEchoPath(req *StoreEchoRequest) (string, error) {
 	path := "/items"
-	return path
+	return path, nil
 }
 func decodeStoreEchoResponse(resp *http.Response) (StoreEchoResponse, error) {
 	out := StoreEchoResponse{}
@@ -488,9 +508,9 @@ func StoreApplyDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatStoreApplyPath(req *StoreApplyRequest) string {
+func formatStoreApplyPath(req *StoreApplyRequest) (string, error) {
 	path := "/changes"
-	return path
+	return path, nil
 }
 func decodeStoreApplyResponse(resp *http.Response) (StoreApplyResponse, error) {
 	out := StoreApplyResponse{}
@@ -530,9 +550,9 @@ func StoreLabelDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatStoreLabelPath(req *StoreLabelRequest) string {
+func formatStoreLabelPath(req *StoreLabelRequest) (string, error) {
 	path := "/labels"
-	return path
+	return path, nil
 }
 func decodeStoreLabelResponse(resp *http.Response) (StoreLabelResponse, error) {
 	out := StoreLabelResponse{}
@@ -576,14 +596,14 @@ func StoreBindingsDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatStoreBindingsPath(req *StoreBindingsRequest) string {
+func formatStoreBindingsPath(req *StoreBindingsRequest) (string, error) {
 	path := "/bindings"
-	return path
+	return path, nil
 }
 func decodeStoreBindingsResponse(resp *http.Response) (StoreBindingsResponse, error) {
 	out := StoreBindingsResponse{}
-	if raw := resp.Header.Get("X-Count"); raw != "" {
-		if err := xidlgohttp.ParseText(raw, &out.CountReply); err != nil {
+	if values := resp.Header.Values("X-Count"); len(values) > 0 {
+		if err := xidlgohttp.ParseText(values[0], &out.CountReply); err != nil {
 			return out, err
 		}
 	}
@@ -630,11 +650,15 @@ func StoreFeedDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatStoreFeedPath(req *StoreFeedRequest) string {
+func formatStoreFeedPath(req *StoreFeedRequest) (string, error) {
 	path := "/feed/{state}"
-	path = strings.ReplaceAll(path, "{state}", req.State)
-	path = strings.ReplaceAll(path, "{*state}", req.State)
-	return path
+	value, err := xidlgohttp.FormatText(req.State)
+	if err != nil {
+		return "", err
+	}
+	path = strings.ReplaceAll(path, "{state}", url.PathEscape(value))
+	path = strings.ReplaceAll(path, "{*state}", xidlgohttp.PathEscapeCatchAll(value))
+	return path, nil
 }
 func decodeStoreFeedResponse(resp *http.Response) (StoreFeedResponse, error) {
 	out := StoreFeedResponse{}

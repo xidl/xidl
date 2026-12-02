@@ -36,6 +36,13 @@ func (d *decoder) valueSlice(v reflect.Value) error {
 		}
 		if d.data[d.idx] == ',' {
 			d.idx++
+			d.skipSpace()
+			if d.idx >= len(d.data) {
+				return io.ErrUnexpectedEOF
+			}
+			if d.data[d.idx] == ']' {
+				return fmt.Errorf("json: trailing comma in array at offset %d", d.idx)
+			}
 			continue
 		}
 		if d.data[d.idx] == ']' {
@@ -82,6 +89,13 @@ func (d *decoder) valueArray(v reflect.Value) error {
 		}
 		if d.data[d.idx] == ',' {
 			d.idx++
+			d.skipSpace()
+			if d.idx >= len(d.data) {
+				return io.ErrUnexpectedEOF
+			}
+			if d.data[d.idx] == ']' {
+				return fmt.Errorf("json: trailing comma in array at offset %d", d.idx)
+			}
 			continue
 		}
 		if d.data[d.idx] == ']' {
@@ -144,6 +158,13 @@ func (d *decoder) valueMap(v reflect.Value) error {
 		}
 		if d.data[d.idx] == ',' {
 			d.idx++
+			d.skipSpace()
+			if d.idx >= len(d.data) {
+				return io.ErrUnexpectedEOF
+			}
+			if d.data[d.idx] == '}' {
+				return fmt.Errorf("json: trailing comma in object at offset %d", d.idx)
+			}
 			continue
 		}
 		if d.data[d.idx] == '}' {
@@ -166,13 +187,13 @@ func mapKeyValue(keyType reflect.Type, text string) (reflect.Value, error) {
 	case reflect.String:
 		mapKey.SetString(text)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		value, err := strconv.ParseInt(text, 10, 64)
+		value, err := strconv.ParseInt(text, 10, keyType.Bits())
 		if err != nil {
 			return reflect.Value{}, err
 		}
 		mapKey.SetInt(value)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		value, err := strconv.ParseUint(text, 10, 64)
+		value, err := strconv.ParseUint(text, 10, keyType.Bits())
 		if err != nil {
 			return reflect.Value{}, err
 		}

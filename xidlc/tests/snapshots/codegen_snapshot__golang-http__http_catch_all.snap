@@ -135,7 +135,11 @@ func NewHttpCatchAllServiceClient(baseURL string, httpClient *http.Client, auth 
 }
 
 func (c *HttpCatchAllServiceClient) ReadFile(ctx context.Context, req *HttpCatchAllServiceReadFileRequest) (*HttpCatchAllServiceReadFileResponse, error) {
-	requestURL := c.baseURL + formatHttpCatchAllServiceReadFilePath(req)
+	path, err := formatHttpCatchAllServiceReadFilePath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -158,7 +162,11 @@ func (c *HttpCatchAllServiceClient) ReadFile(ctx context.Context, req *HttpCatch
 }
 
 func (c *HttpCatchAllServiceClient) ReadAsset(ctx context.Context, req *HttpCatchAllServiceReadAssetRequest) (*HttpCatchAllServiceReadAssetResponse, error) {
-	requestURL := c.baseURL + formatHttpCatchAllServiceReadAssetPath(req)
+	path, err := formatHttpCatchAllServiceReadAssetPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Version)
@@ -209,11 +217,17 @@ func HttpCatchAllServiceReadFileDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpCatchAllServiceReadFilePath(req *HttpCatchAllServiceReadFileRequest) string {
+func formatHttpCatchAllServiceReadFilePath(req *HttpCatchAllServiceReadFileRequest) (string, error) {
 	path := "/files/{*path}"
-	path = strings.ReplaceAll(path, "{path}", req.RelPath)
-	path = strings.ReplaceAll(path, "{*path}", req.RelPath)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.RelPath)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{path}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*path}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpCatchAllServiceReadFileResponse(resp *http.Response) (HttpCatchAllServiceReadFileResponse, error) {
 	out := HttpCatchAllServiceReadFileResponse{}
@@ -254,11 +268,17 @@ func HttpCatchAllServiceReadAssetDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpCatchAllServiceReadAssetPath(req *HttpCatchAllServiceReadAssetRequest) string {
+func formatHttpCatchAllServiceReadAssetPath(req *HttpCatchAllServiceReadAssetRequest) (string, error) {
 	path := "/assets/{*key}"
-	path = strings.ReplaceAll(path, "{key}", req.Key)
-	path = strings.ReplaceAll(path, "{*key}", req.Key)
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Key)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{key}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*key}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpCatchAllServiceReadAssetResponse(resp *http.Response) (HttpCatchAllServiceReadAssetResponse, error) {
 	out := HttpCatchAllServiceReadAssetResponse{}

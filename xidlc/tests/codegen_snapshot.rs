@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn lang_and_codegen(folder: &str) -> Option<&'static str> {
     match folder {
@@ -111,15 +112,19 @@ fn generate_typescript_rest_with_props(props: HashMap<String, serde_json::Value>
     render_output(files)
 }
 
-fn generate_go_rest_source(source: &str) -> String {
+fn generate_go_rest_files(source: &str) -> Vec<xidlc::driver::File> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("golang-http")
         .join("inline.idl");
     let mut generator = xidlc::driver::Generator::new(String::from("go-rest"));
-    let files = generator
+    generator
         .generate_from_idl(source, &path, case_props("golang-http", "inline"))
-        .expect("generate go-rest");
+        .expect("generate go-rest")
+}
+
+fn generate_go_rest_source(source: &str) -> String {
+    let files = generate_go_rest_files(source);
     render_output(files)
 }
 
@@ -253,6 +258,179 @@ interface ContentTypeCheckService {
 
     assert_eq!(output.matches("GinRequireContentType").count(), 1);
     assert!(output.contains(r#"GinRequireContentType(c, "application/json")"#));
+}
+
+#[test]
+fn go_rest_escapes_and_formats_path_parameters() {
+    let output = generate_go_rest_source(
+        r#"
+#pragma xidlc package xidlc
+
+interface PathParameterService {
+    @get(path = "/small/{id}")
+    string small(@path short id);
+
+    @get(path = "/letter/{id}")
+    string letter(@path char id);
+
+    @get(path = "/files/{*path}")
+    string file(@path string path);
+
+    @get(path = "/org/{org}/items/{id}")
+    string pair(@path string org, @path string id);
+};
+"#,
+    );
+
+    let function_block = |signature: &str| {
+        let start = output
+            .find(signature)
+            .unwrap_or_else(|| panic!("missing generated function {signature}"));
+        let rest = &output[start..];
+        rest.find("\nfunc ")
+            .map_or(rest, |end| &rest[..end])
+            .to_string()
+    };
+    let small = function_block(
+        "func formatPathParameterServiceSmallPath(req *PathParameterServiceSmallRequest) (string, error)",
+    );
+    assert!(small.contains("xidlgohttp.FormatText(req.Id)"));
+    assert!(small.contains("url.PathEscape(value)"));
+    let letter = function_block(
+        "func formatPathParameterServiceLetterPath(req *PathParameterServiceLetterRequest) (string, error)",
+    );
+    assert!(letter.contains("xidlgohttp.FormatText(req.Id)"));
+    assert!(letter.contains("url.PathEscape(value)"));
+    let catch_all = function_block(
+        "func formatPathParameterServiceFilePath(req *PathParameterServiceFileRequest) (string, error)",
+    );
+    assert!(catch_all.contains("xidlgohttp.FormatText(req.Path)"));
+    assert!(catch_all.contains("xidlgohttp.PathEscapeCatchAll(value)"));
+    assert!(output.contains("path, err := formatPathParameterServiceSmallPath(req)"));
+}
+
+#[test]
+fn go_rest_generated_paths_and_optional_body_compile() {
+    let files = generate_go_rest_files(
+        r#"
+#pragma xidlc package xidlc
+
+interface GeneratedCompileService {
+    @get(path = "/org/{org}/items/{id}")
+    string item(@path string org, @path string id);
+
+    @get(path = "/files/{*path}")
+    string file(@path string path);
+
+    @get(path = "/optional")
+    void optional(@optional out string label);
+};
+"#,
+    );
+    let module_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("golang")
+        .join("xidl-go-rest");
+    let output = tempfile::tempdir_in(&module_root).expect("Go generated source directory");
+    for file in files {
+        let path = output.path().join(file.path());
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create generated Go parent directory");
+        }
+        fs::write(path, file.content()).expect("write generated Go source");
+    }
+    fs::write(
+        output.path().join("generated_test.go"),
+        r#"package xidlc
+
+import "testing"
+
+func TestGeneratedPathEscaping(t *testing.T) {
+    path, err := formatGeneratedCompileServiceItemPath(&GeneratedCompileServiceItemRequest{
+        Org: "a/b?c#d",
+        Id:  "a?b#c",
+    })
+    if err != nil {
+        t.Fatal(err)
+    }
+    if path != "/org/a%2Fb%3Fc%23d/items/a%3Fb%23c" {
+        t.Fatalf("segment path: %q", path)
+    }
+    path, err = formatGeneratedCompileServiceFilePath(&GeneratedCompileServiceFileRequest{
+        Path: "a/b?c#d",
+    })
+    if err != nil {
+        t.Fatal(err)
+    }
+    if path != "/files/a/b%3Fc%23d" {
+        t.Fatalf("catch-all path: %q", path)
+    }
+}
+"#,
+    )
+    .expect("write generated Go path test");
+    let result = Command::new("go")
+        .args(["test", "."])
+        .current_dir(output.path())
+        .env("GOCACHE", output.path().join("cache"))
+        .output()
+        .expect("run Go compiler for generated source");
+    assert!(
+        result.status.success(),
+        "generated Go did not compile\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
+fn go_rest_websocket_client_carries_handshake_and_authentication() {
+    let output = generate_go_rest_source(
+        r#"
+#pragma xidlc package xidlc
+
+interface Socket {
+    @http_bearer
+    @upgrade(protocol = "websocket", codec = "json")
+    @get(path = "/live")
+    void live(
+        @header @rename("X-Tenant") in string tenant,
+        @cookie in string session,
+        in string input,
+        out string output
+    );
+};
+"#,
+    );
+
+    assert!(output.contains("httpReq, err := http.NewRequestWithContext"));
+    assert!(output.contains("httpReq.Header.Set(\"X-Tenant\""));
+    assert!(output.contains("httpReq.AddCookie"));
+    assert!(output.contains("xidlgohttp.ApplyClientAuth(httpReq, c.auth"));
+    assert!(output.contains("DialWebSocketWithHeaders(ctx, httpReq.URL.String()"));
+    assert!(output.contains("_ = stream.CloseWithError(err)"));
+    assert!(!output.contains("GinWriteJSONError(c, http.StatusInternalServerError"));
+}
+
+#[test]
+fn go_rest_optional_response_headers_use_pointer_fields() {
+    let output = generate_go_rest_source(
+        r#"
+#pragma xidlc package xidlc
+
+interface OptionalResponseService {
+    @get(path = "/label")
+    string label(@header @rename("X-Label") @optional out string label);
+};
+"#,
+    );
+
+    assert!(output.lines().any(|line| {
+        let fields = line.split_whitespace().collect::<Vec<_>>();
+        fields.first() == Some(&"Label") && fields.get(1) == Some(&"*string")
+    }));
+    assert!(output.contains("if resp.Label != nil"));
+    assert!(output.contains("if values := resp.Header.Values(\"X-Label\"); len(values) > 0"));
 }
 
 #[test]

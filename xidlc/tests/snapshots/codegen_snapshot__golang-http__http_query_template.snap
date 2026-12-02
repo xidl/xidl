@@ -150,7 +150,11 @@ func NewHttpQueryTemplateServiceClient(baseURL string, httpClient *http.Client, 
 }
 
 func (c *HttpQueryTemplateServiceClient) GetUser(ctx context.Context, req *HttpQueryTemplateServiceGetUserRequest) (*HttpQueryTemplateServiceGetUserResponse, error) {
-	requestURL := c.baseURL + formatHttpQueryTemplateServiceGetUserPath(req)
+	path, err := formatHttpQueryTemplateServiceGetUserPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Lang)
@@ -191,7 +195,11 @@ func (c *HttpQueryTemplateServiceClient) GetUser(ctx context.Context, req *HttpQ
 }
 
 func (c *HttpQueryTemplateServiceClient) Search(ctx context.Context, req *HttpQueryTemplateServiceSearchRequest) (*HttpQueryTemplateServiceSearchResponse, error) {
-	requestURL := c.baseURL + formatHttpQueryTemplateServiceSearchPath(req)
+	path, err := formatHttpQueryTemplateServiceSearchPath(req)
+	if err != nil {
+		return nil, err
+	}
+	requestURL := c.baseURL + path
 	query := url.Values{}
 	{
 		raw, err := xidlgohttp.FormatText(req.Keyword)
@@ -250,11 +258,17 @@ func HttpQueryTemplateServiceGetUserDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpQueryTemplateServiceGetUserPath(req *HttpQueryTemplateServiceGetUserRequest) string {
+func formatHttpQueryTemplateServiceGetUserPath(req *HttpQueryTemplateServiceGetUserRequest) (string, error) {
 	path := "/users/{id}"
-	path = strings.ReplaceAll(path, "{id}", xidlgohttp.FormatUint32(req.Id))
-	path = strings.ReplaceAll(path, "{*id}", xidlgohttp.FormatUint32(req.Id))
-	return path
+	{
+		value, err := xidlgohttp.FormatText(req.Id)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{id}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*id}", xidlgohttp.PathEscapeCatchAll(value))
+	}
+	return path, nil
 }
 func decodeHttpQueryTemplateServiceGetUserResponse(resp *http.Response) (HttpQueryTemplateServiceGetUserResponse, error) {
 	out := HttpQueryTemplateServiceGetUserResponse{}
@@ -295,9 +309,9 @@ func HttpQueryTemplateServiceSearchDeprecated() xidlgohttp.DeprecatedInfo {
 	}
 }
 
-func formatHttpQueryTemplateServiceSearchPath(req *HttpQueryTemplateServiceSearchRequest) string {
+func formatHttpQueryTemplateServiceSearchPath(req *HttpQueryTemplateServiceSearchRequest) (string, error) {
 	path := "/search"
-	return path
+	return path, nil
 }
 func decodeHttpQueryTemplateServiceSearchResponse(resp *http.Response) (HttpQueryTemplateServiceSearchResponse, error) {
 	out := HttpQueryTemplateServiceSearchResponse{}

@@ -1,4 +1,6 @@
-requestURL := c.baseURL + format{{ method.struct_prefix }}Path(req)
+path, err := format{{ method.struct_prefix }}Path(req)
+if err != nil { return nil, err }
+requestURL := c.baseURL + path
 {%- if method.has_query_params or (method.version_parameter and method.version_parameter.location == "query") %}
     query := url.Values{}
     {{ method.query_encode | indent(1, true) }}
