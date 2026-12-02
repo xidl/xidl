@@ -7,7 +7,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/vmihailenco/msgpack/v5 v5.4.1
-	github.com/xidl/xidl/golang/xidl-go-codec v0.115.0 // x-release-please-version
+	github.com/xidl/xidl/golang/xidl-go-codec v0.116.0 // x-release-please-version
 )
 
 require (
