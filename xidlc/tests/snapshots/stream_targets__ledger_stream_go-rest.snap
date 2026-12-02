@@ -1,5 +1,6 @@
 ---
 source: xidlc/tests/stream_targets.rs
+assertion_line: 51
 expression: output
 ---
 === stream_lifecycle_http.go ===
@@ -153,12 +154,14 @@ func LedgerExportRowsDeprecated() xidlgohttp.DeprecatedInfo {
 
 func formatLedgerExportRowsPath(req *LedgerExportRowsRequest) (string, error) {
 	path := "/exports/{job}"
-	value, err := xidlgohttp.FormatText(req.Job)
-	if err != nil {
-		return "", err
+	{
+		value, err := xidlgohttp.FormatText(req.Job)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{job}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*job}", xidlgohttp.PathEscapeCatchAll(value))
 	}
-	path = strings.ReplaceAll(path, "{job}", url.PathEscape(value))
-	path = strings.ReplaceAll(path, "{*job}", xidlgohttp.PathEscapeCatchAll(value))
 	return path, nil
 }
 func decodeLedgerExportRowsResponse(resp *http.Response) (LedgerExportRowsResponse, error) {
