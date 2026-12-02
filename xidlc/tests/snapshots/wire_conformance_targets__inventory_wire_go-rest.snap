@@ -1,5 +1,6 @@
 ---
 source: xidlc/tests/wire_conformance_targets.rs
+assertion_line: 25
 expression: output
 ---
 === wire_probe_http.go ===
@@ -652,12 +653,14 @@ func StoreFeedDeprecated() xidlgohttp.DeprecatedInfo {
 
 func formatStoreFeedPath(req *StoreFeedRequest) (string, error) {
 	path := "/feed/{state}"
-	value, err := xidlgohttp.FormatText(req.State)
-	if err != nil {
-		return "", err
+	{
+		value, err := xidlgohttp.FormatText(req.State)
+		if err != nil {
+			return "", err
+		}
+		path = strings.ReplaceAll(path, "{state}", url.PathEscape(value))
+		path = strings.ReplaceAll(path, "{*state}", xidlgohttp.PathEscapeCatchAll(value))
 	}
-	path = strings.ReplaceAll(path, "{state}", url.PathEscape(value))
-	path = strings.ReplaceAll(path, "{*state}", xidlgohttp.PathEscapeCatchAll(value))
 	return path, nil
 }
 func decodeStoreFeedResponse(resp *http.Response) (StoreFeedResponse, error) {
