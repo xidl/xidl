@@ -293,3 +293,9 @@ Feature: REST API Generation and Communication
     Examples:
       | lang |
       | rust |
+
+  @bdd_rest-errors
+  Scenario: Reject REST route segments with parameter affixes
+    Given a REST IDL file "bdd/features/data/route_segment_affix.idl"
+    When I lint the IDL with protocol "http" and expect failure containing "must occupy a full path segment"
+    And I generate go-rest code for the IDL and expect failure containing "must occupy a full path segment"

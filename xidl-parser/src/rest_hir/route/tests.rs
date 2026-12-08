@@ -120,6 +120,46 @@ fn parse_route_template_handles_query_and_catch_all_variants() {
 }
 
 #[test]
+fn parse_route_template_rejects_segment_affixes_and_malformed_variables() {
+    for (route, expected) in [
+        ("/v1/ecs/instances/{id}:start", "found segment '{id}:start'"),
+        (
+            "/v1/ecs/instances/{id}:start{?region}",
+            "found segment '{id}:start'",
+        ),
+        ("/v1/ecs/instances/i-{id}", "found segment 'i-{id}'"),
+        (
+            "/v1/ecs/instances/i-{id}:start",
+            "found segment 'i-{id}:start'",
+        ),
+        ("/v1/ecs/instances/{a}-{b}", "found segment '{a}-{b}'"),
+        ("/v1/ecs/instances/{a}{b}", "found segment '{a}{b}'"),
+        ("/files/prefix-{*rest}", "found segment 'prefix-{*rest}'"),
+        ("/files/{*rest}:raw", "found segment '{*rest}:raw'"),
+    ] {
+        let err = parse_route_template(route).expect_err(route);
+        assert!(
+            err.contains("must occupy a full path segment"),
+            "{route}: {err}"
+        );
+        assert!(err.contains(expected), "{route}: {err}");
+    }
+
+    for (route, expected) in [
+        ("/users/{}", "empty path variable"),
+        ("/users/{*}", "empty path variable"),
+        ("/users/{{id}", "unmatched '{'"),
+        ("/users/{id}}", "unmatched '}'"),
+        ("/users/id}", "unmatched '}'"),
+        ("/users/id}/{other}", "unmatched '}'"),
+        ("/users/{a/b}", "cannot contain '/'"),
+    ] {
+        let err = parse_route_template(route).expect_err(route);
+        assert!(err.contains(expected), "{route}: {err}");
+    }
+}
+
+#[test]
 fn route_helpers_normalize_and_format_paths() {
     assert_eq!(normalize_path(" //cities/// "), "/cities");
     assert_eq!(normalize_path(""), "/");

@@ -253,3 +253,14 @@ fn http_union_rules_are_shared_by_source_generation_targets() {
         }
     }
 }
+
+#[test]
+fn rejects_route_segment_parameter_affixes_for_http_targets() {
+    for lang in ["rest-hir", "axum", "ts-rest", "go-rest", "openapi"] {
+        let err = generate_error(lang, "http_route_segment_affix.idl");
+        assert!(
+            err.contains("must occupy a full path segment"),
+            "{lang}: {err}"
+        );
+    }
+}

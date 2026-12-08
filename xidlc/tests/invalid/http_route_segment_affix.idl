@@ -1,0 +1,20 @@
+module ecs {
+    struct StartReq {
+        string regionId;
+    };
+
+    struct StartResp {
+        string id;
+    };
+
+    interface Ecs {
+        @get(path = "/v1/ecs/instances/{id}")
+        StartResp get(@path string id);
+
+        @post(path = "/v1/ecs/instances/{id}:start")
+        StartResp start(@path string id, in StartReq body);
+
+        @post(path = "/v1/ecs/instances/{id}:stop")
+        StartResp stop(@path string id, in StartReq body);
+    };
+};

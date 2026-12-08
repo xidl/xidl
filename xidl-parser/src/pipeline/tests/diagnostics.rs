@@ -1,6 +1,6 @@
 use super::super::{
-    CollectionBoundsPass, DiagnoseOptions, HttpUnionPass, JsonRpcProtocolPass, Pipeline,
-    RestProtocolPass, StructInheritancePass, UnionCasePass, VersioningPass,
+    CollectionBoundsPass, DiagnoseOptions, HirProjectionKind, HttpUnionPass, JsonRpcProtocolPass,
+    Pipeline, RestProtocolPass, StructInheritancePass, UnionCasePass, VersioningPass,
 };
 use crate::diagnostic::{DiagnosticBag, DiagnosticCode, HirDiagnosticPass};
 use crate::parser::FsIncludeResolver;
@@ -44,6 +44,46 @@ fn diagnose_source_allows_disjoint_versioned_http_routes_and_combines_ast_and_hi
             .iter()
             .any(|item| item.code == DiagnosticCode::SemanticError)
     );
+}
+
+#[test]
+fn diagnose_source_rejects_http_route_segment_parameter_affixes() {
+    let source = r#"
+        module ecs {
+            struct StartReq {
+                string regionId;
+            };
+
+            struct StartResp {
+                string id;
+            };
+
+            interface Ecs {
+                @get(path = "/v1/ecs/instances/{id}")
+                StartResp get(@path string id);
+
+                @post(path = "/v1/ecs/instances/{id}:start")
+                StartResp start(@path string id, in StartReq body);
+
+                @post(path = "/v1/ecs/instances/{id}:stop")
+                StartResp stop(@path string id, in StartReq body);
+            };
+        };
+    "#;
+    let mut resolver = FsIncludeResolver;
+    let bag = Pipeline::diagnose_source(
+        source,
+        DiagnoseOptions::new("ecs.idl").with_protocol(HirProjectionKind::Http),
+        &mut resolver,
+    );
+    let diagnostics = bag.as_slice();
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    assert!(diagnostics.iter().all(|item| {
+        item.code == DiagnosticCode::ProtocolError
+            && item.message.contains("must occupy a full path segment")
+    }));
+    assert_eq!(diagnostics[0].location.as_deref(), Some("ecs::Ecs::start"));
+    assert_eq!(diagnostics[1].location.as_deref(), Some("ecs::Ecs::stop"));
 }
 
 #[test]
