@@ -139,15 +139,35 @@ fn split_query_template(path: &str) -> RestHirResult<(String, HashSet<String>)> 
 }
 
 fn validate_route_template(path: &str) -> RestHirResult<()> {
-    let mut start = 0usize;
-    let mut catch_all_count = 0usize;
-    while let Some(open_rel) = path[start..].find('{') {
-        let open = start + open_rel;
-        let close = path[open + 1..]
-            .find('}')
-            .map(|value| open + 1 + value)
-            .ok_or_else(|| format!("route template has unmatched '{{' in '{path}'"))?;
-        let token = &path[open + 1..close];
+    let trimmed = path.trim();
+    let mut open = None;
+    let mut variables = Vec::new();
+    for (idx, ch) in trimmed.char_indices() {
+        match ch {
+            '{' if open.is_some() => {
+                return Err(format!("route template has unmatched '{{' in '{path}'"));
+            }
+            '{' => open = Some(idx),
+            '}' => {
+                let Some(open_idx) = open.take() else {
+                    return Err(format!("route template has unmatched '}}' in '{path}'"));
+                };
+                variables.push((open_idx, idx));
+            }
+            _ => {}
+        }
+    }
+    if open.is_some() {
+        return Err(format!("route template has unmatched '{{' in '{path}'"));
+    }
+
+    for (open_idx, close_idx) in variables {
+        let token = &trimmed[open_idx + 1..close_idx];
+        if token.contains('/') {
+            return Err(format!(
+                "route template path variable '{{{token}}}' cannot contain '/' in '{path}'"
+            ));
+        }
         let is_catch_all = token.starts_with('*');
         let name = token.strip_prefix('*').unwrap_or(token);
         if name.is_empty() {
@@ -155,20 +175,22 @@ fn validate_route_template(path: &str) -> RestHirResult<()> {
                 "route template has empty path variable in '{path}'"
             ));
         }
-        if is_catch_all {
-            catch_all_count += 1;
-            if catch_all_count > 1 {
-                return Err(format!(
-                    "route template contains more than one catch-all variable: '{path}'"
-                ));
-            }
-            if close + 1 != path.len() {
-                return Err(format!(
-                    "catch-all variable must be at the end of route template: '{path}'"
-                ));
-            }
+        let seg_start = trimmed[..open_idx].rfind('/').map_or(0, |idx| idx + 1);
+        let seg_end = trimmed[close_idx + 1..]
+            .find('/')
+            .map_or(trimmed.len(), |idx| close_idx + 1 + idx);
+        if seg_start != open_idx || seg_end != close_idx + 1 {
+            let segment = &trimmed[seg_start..seg_end];
+            return Err(format!(
+                "route template path variable '{{{token}}}' must occupy a full path segment \
+                 (found segment '{segment}') in '{path}'"
+            ));
         }
-        start = close + 1;
+        if is_catch_all && close_idx + 1 != trimmed.len() {
+            return Err(format!(
+                "catch-all variable must be at the end of route template: '{path}'"
+            ));
+        }
     }
     Ok(())
 }
