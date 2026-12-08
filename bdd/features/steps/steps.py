@@ -1678,3 +1678,26 @@ def step_impl(context, lang):
     assert 'pub const API_VERSION: &\'static str = "2025-06";' in v2_body, (
         "the v2 client pins its own version value"
     )
+
+
+@when(
+    'I lint the IDL with protocol "{protocol}" and expect failure containing "{snippet}"'
+)
+def step_impl(context, protocol, snippet):
+    cmd = [
+        "cargo",
+        "run",
+        "-p",
+        "xidlc",
+        "--features",
+        "cli",
+        "--",
+        "lint",
+        "--protocol",
+        protocol,
+        context.idl_file,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=os.getcwd())
+    assert result.returncode != 0, "expected xidlc lint to fail"
+    combined = f"{result.stdout}\n{result.stderr}"
+    assert snippet in combined, f"missing {snippet!r} in:\n{combined}"
