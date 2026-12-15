@@ -1,5 +1,5 @@
 import { StreamInterruptedError } from 'xidl-typescript-codec';
-import type { TypedErrorResponse } from './types.ts';
+import type { ProtocolError, TypedErrorResponse } from './types.ts';
 
 /** An application-side helper for producing an HTTP response at the host boundary. */
 export class XidlServerError extends Error {
@@ -18,21 +18,38 @@ export class XidlServerError extends Error {
 /** Identifies a rejection produced while interpreting an incoming request. */
 export class RequestFailure extends Error {
   constructor(
-    readonly code: number,
+    readonly code: 400 | 406 | 415,
     message: string,
     readonly detail?: readonly unknown[],
   ) {
     super(message);
   }
 
-  static from(error: unknown): RequestFailure | undefined {
-    if (error instanceof RequestFailure) {
+  static from(error: unknown): RequestFailure | ProducerFailure | undefined {
+    if (error instanceof RequestFailure || error instanceof ProducerFailure) {
       return error;
     }
     if (error instanceof RequestStreamFailure) {
       return error.failure;
     }
     return undefined;
+  }
+
+  toProtocolError(): ProtocolError {
+    const { code, message, detail } = this;
+    switch (code) {
+      case 400:
+        return {
+          kind: 'bad_request',
+          message,
+          status: code,
+          ...(detail === undefined ? {} : { detail }),
+        };
+      case 406:
+        return { kind: 'not_acceptable', message, status: code };
+      case 415:
+        return { kind: 'unsupported_media_type', message, status: code };
+    }
   }
 
   response(): Response {
@@ -44,6 +61,18 @@ export class RequestFailure extends Error {
       },
       { status: this.code },
     );
+  }
+}
+
+/** A valid NDJSON error frame carries the producer's own status. */
+export class ProducerFailure extends StreamInterruptedError {
+  constructor(private readonly status: number) {
+    super('NDJSON producer failed');
+  }
+
+  response(): Response {
+    const code = this.status >= 400 ? this.status : 400;
+    return Response.json({ code, msg: this.message }, { status: code });
   }
 }
 

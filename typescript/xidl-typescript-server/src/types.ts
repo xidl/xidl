@@ -119,6 +119,22 @@ export interface ServerContext {
   request: Request;
 }
 
+/**
+ * A rejection from HTTP routing or request decoding, before application error
+ * handling. A declared raises(...) response may use the same status.
+ */
+export type ProtocolError =
+  | { kind: 'bad_request'; status: 400; message: string; detail?: unknown }
+  | { kind: 'not_found'; status: 404; message: string }
+  | {
+      kind: 'method_not_allowed';
+      status: 405;
+      allowedMethods: readonly string[];
+      message: string;
+    }
+  | { kind: 'not_acceptable'; status: 406; message: string }
+  | { kind: 'unsupported_media_type'; status: 415; message: string };
+
 export interface ServerOptions {
   authorize?: (
     request: Request,
@@ -126,6 +142,11 @@ export interface ServerOptions {
     context: ServerContext,
   ) => Awaitable<void>;
   codecs?: Record<string, HttpCodec>;
+  /** Replace a framework rejection. Operation fixed headers and version Vary still apply. */
+  onProtocolError?: (
+    error: ProtocolError,
+    request: Request,
+  ) => Awaitable<Response>;
 }
 
 export interface NextRouteContext {

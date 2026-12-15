@@ -69,7 +69,10 @@ export async function executeOperation<
     if (!failure) {
       throw error;
     }
-    response = failure.response();
+    response =
+      failure instanceof RequestFailure && options.onProtocolError
+        ? await options.onProtocolError(failure.toProtocolError(), request)
+        : failure.response();
   }
   if (!operation.response.fixedHeaders) {
     return response;

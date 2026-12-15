@@ -27,6 +27,7 @@ export type {
   OperationRequestSpec,
   OperationResponseSpec,
   PathBinding,
+  ProtocolError,
   RequestBodySpec,
   RequestValueBinding,
   RouteParams,

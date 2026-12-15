@@ -345,3 +345,28 @@ test('Next params remain decoded and rejected parameter promises propagate', asy
     error => error === failure,
   );
 });
+
+test('Next.js forwards validation details and applies fixed headers to a replacement', async () => {
+  const handler = createNextRoute(
+    {
+      ...getUser,
+      response: { ...getUser.response, fixedHeaders: { 'X-Version': 'v2' } },
+    },
+    { createUser: () => assert.fail(), getUser: () => assert.fail() },
+    {
+      onProtocolError(error) {
+        assert.equal(error.kind, 'bad_request');
+        assert.equal(error.status, 400);
+        assert.equal(error.message, 'invalid request');
+        assert(Array.isArray(error.detail) && error.detail.length > 0);
+        return new Response('invalid id', { status: 422 });
+      },
+    },
+  );
+  const response = await handler(new Request('http://test/users/invalid'), {
+    params: Promise.resolve({ id: 'invalid' }),
+  });
+  assert.equal(response.status, 422);
+  assert.equal(response.headers.get('X-Version'), 'v2');
+  assert.equal(await response.text(), 'invalid id');
+});

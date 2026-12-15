@@ -196,7 +196,7 @@ test('NDJSON producer failures retain their stream type and use legal HTTP error
     security: [],
   });
   let typedFailures = 0;
-  const serve = createRouter([operation], {
+  const service: Service = {
     async import(items) {
       try {
         await collect(items);
@@ -205,7 +205,14 @@ test('NDJSON producer failures retain their stream type and use legal HTTP error
         throw error;
       }
     },
-  });
+  };
+  const request = (line: string) =>
+    new Request('http://test/import', {
+      body: `${line}\n`,
+      headers: { 'Content-Type': 'application/x-ndjson' },
+      method: 'POST',
+    });
+  const serve = createRouter([operation], service);
   for (const [status, expected] of [
     [0, 400],
     [200, 400],
@@ -214,15 +221,25 @@ test('NDJSON producer failures retain their stream type and use legal HTTP error
     [999, 400],
   ]) {
     const frame = JSON.stringify({ error: { body: null, status }, t: 'error' });
-    const response = await serve(
-      new Request('http://test/import', {
-        body: `${frame}\n`,
-        headers: { 'Content-Type': 'application/x-ndjson' },
-        method: 'POST',
-      }),
-    );
+    const response = await serve(request(frame));
     assert.equal(response.status, expected, `producer status ${status}`);
     assert.equal((await response.json()).code, expected);
   }
   assert.equal(typedFailures, 5);
+
+  const custom = createRouter([operation], service, {
+    onProtocolError: error => new Response(error.kind, { status: 422 }),
+  });
+  const malformed = await custom(request('{'));
+  assert.equal(malformed.status, 422);
+  assert.equal(await malformed.text(), 'bad_request');
+  for (const status of [400, 409, 415]) {
+    const frame = JSON.stringify({ error: { body: null, status }, t: 'error' });
+    const producer = await custom(request(frame));
+    assert.equal(producer.status, status);
+    assert.deepEqual(await producer.json(), {
+      code: status,
+      msg: 'NDJSON producer failed',
+    });
+  }
 });

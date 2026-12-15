@@ -235,6 +235,10 @@ test('createRouter enforces Accept headers', async () => {
   );
 
   assert.equal(response.status, 406);
+  assert.deepEqual(await response.json(), {
+    code: 406,
+    msg: 'not acceptable: expected application/json',
+  });
 });
 
 test('createRouter enforces request content types', async () => {
@@ -247,6 +251,10 @@ test('createRouter enforces request content types', async () => {
   );
 
   assert.equal(response.status, 415);
+  assert.deepEqual(await response.json(), {
+    code: 415,
+    msg: 'unsupported request content type: text/plain',
+  });
 });
 
 test('createRouter falls back to primitive return values', async () => {
