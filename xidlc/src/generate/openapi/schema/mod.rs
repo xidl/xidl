@@ -161,10 +161,6 @@ fn integer_schema(value: &hir::IntegerType) -> RefOr<Schema> {
     RefOr::T(Schema::from(object))
 }
 
-pub(crate) fn error_schema_ref() -> RefOr<Schema> {
-    schema_ref("Error")
-}
-
 pub(crate) fn schema_ref(name: &str) -> RefOr<Schema> {
     RefOr::Ref(Ref::from_schema_name(name))
 }

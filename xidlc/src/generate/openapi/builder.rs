@@ -1,71 +1,96 @@
+use super::context::OpenApiContext;
 use super::operation::MethodInfo;
-use super::schema::error_schema_ref;
+use super::schema::schema_ref;
 use crate::openapi::header::Header;
 use crate::openapi::response::ResponseBuilder;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
-use crate::openapi::{Content, RefOr, ResponsesBuilder};
+use crate::openapi::{Content, PathItem, RefOr, Responses, ResponsesBuilder};
 
-pub(crate) fn build_operation(method: &MethodInfo) -> crate::openapi::path::Operation {
-    let mut responses = ResponsesBuilder::new();
-    let reason = method
-        .response_status
-        .parse::<http::StatusCode>()
-        .ok()
-        .and_then(|status| status.canonical_reason())
-        .unwrap_or("Success");
-    let mut ok_response = ResponseBuilder::new().description(reason);
-    if !method.representations.is_empty() {
-        // `@http` union: one content entry per negotiated representation.
-        for representation in &method.representations {
+impl OpenApiContext {
+    /// Builds a path or webhook and registers only the schemas its responses use.
+    pub(super) fn build_path_item(&mut self, method: &MethodInfo) -> PathItem {
+        let mut responses = ResponsesBuilder::new();
+        let reason = method
+            .response_status
+            .parse::<http::StatusCode>()
+            .ok()
+            .and_then(|status| status.canonical_reason())
+            .unwrap_or("Success");
+        let mut ok_response = ResponseBuilder::new().description(reason);
+        if !method.representations.is_empty() {
+            // `@http` union: one content entry per negotiated representation.
+            for representation in &method.representations {
+                ok_response = ok_response.content(
+                    &representation.content_type,
+                    Content::new(Some::<RefOr<Schema>>(representation.schema.clone())),
+                );
+            }
+        } else if let Some(schema) = &method.response_schema {
             ok_response = ok_response.content(
-                &representation.content_type,
-                Content::new(Some::<RefOr<Schema>>(representation.schema.clone())),
-            );
-        }
-    } else if let Some(schema) = &method.response_schema {
-        ok_response = ok_response.content(
-            &method.response_content_type,
-            Content::new(Some::<RefOr<Schema>>(schema.clone())),
-        );
-    }
-    for (name, schema) in &method.response_headers {
-        ok_response = ok_response.header(name.clone(), Header::new(schema.clone()));
-    }
-    responses = responses.response(method.response_status.clone(), ok_response.build());
-    // Declared `raises(...)` responses win over the generic defaults below.
-    let mut declared_statuses = std::collections::HashSet::new();
-    for exception in &method.raises {
-        let mut response = ResponseBuilder::new().description(exception.description.clone());
-        for (name, schema) in &exception.headers {
-            response = response.header(name.clone(), Header::new(schema.clone()));
-        }
-        if let Some(schema) = &exception.schema {
-            response = response.content(
-                "application/json",
+                &method.response_content_type,
                 Content::new(Some::<RefOr<Schema>>(schema.clone())),
             );
         }
-        declared_statuses.insert(exception.status.clone());
-        responses = responses.response(exception.status.clone(), response.build());
-    }
-    if !method.parameters.is_empty() || method.request_body.is_some() {
-        responses = add_error_response(responses, "400", "Bad Request", &declared_statuses);
-    }
-    if method
-        .security
-        .as_ref()
-        .is_some_and(|reqs| !reqs.is_empty())
-    {
-        responses = add_error_response(responses, "401", "Unauthorized", &declared_statuses);
-    }
-    responses = add_error_response(
-        responses,
-        "500",
-        "Internal Server Error",
-        &declared_statuses,
-    );
+        for (name, schema) in &method.response_headers {
+            ok_response = ok_response.header(name.clone(), Header::new(schema.clone()));
+        }
+        responses = responses.response(method.response_status.clone(), ok_response.build());
+        for exception in &method.raises {
+            let mut response = ResponseBuilder::new().description(exception.description.clone());
+            for (name, schema) in &exception.headers {
+                response = response.header(name.clone(), Header::new(schema.clone()));
+            }
+            if let Some(schema) = &exception.schema {
+                response = response.content(
+                    "application/json",
+                    Content::new(Some::<RefOr<Schema>>(schema.clone())),
+                );
+            }
+            responses = responses.response(exception.status.clone(), response.build());
+        }
+        let mut responses = responses.build();
+        if !method.parameters.is_empty() || method.request_body.is_some() {
+            self.add_default_error(&mut responses, "400", "Bad Request");
+        }
+        if method
+            .security
+            .as_ref()
+            .is_some_and(|reqs| !reqs.is_empty())
+        {
+            self.add_default_error(&mut responses, "401", "Unauthorized");
+        }
+        self.add_default_error(&mut responses, "500", "Internal Server Error");
 
-    let mut responses = responses.build();
+        PathItem::new(
+            method.http_method.clone(),
+            build_operation(method, responses),
+        )
+    }
+
+    fn add_default_error(&mut self, responses: &mut Responses, status: &str, description: &str) {
+        const NAME: &str = "Error";
+        // Declared exceptions win. Only a missing response needs the shared schema.
+        let std::collections::btree_map::Entry::Vacant(slot) =
+            responses.responses.entry(status.to_owned())
+        else {
+            return;
+        };
+        self.schemas
+            .entry(NAME.to_owned())
+            .or_insert_with(build_error_schema);
+        slot.insert(RefOr::T(
+            ResponseBuilder::new()
+                .description(description)
+                .content("application/json", Content::new(Some(schema_ref(NAME))))
+                .build(),
+        ));
+    }
+}
+
+fn build_operation(
+    method: &MethodInfo,
+    mut responses: Responses,
+) -> crate::openapi::path::Operation {
     if let Some((name, schema)) = &method.version_response_header {
         for response in responses.responses.values_mut() {
             if let RefOr::T(response) = response {
@@ -112,25 +137,7 @@ pub(crate) fn build_operation(method: &MethodInfo) -> crate::openapi::path::Oper
     operation.build()
 }
 
-fn add_error_response(
-    responses: ResponsesBuilder,
-    status: &str,
-    description: &str,
-    declared: &std::collections::HashSet<String>,
-) -> ResponsesBuilder {
-    if declared.contains(status) {
-        return responses;
-    }
-    responses.response(
-        status,
-        ResponseBuilder::new()
-            .description(description)
-            .content("application/json", Content::new(Some(error_schema_ref())))
-            .build(),
-    )
-}
-
-pub(crate) fn build_error_schema() -> RefOr<Schema> {
+fn build_error_schema() -> RefOr<Schema> {
     RefOr::T(Schema::from(
         ObjectBuilder::new()
             .schema_type(Type::Object)
