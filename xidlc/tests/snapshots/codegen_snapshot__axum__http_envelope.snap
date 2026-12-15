@@ -761,14 +761,17 @@ where
         let mut resp = match svc.get_file(key).await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };
                 let tags_wire: Vec<String> = {
+                    #[allow(clippy::clone_on_copy)]
                     let tags = ::core::clone::Clone::clone(&resp_value.tags);
                     tags
                 };
                 let cached_wire: bool = {
+                    #[allow(clippy::clone_on_copy)]
                     let cached = ::core::clone::Clone::clone(&resp_value.cached);
                     cached
                 };
@@ -936,14 +939,17 @@ where
         let mut resp = match svc.head_file(key).await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };
                 let size_wire: u64 = {
+                    #[allow(clippy::clone_on_copy)]
                     let size = ::core::clone::Clone::clone(&resp_value.size);
                     size
                 };
                 let cached_wire: bool = {
+                    #[allow(clippy::clone_on_copy)]
                     let cached = ::core::clone::Clone::clone(&resp_value.cached);
                     cached
                 };

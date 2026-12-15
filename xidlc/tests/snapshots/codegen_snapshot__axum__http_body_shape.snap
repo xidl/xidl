@@ -399,6 +399,7 @@ where
         let mut resp = match svc.document().await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };
@@ -466,14 +467,17 @@ where
         let mut resp = match svc.scalar().await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };
                 let count_wire: u32 = {
+                    #[allow(clippy::clone_on_copy)]
                     let count = ::core::clone::Clone::clone(&resp_value.count);
                     count
                 };
                 let cached_wire: bool = {
+                    #[allow(clippy::clone_on_copy)]
                     let cached = ::core::clone::Clone::clone(&resp_value.cached);
                     cached
                 };
@@ -576,6 +580,7 @@ where
         let mut resp = match svc.rename(document).await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };
@@ -643,6 +648,7 @@ where
         let mut resp = match svc.output().await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };

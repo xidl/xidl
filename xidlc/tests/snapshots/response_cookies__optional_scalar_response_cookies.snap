@@ -166,18 +166,22 @@ where
         let mut resp = match svc.read().await {
             Ok(resp_value) => {
                 let bookmark_wire: Option<String> = {
+                    #[allow(clippy::clone_on_copy)]
                     let bookmark = ::core::clone::Clone::clone(&resp_value.bookmark);
                     bookmark
                 };
                 let consent_wire: Option<bool> = {
+                    #[allow(clippy::clone_on_copy)]
                     let consent = ::core::clone::Clone::clone(&resp_value.consent);
                     consent
                 };
                 let revision_wire: Option<i64> = {
+                    #[allow(clippy::clone_on_copy)]
                     let revision = ::core::clone::Clone::clone(&resp_value.revision);
                     revision
                 };
                 let preference_wire: Option<__xidl_out_Catalog::Preference> = {
+                    #[allow(clippy::clone_on_copy)]
                     let preference = ::core::clone::Clone::clone(&resp_value.preference);
                     preference.map(|value| value.into())
                 };
@@ -332,6 +336,7 @@ where
         let mut resp = match svc.remember().await {
             Ok(resp_value) => {
                 let bookmark_wire: Option<String> = {
+                    #[allow(clippy::clone_on_copy)]
                     let bookmark = ::core::clone::Clone::clone(&resp_value.bookmark);
                     bookmark
                 };

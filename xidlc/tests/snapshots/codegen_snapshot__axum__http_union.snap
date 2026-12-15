@@ -485,6 +485,7 @@ where
         let mut resp = match svc.get_file(path).await {
             Ok(resp_value) => {
                 let etag_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let etag = ::core::clone::Clone::clone(&resp_value.etag);
                     etag
                 };

@@ -69,7 +69,7 @@ impl Markdown<'_> {
             })
             .collect::<Result<Vec<_>>>()?;
         let mut output = String::new();
-        pulldown_cmark_to_cmark::cmark(events.into_iter(), &mut output, Self::options())?;
+        pulldown_cmark_to_cmark::cmark(events, &mut output, Self::options())?;
         Ok(output)
     }
 

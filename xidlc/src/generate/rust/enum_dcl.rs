@@ -45,7 +45,7 @@ impl RustRender for hir::EnumDcl {
             })
             .collect::<Vec<_>>();
         if !has_default {
-            if let Some(v) = members.iter_mut().next() {
+            if let Some(v) = members.first_mut() {
                 if let Some(object) = v.as_object_mut() {
                     object.insert("is_default".into(), true.into());
                 }

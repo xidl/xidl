@@ -64,7 +64,7 @@ tokio-tungstenite = { version = "0.29.0" }
 tsv_ts = { version = "0.8.0", default-features = false }
 
 [workspace.lints.clippy]
-collapsible-if = "allow"
+collapsible_if = "allow"
 if_same_then_else = "allow"
 single_element_loop = "allow"
 

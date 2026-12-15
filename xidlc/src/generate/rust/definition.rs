@@ -101,7 +101,7 @@ impl<'a> DefinitionRenderContext<'a> {
                 }
                 other => {
                     let rendered = self.render_definition(other)?;
-                    out.extend(rendered.source.into_iter());
+                    out.extend(rendered.source);
                 }
             }
         }
