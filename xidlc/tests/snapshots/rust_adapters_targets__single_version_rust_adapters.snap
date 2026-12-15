@@ -1,6 +1,5 @@
 ---
 source: xidlc/tests/rust_adapters_targets.rs
-assertion_line: 32
 expression: "&files[0].1"
 ---
 /// Pure version projections. The application owns routing and side effects.
@@ -9,7 +8,8 @@ expression: "&files[0].1"
     unused_variables,
     non_snake_case,
     non_camel_case_types,
-    deprecated
+    deprecated,
+    clippy::clone_on_copy
 )]
 pub mod version_adapters {
     use super::only;
