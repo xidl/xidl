@@ -1,4 +1,4 @@
-//! Types and a small synchronous RPC contract for xidlc codegen plugins.
+//! Types and a small synchronous RPC contract for xidlc codegen and lint plugins.
 //!
 //! This replaces the former generated JSON-RPC scaffolding. The wire protocol
 //! is newline-delimited JSON, strictly request/response (one in flight):
@@ -15,6 +15,12 @@
 //!
 //! External plugins speak this protocol on stdio (`xidl-<lang>` child process).
 //! Built-in generators implement [`Codegen`] and are called directly in-process.
+
+mod lint;
+mod utils;
+
+pub use lint::{LintDiagnostic, LintParams, Linter};
+pub use utils::{serve_linter_stdio, serve_linter_stdio_dyn, serve_stdio, serve_stdio_dyn};
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
@@ -397,55 +403,24 @@ fn dispatch(handler: &dyn Codegen, request: RpcRequest) -> RpcResponse {
             }),
         other => Err(RpcError::method_not_found(other)),
     };
-    match outcome {
-        Ok(result) => RpcResponse {
-            id: request.id,
-            result: Some(result),
-            error: None,
-        },
-        Err(error) => RpcResponse {
-            id: request.id,
-            result: None,
-            error: Some(error),
-        },
-    }
+    RpcResponse::from_result(request.id, outcome)
 }
 
-/// Serve [`Codegen`] on stdin/stdout using the NDJSON protocol.
-///
-/// Used by external plugin binaries (`xidl-<lang>`).
-pub fn serve_stdio(handler: impl Codegen + Send + 'static) -> std::io::Result<()> {
-    serve_stdio_dyn(Box::new(handler))
-}
-
-/// Object-safe variant of [`serve_stdio`].
-pub fn serve_stdio_dyn(handler: Box<dyn Codegen + Send>) -> std::io::Result<()> {
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let mut reader = stdin.lock();
-    let mut writer = stdout.lock();
-    let mut line = String::new();
-    loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 {
-            break;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let response = match serde_json::from_str::<RpcRequest>(trimmed) {
-            Ok(request) => dispatch(handler.as_ref(), request),
-            Err(err) => RpcResponse {
-                id: 0,
-                result: None,
-                error: Some(RpcError::from(err)),
+impl RpcResponse {
+    fn from_result(id: u64, outcome: Result<serde_json::Value, RpcError>) -> Self {
+        match outcome {
+            Ok(result) => Self {
+                id,
+                result: Some(result),
+                error: None,
             },
-        };
-        writeln!(writer, "{}", serde_json::to_string(&response)?)?;
-        writer.flush()?;
+            Err(error) => Self {
+                id,
+                result: None,
+                error: Some(error),
+            },
+        }
     }
-    Ok(())
 }
 
 /// Client half of the NDJSON protocol, talking to an external plugin child
@@ -458,6 +433,10 @@ pub struct PluginClient {
 }
 
 impl PluginClient {
+    pub(crate) fn get_engine_version(&mut self) -> Result<String, RpcError> {
+        self.call("get_engine_version", serde_json::Value::Null)
+    }
+
     pub fn spawn(exe: &str) -> Result<Self, RpcError> {
         use std::process::Stdio;
         let mut child = std::process::Command::new(exe)

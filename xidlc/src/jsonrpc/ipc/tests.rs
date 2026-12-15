@@ -103,3 +103,65 @@ fn mismatched_artifact_and_input_variants_return_rpc_error() {
     assert!(rpc_input.clone().try_into_compilation().is_err());
     assert!(rpc_input.try_into_rpc_hir().is_ok());
 }
+
+struct Report;
+
+impl Linter for Report {
+    fn get_engine_version(&self) -> Result<String, RpcError> {
+        Ok("*".to_owned())
+    }
+
+    fn lint(
+        &self,
+        compilation: crate::jsonrpc::CompilationInput,
+    ) -> Result<Vec<LintDiagnostic>, RpcError> {
+        assert_eq!(compilation.format, crate::jsonrpc::COMPILATION_FORMAT);
+        assert!(compilation.units.is_empty());
+        Ok(vec![LintDiagnostic {
+            unit_id: "app".into(),
+            code: "sample".into(),
+            severity: xidl_parser::diagnostic::Severity::Warning,
+            message: "detail".into(),
+            span: Some(1..4),
+            location: None,
+            suggestion: None,
+        }])
+    }
+}
+
+#[test]
+fn linter_accepts_ndjson_and_preserves_request_ids() -> Result<(), Box<dyn std::error::Error>> {
+    let input = br#"
+        {"id":1,"method":"get_engine_version"}
+        not-json
+        {"id":2,"method":"lint","params":{}}
+        {"id":3,"method":"generate"}
+        {"id":4,"method":"lint","params":{"compilation":{"format":1,"units":[]}}}
+    "#;
+    let mut output = Vec::new();
+    utils::serve(input.as_slice(), &mut output, |request| {
+        request.dispatch_lint(&Report)
+    })?;
+    let rows = serde_json::Deserializer::from_slice(&output)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0], serde_json::json!({"id":1,"result":"*"}));
+    for (row, id) in rows[1..4].iter().zip([0, 2, 3]) {
+        assert_eq!(row["id"], id);
+        assert!(row["error"]["message"].is_string());
+        assert!(row.get("result").is_none());
+    }
+    assert_eq!(rows[4]["id"], 4);
+    let finding = &rows[4]["result"][0];
+    assert_eq!(
+        finding,
+        &serde_json::json!({
+            "unit_id":"app","code":"sample","severity":"warning","message":"detail",
+            "span":{"start":1,"end":4}
+        })
+    );
+    let decoded: LintDiagnostic = serde_json::from_value(finding.clone())?;
+    assert_eq!(serde_json::to_value(decoded)?, *finding);
+    Ok(())
+}

@@ -1,4 +1,4 @@
-//! Opt-in whole-compilation generation, reusing the ordinary semantic stage.
+//! Build the same whole-compilation input for generators and external linters.
 
 use super::File;
 use super::properties::GenerationProperties;
@@ -14,13 +14,13 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use xidl_parser::hir::ParserProperties;
 
-pub(super) struct CompilationGeneration<'a> {
+pub(crate) struct CompilationBuilder<'a> {
     lang: &'a str,
     roots: BTreeSet<PathBuf>,
 }
 
-impl<'a> CompilationGeneration<'a> {
-    pub(super) fn new(lang: &'a str, roots: &[PathBuf]) -> IdlcResult<Self> {
+impl<'a> CompilationBuilder<'a> {
+    pub(crate) fn new(lang: &'a str, roots: &[PathBuf]) -> IdlcResult<Self> {
         let roots = roots
             .iter()
             .map(std::fs::canonicalize)
@@ -34,15 +34,7 @@ impl<'a> CompilationGeneration<'a> {
         props: ParserProperties,
         sessions: &mut SessionPool,
     ) -> IdlcResult<Vec<File>> {
-        let units = graph
-            .units()
-            .iter()
-            .map(|unit| self.compile_unit(graph, unit, props.clone()))
-            .collect::<IdlcResult<Vec<_>>>()?;
-        let compilation = CompilationInput {
-            format: COMPILATION_FORMAT,
-            units,
-        };
+        let compilation = self.build(graph, &props)?;
         let mut lease = sessions.checkout(self.lang)?;
         let artifacts = lease
             .session_mut()?
@@ -65,6 +57,22 @@ impl<'a> CompilationGeneration<'a> {
                 )),
             })
             .collect()
+    }
+
+    pub(crate) fn build(
+        &self,
+        graph: &UnitGraph,
+        props: &ParserProperties,
+    ) -> IdlcResult<CompilationInput> {
+        let units = graph
+            .units()
+            .iter()
+            .map(|unit| self.compile_unit(graph, unit, props.clone()))
+            .collect::<IdlcResult<Vec<_>>>()?;
+        Ok(CompilationInput {
+            format: COMPILATION_FORMAT,
+            units,
+        })
     }
 
     fn compile_unit(

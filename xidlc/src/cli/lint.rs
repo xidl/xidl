@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
@@ -8,7 +9,11 @@ use xidl_parser::parser::FsIncludeResolver;
 use xidl_parser::pipeline::{DiagnoseOptions, HirProjectionKind, Pipeline};
 
 use crate::diagnostic::DiagnosticDisplay;
+use crate::driver::{CompilationBuilder, LinterSession};
 use crate::error::{IdlcError, IdlcResult};
+use crate::jsonrpc::LintParams;
+use crate::library::{LibraryLoader, MOUNT_PROPERTY, include_resolver};
+use crate::units::{ImportError, UnitGraph};
 
 #[derive(Debug, Args)]
 pub(super) struct ArgsLint {
@@ -21,6 +26,9 @@ pub(super) struct ArgsLint {
     /// Protocol rule set to validate (implies `--full`).
     #[arg(long, value_enum)]
     protocol: Option<LintProtocol>,
+    /// Run an external xidl-<name> linter after full checks. Repeat to run several in order.
+    #[arg(long = "plugin", value_name = "NAME")]
+    plugins: Vec<String>,
     /// IDL source files to check.
     #[arg(required = true, num_args = 1..)]
     files: Vec<PathBuf>,
@@ -50,12 +58,15 @@ impl LintProtocol {
 
 impl ArgsLint {
     pub(super) fn execute(self) -> IdlcResult<()> {
+        if !self.plugins.is_empty() {
+            return self.lint_with_plugins();
+        }
         let mut failed = false;
         let mut resolver = FsIncludeResolver;
         let run_full = self.full || self.protocol.is_some();
-        for file in self.files {
+        for file in &self.files {
             let filename = file.display().to_string();
-            let source = match std::fs::read_to_string(&file) {
+            let source = match std::fs::read_to_string(file) {
                 Ok(source) => source,
                 Err(error) => {
                     eprintln!("{filename}: {error}");
@@ -64,7 +75,7 @@ impl ArgsLint {
                 }
             };
             let diagnostics = if run_full {
-                let mut options = DiagnoseOptions::new(&file);
+                let mut options = DiagnoseOptions::new(file);
                 if let Some(protocol) = self.protocol {
                     options = options.with_protocol(protocol.into_kind());
                 }
@@ -79,9 +90,81 @@ impl ArgsLint {
                     }
                 }
             };
-            for diagnostic in diagnostics.as_slice() {
+            failed |= self.report(&filename, &source, &diagnostics);
+        }
+        if failed {
+            Err(IdlcError::LintFailed)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn report(&self, filename: &str, source: &str, diagnostics: &DiagnosticBag) -> bool {
+        for diagnostic in diagnostics.as_slice() {
+            DiagnosticDisplay::new(filename, source, diagnostic).print();
+        }
+        diagnostics.has_errors() || (self.deny.is_some() && !diagnostics.as_slice().is_empty())
+    }
+
+    fn lint_with_plugins(&self) -> IdlcResult<()> {
+        let resolved = LibraryLoader::new().resolve(&self.files)?;
+        resolved.check_compiler()?;
+        let graph = match UnitGraph::build(resolved.files(), resolved.mounts()) {
+            Ok(graph) => graph,
+            Err(ImportError::Diagnostics {
+                path,
+                source,
+                diagnostics,
+            }) => {
+                for diagnostic in &diagnostics {
+                    DiagnosticDisplay::new(&path.to_string_lossy(), &source, diagnostic).print();
+                }
+                return Err(IdlcError::LintFailed);
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let mut resolver = include_resolver(resolved.mounts());
+        let mut failed = false;
+        let mut invalid = false;
+        let mut sources = HashMap::new();
+        for unit in graph.units() {
+            let mut options =
+                DiagnoseOptions::new(unit.file()).with_integer_imports(graph.integer_imports(unit));
+            if let Some(protocol) = self.protocol {
+                options = options.with_protocol(protocol.into_kind());
+            }
+            let diagnostics =
+                Pipeline::diagnose_typed_ast(unit.typed_ast().clone(), options, &mut *resolver);
+            let filename = unit.file().to_string_lossy();
+            failed |= self.report(&filename, unit.source(), &diagnostics);
+            invalid |= diagnostics.has_errors();
+            sources.insert(unit.prefix(), (filename, unit.source()));
+        }
+        if invalid {
+            return Err(IdlcError::LintFailed);
+        }
+
+        let mut properties = HashMap::new();
+        if !resolved.mounts().is_empty() {
+            properties.insert(MOUNT_PROPERTY.to_owned(), resolved.mount_property());
+        }
+        let hir_kind = match self.protocol.unwrap_or(LintProtocol::Rpc).into_kind() {
+            HirProjectionKind::Http => "http",
+            HirProjectionKind::JsonRpc => "jsonrpc",
+            HirProjectionKind::Rpc => "rpc",
+        };
+        properties.insert("hir_kind".into(), hir_kind.into());
+        let compilation =
+            CompilationBuilder::new("lint", resolved.files())?.build(&graph, &properties)?;
+        let params = LintParams { compilation };
+        for name in &self.plugins {
+            for diagnostic in LinterSession::spawn(name)?.lint(&params)? {
+                let (filename, source) = sources
+                    .get(diagnostic.unit_id.as_str())
+                    .map(|(file, source)| (file.as_ref(), *source))
+                    .unwrap_or((&diagnostic.unit_id, ""));
                 failed |= diagnostic.severity == Severity::Error || self.deny.is_some();
-                DiagnosticDisplay::new(&filename, &source, diagnostic).print();
+                DiagnosticDisplay::from_lint(filename, source, &diagnostic).print();
             }
         }
         if failed {
