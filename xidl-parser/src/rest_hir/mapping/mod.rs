@@ -109,24 +109,65 @@ pub struct HttpMappingInput<'a> {
 
 /// Builds the concrete HTTP request and response mapping for one operation.
 pub fn build_http_mapping(input: HttpMappingInput<'_>) -> HttpOperationHttpMapping {
-    let HttpMappingInput {
-        method,
-        stream,
-        request_content_type,
-        response_content_type,
-        request_params,
-        response_params,
-        return_type,
-    } = input;
-    HttpOperationHttpMapping {
-        request: build_request_mapping(stream, request_content_type, request_params),
-        response: build_response_mapping(ResponseMappingInput {
+    input.build(None)
+}
+
+impl HttpMappingInput<'_> {
+    pub(super) fn for_operation(
+        self,
+        op: &hir::OpDcl,
+        upgrade: bool,
+    ) -> RestHirResult<HttpOperationHttpMapping> {
+        let Some(status) =
+            crate::http_annotations::StatusSite::Operation.read(&op.annotations, &op.ident)?
+        else {
+            return Ok(self.build(None));
+        };
+        let ident = &op.ident;
+        if upgrade || self.stream.kind == Some(HttpStreamKind::Bidi) {
+            return Err(format!(
+                "operation '{ident}': @http success status cannot replace an upgrade handshake"
+            ));
+        }
+        if self.method == HttpMethod::Head && status != 200 {
+            return Err(format!(
+                "operation '{ident}': HEAD requires HTTP 200, got {status}"
+            ));
+        }
+        let server_stream = self.stream.kind == Some(HttpStreamKind::Server);
+        let mapping = self.build(Some(status));
+        if matches!(status, 204 | 205)
+            && (server_stream
+                || !matches!(mapping.response.body.shape, HttpResponseBodyShape::Empty))
+        {
+            return Err(format!(
+                "operation '{ident}': HTTP {status} cannot carry a response body"
+            ));
+        }
+        Ok(mapping)
+    }
+
+    fn build(self, status: Option<u16>) -> HttpOperationHttpMapping {
+        let HttpMappingInput {
             method,
             stream,
-            content_type: response_content_type,
-            params: response_params,
+            request_content_type,
+            response_content_type,
+            request_params,
+            response_params,
             return_type,
-        }),
+        } = self;
+        HttpOperationHttpMapping {
+            request: build_request_mapping(stream, request_content_type, request_params),
+            response: build_response_mapping(ResponseMappingInput {
+                method,
+                status,
+                stream,
+                content_type: response_content_type,
+                params: response_params,
+                return_type,
+            }),
+        }
     }
 }
 

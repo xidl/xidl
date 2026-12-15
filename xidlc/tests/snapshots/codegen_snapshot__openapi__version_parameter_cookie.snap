@@ -293,7 +293,7 @@ openapi_version_parameter_cookie.v1.json
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {
@@ -571,7 +571,7 @@ openapi_version_parameter_cookie.v1.json
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {
@@ -962,7 +962,7 @@ openapi_version_parameter_cookie.v2.json
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {
@@ -1240,7 +1240,7 @@ openapi_version_parameter_cookie.v2.json
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {

@@ -26,6 +26,7 @@ struct VersionHeaderTemplate<'a> {
 #[derive(Serialize)]
 struct ServerRouteTemplate<'a> {
     gin_method: &'static str,
+    response_status: &'a str,
     pattern: String,
     cors_mw: Option<String>,
     version_header: Option<VersionHeaderTemplate<'a>>,
@@ -122,6 +123,7 @@ fn build_route_template<'a>(
 
     Ok(ServerRouteTemplate {
         gin_method,
+        response_status: &method.response_status,
         pattern: definition::go_pattern_path(path),
         cors_mw,
         version_header,

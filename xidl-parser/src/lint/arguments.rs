@@ -219,13 +219,16 @@ impl AnnotationDefinition {
                 args.location()?;
                 args.strings()
             }
-            ArgumentShape::Http if site == Site::Exception => {
+            ArgumentShape::Http if matches!(site, Site::Operation | Site::Exception) => {
                 args.single(&["status"], false)?;
-                crate::http_annotations::http_exception_status(
-                    &[annotation.clone().into()],
-                    "annotation",
-                )
-                .map(|_| ())
+                let status_site = if site == Site::Operation {
+                    crate::http_annotations::StatusSite::Operation
+                } else {
+                    crate::http_annotations::StatusSite::Exception
+                };
+                status_site
+                    .read(&[annotation.clone().into()], "annotation")
+                    .map(|_| ())
             }
             ArgumentShape::Http => args.keys(&[], &[]),
             ArgumentShape::Values if annotation.params.is_some() => Ok(()),

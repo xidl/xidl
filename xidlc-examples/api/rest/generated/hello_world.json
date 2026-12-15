@@ -61,7 +61,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",

@@ -69,3 +69,8 @@
                                         .map_err(|err| xidl_rust_axum::Error::new(500, format!("{err:?}")))?
                                     }
                                     {% endif %};
+{% if method.response_status != "200" and method.response_render_kind in ["byte_stream", "sse_stream"] %}
+    if resp.status().is_success() {
+        *resp.status_mut() = ::xidl_rust_axum::axum::http::StatusCode::from_u16({{ method.response_status }}).unwrap();
+    }
+{% endif %}

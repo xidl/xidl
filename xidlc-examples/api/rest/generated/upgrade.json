@@ -13,7 +13,7 @@
         "operationId": "HttpUpgradeService.connect_echo",
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "500": {
             "description": "Internal Server Error",
@@ -46,7 +46,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -89,7 +89,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",

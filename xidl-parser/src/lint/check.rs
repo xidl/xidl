@@ -65,13 +65,23 @@ impl Checker {
     }
 
     pub(super) fn annotations(&mut self, annotations: &[AnnotationAppl], site: Site) {
+        let mut seen_http = false;
+        self.annotations_in_site(annotations, site, &mut seen_http);
+    }
+
+    fn annotations_in_site(
+        &mut self,
+        annotations: &[AnnotationAppl],
+        site: Site,
+        seen_http: &mut bool,
+    ) {
         for annotation in annotations {
-            self.annotation(annotation, site);
-            self.annotations(&annotation.extra, site);
+            self.annotation(annotation, site, seen_http);
+            self.annotations_in_site(&annotation.extra, site, seen_http);
         }
     }
 
-    fn annotation(&mut self, annotation: &AnnotationAppl, site: Site) {
+    fn annotation(&mut self, annotation: &AnnotationAppl, site: Site, seen_http: &mut bool) {
         let span = match &annotation.span {
             Some(span) => span.clone(),
             None if self.selected.is_some() => 0..0,
@@ -94,6 +104,16 @@ impl Checker {
         if let Some(definition) = AnnotationDefinition::lookup(&name) {
             if self.selected.is_some_and(|kind| kind != definition.kind) {
                 return;
+            }
+            if site == Site::Operation
+                && definition.kind == AnnotationKind::Http
+                && std::mem::replace(seen_http, true)
+            {
+                self.diagnostics.push(Diagnostic::error(
+                    DiagnosticCode::BadAnnotationArgs,
+                    span.clone(),
+                    "duplicate @http status on operation".to_string(),
+                ));
             }
             if !definition.allows(site) {
                 self.diagnostics.push(Diagnostic::error(

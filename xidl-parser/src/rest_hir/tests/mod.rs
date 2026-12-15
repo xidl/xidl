@@ -2,6 +2,7 @@ mod collection_presence;
 mod input_types;
 mod publication;
 mod stream_lifecycle;
+mod success_status;
 mod version_parameter;
 
 use std::collections::HashMap;

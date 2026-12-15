@@ -393,7 +393,7 @@ openapi_version_parameter_header.v1.json
         ],
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "X-Version": {
                 "schema": {
@@ -791,7 +791,7 @@ openapi_version_parameter_header.v1.json
         },
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "X-Version": {
                 "schema": {
@@ -1342,7 +1342,7 @@ openapi_version_parameter_header.v2.json
         ],
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "X-Version": {
                 "schema": {
@@ -1740,7 +1740,7 @@ openapi_version_parameter_header.v2.json
         },
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "X-Version": {
                 "schema": {

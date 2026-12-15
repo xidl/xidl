@@ -106,7 +106,7 @@ openapi_http_stream_sse.json
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {

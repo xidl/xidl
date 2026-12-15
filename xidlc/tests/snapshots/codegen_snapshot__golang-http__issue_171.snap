@@ -53,6 +53,7 @@ func RegisterIssue171ReproServiceHandler(r gin.IRouter, svc Issue171ReproService
 			return
 		}
 		req.Payload = body
+		c.Status(204)
 		{
 			_, err := svc.FlattenAny(c.Request.Context(), req)
 			if err != nil {
@@ -69,7 +70,6 @@ func RegisterIssue171ReproServiceHandler(r gin.IRouter, svc Issue171ReproService
 				}
 				return
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 	r.POST("/flatten-struct-with-any", func(c *gin.Context) {
@@ -81,6 +81,7 @@ func RegisterIssue171ReproServiceHandler(r gin.IRouter, svc Issue171ReproService
 			return
 		}
 		req.Payload = body
+		c.Status(204)
 		{
 			_, err := svc.FlattenStructWithAny(c.Request.Context(), req)
 			if err != nil {
@@ -97,7 +98,6 @@ func RegisterIssue171ReproServiceHandler(r gin.IRouter, svc Issue171ReproService
 				}
 				return
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 }

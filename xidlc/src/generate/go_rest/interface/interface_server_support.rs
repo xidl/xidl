@@ -11,7 +11,6 @@ struct UnaryHandlerTemplate<'a> {
     binding: &'static str,
     method_name: &'a str,
     server_error: String,
-    has_response: bool,
     response_write: String,
 }
 
@@ -83,7 +82,6 @@ pub(super) fn render_unary_handler(
             binding,
             method_name: &method.method_name,
             server_error,
-            has_response,
             response_write,
         },
     )?);

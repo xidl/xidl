@@ -402,7 +402,7 @@ openapi_http_annotations.json
         "operationId": "HttpAnnoService.ping",
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "500": {
             "content": {

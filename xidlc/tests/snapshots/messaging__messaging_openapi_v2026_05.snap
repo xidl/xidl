@@ -519,7 +519,7 @@ expression: document
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {
@@ -1153,7 +1153,7 @@ expression: document
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {

@@ -257,7 +257,7 @@ openapi_http_response_shape.json
         "operationId": "HttpResponseShapeService.ping",
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "500": {
             "content": {

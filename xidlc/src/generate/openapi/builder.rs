@@ -7,7 +7,13 @@ use crate::openapi::{Content, RefOr, ResponsesBuilder};
 
 pub(crate) fn build_operation(method: &MethodInfo) -> crate::openapi::path::Operation {
     let mut responses = ResponsesBuilder::new();
-    let mut ok_response = ResponseBuilder::new().description("OK");
+    let reason = method
+        .response_status
+        .parse::<http::StatusCode>()
+        .ok()
+        .and_then(|status| status.canonical_reason())
+        .unwrap_or("Success");
+    let mut ok_response = ResponseBuilder::new().description(reason);
     if !method.representations.is_empty() {
         // `@http` union: one content entry per negotiated representation.
         for representation in &method.representations {

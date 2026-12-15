@@ -325,7 +325,7 @@ impl OperationProjection<'_> {
         };
 
         let signature = mapping::build_operation_signature(op).map_err(parse_err)?;
-        let http = mapping::build_http_mapping(mapping::HttpMappingInput {
+        let http = mapping::HttpMappingInput {
             method,
             stream: &stream,
             request_content_type: request_content_type.as_deref(),
@@ -333,7 +333,9 @@ impl OperationProjection<'_> {
             request_params: &request_params,
             response_params: &response_params,
             return_type: &return_type,
-        });
+        }
+        .for_operation(op, has_upgrade)
+        .map_err(parse_err)?;
         let raises = HttpExceptionRef::for_operation(op, self.module_path, self.exceptions)?;
         let mut operation = HttpOperation {
             meta: HttpOperationMeta {

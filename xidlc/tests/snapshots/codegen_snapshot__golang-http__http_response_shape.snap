@@ -169,6 +169,7 @@ func RegisterHttpResponseShapeServiceHandler(r gin.IRouter, svc HttpResponseShap
 	r.POST("/ping", func(c *gin.Context) {
 
 		req := &HttpResponseShapeServicePingRequest{}
+		c.Status(204)
 		{
 			_, err := svc.Ping(c.Request.Context(), req)
 			if err != nil {
@@ -185,7 +186,6 @@ func RegisterHttpResponseShapeServiceHandler(r gin.IRouter, svc HttpResponseShap
 				}
 				return
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 }

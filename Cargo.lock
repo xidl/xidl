@@ -3783,6 +3783,7 @@ dependencies = [
  "convert_case",
  "crown",
  "glob",
+ "http",
  "include_dir",
  "indexmap",
  "insta",

@@ -38,7 +38,7 @@ gen-typescript-rest = ["gen-typescript"]
 gen-typescript-rest-adapters = ["gen-typescript"]
 gen-go = []
 gen-go-rest = ["gen-go"]
-gen-openapi = []
+gen-openapi = ["dep:http"]
 gen-openrpc = []
 cli = [
   "dep:clap",
@@ -55,6 +55,7 @@ cli = [
 workspace = true
 
 [dependencies]
+http = { workspace = true, optional = true }
 xidl-parser.workspace = true
 serde.workspace = true
 serde_json.workspace = true

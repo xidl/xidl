@@ -20,6 +20,4 @@
     if err := xidlgohttp.GinEncodeBody(c, "{{ method.response_content_type }}", {{ value }}.{{ method.response_body_direct_field }}); err != nil {
         xidlgohttp.GinWriteJSONError(c, http.StatusInternalServerError, http.StatusInternalServerError, err.Error())
     }
-{%- else %}
-    c.Status(http.StatusNoContent)
 {%- endif %}

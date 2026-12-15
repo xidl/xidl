@@ -69,7 +69,7 @@ openapi_struct_skip.json
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "content": {

@@ -190,6 +190,7 @@ func RegisterTestHeaderServiceHandler(r gin.IRouter, svc TestHeaderServiceServic
 			return
 		}
 		req.Name = body
+		c.Status(204)
 		{
 			_, err := svc.CreateUser(c.Request.Context(), req)
 			if err != nil {
@@ -206,7 +207,6 @@ func RegisterTestHeaderServiceHandler(r gin.IRouter, svc TestHeaderServiceServic
 				}
 				return
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 }
