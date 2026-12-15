@@ -165,7 +165,7 @@ pub(crate) fn render_openapi(
     });
     let document = OpenApiBuilder::new()
         .info(InfoBuilder::new().title(title).version(version).build())
-        .paths(ctx.paths.build())
+        .paths(ctx.paths)
         .webhooks(ctx.webhooks)
         .components(Some(components.build()))
         .servers(servers)

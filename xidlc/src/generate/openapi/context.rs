@@ -1,4 +1,3 @@
-use super::builder::{build_error_schema, build_operation};
 use super::naming::{declarator_name, openapi_method_name, scoped_name};
 use super::operation::{MethodInfo, render_http_operation};
 use super::schema::{
@@ -10,11 +9,10 @@ use super::security::register_security_schemes;
 use super::stream::{OpenApiStreamPatch, request_stream_content_type, stream_patch_item_schema};
 use crate::error::{IdlcError, IdlcResult};
 use crate::openapi::RefOr;
-use crate::openapi::path::{ParameterIn, PathItem};
+use crate::openapi::path::{ParameterIn, PathItem, Paths};
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::server::Server;
 use std::collections::BTreeMap;
-use std::mem;
 use xidl_parser::hir;
 use xidl_parser::rest_hir::{HttpOperationPublication, RestHirDocument, semantics::has_annotation};
 
@@ -22,7 +20,7 @@ use xidl_parser::rest_hir::{HttpOperationPublication, RestHirDocument, semantics
 pub(crate) struct OpenApiContext {
     pub(crate) schemas: BTreeMap<String, RefOr<Schema>>,
     pub(crate) security_schemes: BTreeMap<String, crate::openapi::security::SecurityScheme>,
-    pub(crate) paths: crate::openapi::path::PathsBuilder,
+    pub(crate) paths: Paths,
     pub(crate) webhooks: BTreeMap<String, RefOr<PathItem>>,
     pub(crate) info_title: Option<String>,
     pub(crate) info_version: Option<String>,
@@ -239,9 +237,6 @@ impl OpenApiContext {
             self.apply_version_parameter(&mut method, rest_hir);
             self.collect_method(method, op.meta.publication)?;
         }
-        self.schemas
-            .entry("Error".to_string())
-            .or_insert_with(build_error_schema);
         Ok(())
     }
 
@@ -315,21 +310,27 @@ impl OpenApiContext {
                 )));
             }
             self.collect_stream_patches(&method, key, publication)?;
-            self.webhooks.insert(
-                key.clone(),
-                RefOr::T(PathItem::new(
-                    method.http_method.clone(),
-                    build_operation(&method),
-                )),
-            );
+            let item = self.build_path_item(&method);
+            self.webhooks.insert(key.clone(), RefOr::T(item));
             return Ok(());
         }
-        for path in method.paths.clone() {
-            self.collect_stream_patches(&method, &path, publication)?;
-            self.paths = mem::take(&mut self.paths).path(
-                path,
-                PathItem::new(method.http_method.clone(), build_operation(&method)),
-            );
+        for path in &method.paths {
+            // PathItem::merge_operations keeps the first binding across interfaces.
+            // A discarded operation must not register schemas or stream patches.
+            if self
+                .paths
+                .get_path_operation(path, method.http_method.clone())
+                .is_some()
+            {
+                continue;
+            }
+            self.collect_stream_patches(&method, path, publication)?;
+            let item = self.build_path_item(&method);
+            self.paths
+                .paths
+                .entry(path.clone())
+                .or_default()
+                .merge_operations(item);
         }
         Ok(())
     }

@@ -6,24 +6,6 @@ expression: documents
   "openapi_webhook_http.v1.json": {
     "components": {
       "schemas": {
-        "Error": {
-          "properties": {
-            "code": {
-              "type": "integer"
-            },
-            "details": {
-              "type": "object"
-            },
-            "msg": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "code",
-            "msg"
-          ],
-          "type": "object"
-        },
         "v1.Event": {
           "properties": {
             "event_type": {

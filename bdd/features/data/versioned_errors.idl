@@ -1,0 +1,13 @@
+@version enum V { v1, v2 };
+
+@http(400) exception BadRequest { string message; };
+@http(500) exception InternalError { string message; };
+
+interface Items {
+    @get(path = "/items/{id}")
+    string get_item(@path string id) raises(BadRequest, InternalError);
+
+    @added(V::v2)
+    @get(path = "/items")
+    sequence<string> list();
+};
