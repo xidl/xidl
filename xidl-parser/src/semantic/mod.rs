@@ -12,7 +12,7 @@ pub(crate) use constants::IntegerDeclarations;
 pub use constants::{INTEGER_IMPORTS_PROPERTY, IntegerExports, IntegerImports};
 pub(crate) use union_cases::{UnionCaseLabels, UnionWireTags};
 
-pub(crate) use bounds::CollectionBounds;
+pub(crate) use bounds::ContractBounds;
 pub(crate) use inheritance::StructInheritance;
 
 pub(crate) struct Analysis;
@@ -22,7 +22,7 @@ impl Analysis {
         spec: &mut crate::hir::Specification,
         imports: &IntegerImports,
     ) -> ParserResult<()> {
-        CollectionBounds::normalize(spec, imports)?;
+        ContractBounds::normalize(spec, imports)?;
         Self::structure(spec)
     }
 

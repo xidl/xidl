@@ -2011,6 +2011,7 @@ pub enum KnownFormat {
     /// 32 bit unsigned integer.
     UInt32,
     /// 64 bit unsigned integer.
+    #[serde(rename = "uint64")]
     UInt64,
     /// floating point number.
     Float,

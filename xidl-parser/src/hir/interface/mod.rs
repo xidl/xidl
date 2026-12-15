@@ -84,12 +84,30 @@ pub enum OpTypeSpec {
 pub struct ParameterDcls(pub Vec<ParamDcl>);
 
 /// An operation parameter and its binding annotations.
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct ParamDcl {
     pub annotations: Vec<Annotation>,
+    /// Scalar constraints declared on this field, evaluated before projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<Box<FieldConstraints>>,
     pub attr: Option<ParamAttribute>,
     pub ty: TypeSpec,
     pub declarator: SimpleDeclarator,
+}
+
+impl std::fmt::Debug for ParamDcl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut debug = f.debug_struct("ParamDcl");
+        debug.field("annotations", &self.annotations);
+        if let Some(constraints) = &self.constraints {
+            debug.field("constraints", constraints);
+        }
+        debug
+            .field("attr", &self.attr)
+            .field("ty", &self.ty)
+            .field("declarator", &self.declarator)
+            .finish()
+    }
 }
 
 /// A parameter direction such as in, out, or inout.

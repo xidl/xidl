@@ -40,6 +40,9 @@ impl fmt::Debug for StructDcl {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Member {
     pub annotations: Vec<Annotation>,
+    /// Scalar constraints declared on this field, evaluated before projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<Box<FieldConstraints>>,
     pub ty: TypeSpec,
     pub ident: Vec<Declarator>,
     pub default: Option<Default>,
@@ -66,6 +69,9 @@ impl fmt::Debug for Member {
         // debug shape so stored snapshots describe only flagged members.
         if self.references_deprecated {
             debug.field("references_deprecated", &true);
+        }
+        if let Some(constraints) = &self.constraints {
+            debug.field("constraints", constraints);
         }
         debug.finish()
     }
@@ -140,10 +146,12 @@ impl From<crate::typed_ast::StructDef> for StructDcl {
 
 impl From<crate::typed_ast::Member> for Member {
     fn from(value: crate::typed_ast::Member) -> Self {
+        let constraints = FieldConstraints::declared(&value.annotations);
         let annotations = expand_annotations(value.annotations);
         let field_id = annotation_id_value(&annotations);
         Self {
             annotations,
+            constraints,
             ty: value.ty.into(),
             ident: value.ident.0.into_iter().map(Into::into).collect(),
             default: value.default.map(Into::into),

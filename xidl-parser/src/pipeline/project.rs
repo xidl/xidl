@@ -94,7 +94,7 @@ impl Pipeline {
         mut spec: Specification,
         imports: &semantic::IntegerImports,
     ) -> ParserResult<Specification> {
-        semantic::CollectionBounds::normalize(&mut spec, imports)?;
+        semantic::ContractBounds::normalize(&mut spec, imports)?;
         semantic::Analysis::structure(&mut spec)?;
         Ok(spec)
     }

@@ -33,7 +33,7 @@ impl IntegerKind {
 /// An integer expression value, including unsigned 64-bit intermediates.
 #[derive(Clone, Copy)]
 pub(super) struct Integer {
-    value: i128,
+    pub(super) value: i128,
     kind: IntegerKind,
 }
 

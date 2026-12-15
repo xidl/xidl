@@ -13,6 +13,7 @@ fn builtin(name: &str, raw: &str) -> Annotation {
 
 fn string_param(name: &str, annotations: Vec<Annotation>, attr: Option<&str>) -> ParamDcl {
     ParamDcl {
+        constraints: None,
         annotations,
         attr: attr.map(|value| ParamAttribute(value.to_string())),
         ty: TypeSpec::StringType(StringType { bound: None }),

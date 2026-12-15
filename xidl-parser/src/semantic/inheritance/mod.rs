@@ -226,6 +226,7 @@ fn wire_named_members(member: &Member, container: &[Annotation]) -> Vec<Member> 
             }
             Member {
                 annotations,
+                constraints: member.constraints.clone(),
                 ty: member.ty.clone(),
                 ident: vec![decl.clone()],
                 default: member.default.clone(),

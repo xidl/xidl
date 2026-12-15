@@ -110,6 +110,7 @@ impl From<crate::typed_ast::ParameterDcls> for ParameterDcls {
 impl From<crate::typed_ast::ParamDcl> for ParamDcl {
     fn from(value: crate::typed_ast::ParamDcl) -> Self {
         Self {
+            constraints: FieldConstraints::declared(&value.annotations),
             annotations: expand_annotations(value.annotations),
             attr: value.attr.map(Into::into),
             ty: value.ty.into(),

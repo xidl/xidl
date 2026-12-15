@@ -14,6 +14,7 @@ fn builtin(name: &str, raw: &str) -> Annotation {
 
 fn param(name: &str, annotations: Vec<Annotation>) -> ParamDcl {
     ParamDcl {
+        constraints: None,
         annotations,
         attr: None,
         ty: TypeSpec::StringType(StringType { bound: None }),

@@ -6,7 +6,7 @@ use crate::hir::Specification;
 use crate::jsonrpc_hir;
 use crate::lint::AnnotationLintPass;
 use crate::rest_hir::{self, HttpUnion, ProjectOptions};
-use crate::semantic::{CollectionBounds, IntegerImports, StructInheritance, UnionCaseLabels};
+use crate::semantic::{ContractBounds, IntegerImports, StructInheritance, UnionCaseLabels};
 use crate::typed_ast;
 use crate::versioning::VersioningRecord;
 
@@ -47,14 +47,14 @@ impl HirDiagnosticPass for StructInheritancePass {
     }
 }
 
-/// Validates sequence, map, and array bounds on a lowered specification.
+/// Validates scalar constraints and sequence, map, and array bounds on a lowered specification.
 #[derive(Debug, Default, Clone)]
 pub struct CollectionBoundsPass {
     imports: IntegerImports,
 }
 
 impl CollectionBoundsPass {
-    /// Creates a collection-bounds pass using imported integer constants.
+    /// Creates a contract-bounds pass using imported integer constants.
     pub fn new(imports: IntegerImports) -> Self {
         Self { imports }
     }
@@ -62,7 +62,7 @@ impl CollectionBoundsPass {
 
 impl HirDiagnosticPass for CollectionBoundsPass {
     fn run(&self, spec: &Specification, bag: &mut DiagnosticBag) {
-        CollectionBounds::collect_diagnostics(spec, &self.imports, bag);
+        ContractBounds::collect_diagnostics(spec, &self.imports, bag);
     }
 }
 

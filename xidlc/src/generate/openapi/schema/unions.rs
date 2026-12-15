@@ -9,7 +9,8 @@ impl SchemaScope<'_> {
         let mut variants = Vec::new();
         for case in &definition.case {
             let payload = apply_schema_description(
-                self.schema_for_element(&case.element.ty, &case.element.value)?,
+                self.schema_for_element(&case.element.ty, &case.element.value)?
+                    .constrained(case.element.constraints.as_deref())?,
                 doc_text(&case.element.annotations).as_deref(),
             );
             let object = if has_annotation(&definition.annotations, "http") {

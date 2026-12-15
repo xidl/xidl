@@ -121,6 +121,7 @@ impl AttributeProjection<'_> {
                 is_optional: false,
                 is_flatten: false,
                 annotations: vec![HttpSignatureParamAnnotation::Body],
+                constraints: None,
                 deprecated: None,
             }],
             return_type: None,

@@ -1,3 +1,4 @@
+mod constraints;
 mod diagnostics;
 
 use super::{CompileOptions, DiagnoseOptions, HirProjectionKind, Pipeline, ProjectedHir};

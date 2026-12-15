@@ -166,6 +166,9 @@ pub struct HttpSignatureParam {
     pub is_optional: bool,
     pub is_flatten: bool,
     pub annotations: Vec<HttpSignatureParamAnnotation>,
+    /// Validated scalar constraints of the source parameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<Box<hir::FieldConstraints>>,
     /// The parameter's own `@deprecated`, when declared on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deprecated: Option<super::semantics::DeprecatedInfo>,
