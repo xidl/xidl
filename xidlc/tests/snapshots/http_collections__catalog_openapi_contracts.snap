@@ -312,7 +312,7 @@ expression: documents
           ],
           "responses": {
             "204": {
-              "description": "OK",
+              "description": "No Content",
               "headers": {
                 "Set-Cookie": {
                   "schema": {
@@ -711,7 +711,7 @@ expression: documents
           ],
           "responses": {
             "204": {
-              "description": "OK",
+              "description": "No Content",
               "headers": {
                 "Set-Cookie": {
                   "schema": {

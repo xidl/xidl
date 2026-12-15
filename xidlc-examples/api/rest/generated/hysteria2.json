@@ -45,7 +45,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "Hysteria-CC-RX": {
                 "schema": {

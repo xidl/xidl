@@ -136,6 +136,7 @@ func RegisterV1BusinessStoreHandler(r gin.IRouter, svc V1BusinessStoreService) {
 			xidlgohttp.GinWriteJSONError(c, http.StatusBadRequest, http.StatusBadRequest, err.Error())
 			return
 		}
+		c.Status(204)
 		{
 			_, err := svc.Remove(c.Request.Context(), req)
 			if err != nil {
@@ -152,7 +153,6 @@ func RegisterV1BusinessStoreHandler(r gin.IRouter, svc V1BusinessStoreService) {
 				}
 				return
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 	r.GET("/fail/:id", func(c *gin.Context) {
@@ -299,6 +299,7 @@ func RegisterV1BusinessDuplexShapesHandler(r gin.IRouter, svc V1BusinessDuplexSh
 	})
 	r.GET("/sink", func(c *gin.Context) {
 		c.Header("X-Version", "2026-04")
+		c.Status(204)
 		var subprotocols []string
 		if "" != "" {
 			subprotocols = []string{""}
@@ -409,6 +410,7 @@ func RegisterV2BusinessStoreHandler(r gin.IRouter, svc V2BusinessStoreService) {
 			xidlgohttp.GinWriteJSONError(c, http.StatusBadRequest, http.StatusBadRequest, err.Error())
 			return
 		}
+		c.Status(204)
 		{
 			_, err := svc.Remove(c.Request.Context(), req)
 			if err != nil {
@@ -425,7 +427,6 @@ func RegisterV2BusinessStoreHandler(r gin.IRouter, svc V2BusinessStoreService) {
 				}
 				return
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 	r.GET("/fail/:id", func(c *gin.Context) {
@@ -572,6 +573,7 @@ func RegisterV2BusinessDuplexShapesHandler(r gin.IRouter, svc V2BusinessDuplexSh
 	})
 	r.GET("/sink", func(c *gin.Context) {
 		c.Header("X-Version", "2026-07")
+		c.Status(204)
 		var subprotocols []string
 		if "" != "" {
 			subprotocols = []string{""}

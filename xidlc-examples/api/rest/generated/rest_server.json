@@ -60,7 +60,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -197,7 +197,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -335,7 +335,7 @@
         "operationId": "RestServer.login",
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -380,7 +380,7 @@
         "operationId": "RestServer.login_bearer",
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "401": {
             "description": "Unauthorized",
@@ -418,7 +418,7 @@
         "operationId": "RestServer.login_realm",
         "responses": {
           "204": {
-            "description": "OK",
+            "description": "No Content",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -472,7 +472,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -778,7 +778,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -917,7 +917,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -980,7 +980,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1037,7 +1037,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",

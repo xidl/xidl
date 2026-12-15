@@ -98,6 +98,7 @@ export async function sseResponse<T>(
   source: AsyncIterable<T>,
   schema?: ServerSchema,
   matchError?: (error: unknown) => TypedErrorResponse | undefined,
+  status = 200,
 ): Promise<Response> {
   const iterator = source[Symbol.asyncIterator]();
   const encoder = new TextEncoder();
@@ -204,12 +205,13 @@ export async function sseResponse<T>(
         }
       },
     }),
-    { headers: { 'Content-Type': 'text/event-stream' } },
+    { headers: { 'Content-Type': 'text/event-stream' }, status },
   );
 }
 
 export function byteStreamResponse(
   source: AsyncIterable<Iterable<number>>,
+  status = 200,
 ): Response {
   const iterator = source[Symbol.asyncIterator]();
   return new Response(
@@ -246,6 +248,6 @@ export function byteStreamResponse(
         }
       },
     }),
-    { headers: { 'Content-Type': 'application/octet-stream' } },
+    { headers: { 'Content-Type': 'application/octet-stream' }, status },
   );
 }

@@ -21,12 +21,16 @@ export function encodeOperationResponse<TService>(
       normalizeMime(operation.response.contentType) ===
       'application/octet-stream'
     ) {
-      return byteStreamResponse(result as AsyncIterable<Iterable<number>>);
+      return byteStreamResponse(
+        result as AsyncIterable<Iterable<number>>,
+        operation.response.status,
+      );
     }
     return sseResponse(
       result as AsyncIterable<unknown>,
       operation.response.streamSchema,
       error => operation.errors?.match(error),
+      operation.response.status,
     );
   }
 

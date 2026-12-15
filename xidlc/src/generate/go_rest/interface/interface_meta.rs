@@ -190,6 +190,7 @@ pub(crate) fn build_method_meta(
             .clone()
             .unwrap_or_default(),
         request_content_type_explicit: op.http.request.body.content_type_explicit,
+        response_status: op.http.response.status.clone(),
         response_content_type: op
             .http
             .response

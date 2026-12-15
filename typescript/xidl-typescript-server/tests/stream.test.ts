@@ -32,7 +32,7 @@ test('declared stream failures use HTTP before the first item and a terminal fra
     yield await Promise.reject<number>(conflict);
   };
   await assert.rejects(sseResponse(beforeData()), error => error === conflict);
-  const rejected = await sseResponse(beforeData(), undefined, match);
+  const rejected = await sseResponse(beforeData(), undefined, match, 202);
   assert.equal(rejected.status, 409);
   assert.equal(rejected.headers.get('ETag'), 'v2');
   assert.deepEqual(await rejected.json(), { msg: 'locked' });
@@ -48,7 +48,9 @@ test('declared stream failures use HTTP before the first item and a terminal fra
     })(),
     undefined,
     match,
+    202,
   );
+  assert.equal(response.status, 202);
   const text = await response.text();
   assert.equal((text.match(/event: error/g) ?? []).length, 1);
   assert.match(text, /"status":409/);
@@ -141,7 +143,9 @@ test('byteStreamResponse cancellation closes the producer', async () => {
         cancelled = true;
       }
     })(),
+    202,
   );
+  assert.equal(response.status, 202);
   assert(response.body);
   const reader = response.body.getReader();
   await reader.read();

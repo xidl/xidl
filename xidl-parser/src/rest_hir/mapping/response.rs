@@ -5,6 +5,7 @@ use crate::hir;
 
 pub(super) struct ResponseMappingInput<'a> {
     pub(super) method: HttpMethod,
+    pub(super) status: Option<u16>,
     pub(super) stream: &'a HttpStreamConfig,
     pub(super) content_type: Option<&'a str>,
     pub(super) params: &'a [HttpParam],
@@ -14,6 +15,7 @@ pub(super) struct ResponseMappingInput<'a> {
 pub(super) fn build_response_mapping(input: ResponseMappingInput<'_>) -> HttpResponseMapping {
     let ResponseMappingInput {
         method,
+        status,
         stream,
         content_type,
         params,
@@ -138,13 +140,13 @@ pub(super) fn build_response_mapping(input: ResponseMappingInput<'_>) -> HttpRes
             (Some(ct.clone()), map_body_codec(&ct))
         };
 
-    let status = if matches!(method, HttpMethod::Head) {
-        "200".to_string()
-    } else if matches!(body_shape, HttpResponseBodyShape::Empty) {
-        "204".to_string()
-    } else {
-        "200".to_string()
-    };
+    let status = status.unwrap_or_else(|| {
+        if method != HttpMethod::Head && matches!(body_shape, HttpResponseBodyShape::Empty) {
+            204
+        } else {
+            200
+        }
+    });
 
     HttpResponseMapping {
         representations: Vec::new(),
@@ -156,6 +158,6 @@ pub(super) fn build_response_mapping(input: ResponseMappingInput<'_>) -> HttpRes
             codec: final_codec,
             shape: body_shape,
         },
-        status,
+        status: status.to_string(),
     }
 }

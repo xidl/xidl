@@ -29,6 +29,7 @@ func Register{{ interface_name }}Handler(r gin.IRouter, svc {{ interface_name }}
 			return
 		}
 {%- endif %}
-{{ route.binding }}{{ route.handler }}	})
+{{ route.binding }}{% if route.response_status != "200" %}		c.Status({{ route.response_status }})
+{% endif %}{{ route.handler }}	})
 {%- endfor %}
 }

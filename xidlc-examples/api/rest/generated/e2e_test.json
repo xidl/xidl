@@ -60,7 +60,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -136,7 +136,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -212,7 +212,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -294,7 +294,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -364,7 +364,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -440,7 +440,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -516,7 +516,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -651,7 +651,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -721,7 +721,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -791,7 +791,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -861,7 +861,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -931,7 +931,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1007,7 +1007,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1083,7 +1083,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1159,7 +1159,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1293,7 +1293,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1401,7 +1401,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1443,7 +1443,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -2223,7 +2223,7 @@
         "operationId": "E2eTypeServer.simple_op",
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "500": {
             "description": "Internal Server Error",
@@ -2860,7 +2860,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -3426,7 +3426,7 @@
         },
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -3475,7 +3475,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -3516,7 +3516,7 @@
         ],
         "responses": {
           "204": {
-            "description": "OK"
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",

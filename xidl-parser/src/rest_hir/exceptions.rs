@@ -107,8 +107,14 @@ impl HttpException {
     }
 
     pub(crate) fn status(annotations: &[hir::Annotation], ident: &str) -> ParserResult<u16> {
-        crate::http_annotations::http_exception_status(annotations, ident)
-            .map_err(ParseError::Message)
+        crate::http_annotations::StatusSite::Exception
+            .read(annotations, ident)
+            .map_err(ParseError::Message)?
+            .ok_or_else(|| {
+                ParseError::Message(format!(
+                    "exception '{ident}': @http <status> is required for the HTTP error channel"
+                ))
+            })
     }
 
     fn resolve<'a>(

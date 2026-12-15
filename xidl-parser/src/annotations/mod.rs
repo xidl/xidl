@@ -63,7 +63,7 @@ pub enum ArgumentShape {
     Version,
     /// Required `in` and `name` arguments.
     ApiKey,
-    /// HTTP status on exceptions, or a marker on representation unions.
+    /// HTTP status on operations and exceptions, or a marker on representation unions.
     Http,
     /// Named arguments with the specified required and optional keys.
     Named {
@@ -219,7 +219,7 @@ annotations! {
     Version, "version", &[Enum], Version;
     Added, "added", LIFECYCLE, Lifecycle;
     Removed, "removed", LIFECYCLE, Lifecycle;
-    Http, "http", &[Exception, Union], Http;
+    Http, "http", &[Exception, Union, Operation], Http;
     Get, "get", &[Operation], OptionalString(&["path"]);
     Post, "post", &[Operation], OptionalString(&["path"]);
     Put, "put", &[Operation], OptionalString(&["path"]);
