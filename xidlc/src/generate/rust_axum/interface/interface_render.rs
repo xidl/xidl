@@ -101,6 +101,7 @@ pub(crate) fn render_interface_def(
         "metadata": rest_hir.document,
         "version_parameter": version_parameter,
         "ident": rust_ident(&def.header.ident),
+        "doc": crate::generate::utils::doc::doc_lines(http_interface.doc.as_deref()),
         "methods": methods,
         "rust_attrs": rust_passthrough_attrs_from_annotations(interface_annotations),
         "inbound_transport": transport_modules.inbound,

@@ -1,7 +1,7 @@
 {%- for s in structs %}
 type {{ s.name }} struct {
 {%- for field in s.fields %}
-	{{ field.name }} {{ field.ty }} `{{ field.tag }}`
+	{% if field.doc %}{{ "// " ~ (field.doc | join("\n\t// ")) ~ "\n\t" }}{% endif %}{{ field.name }} {{ field.ty }} `{{ field.tag }}`
 {%- endfor %}
 }
 

@@ -78,7 +78,7 @@ pub(super) fn build_response_fields(
                     Some("models"),
                 ),
                 optional: param.is_optional,
-                doc: Vec::new(),
+                doc: crate::generate::utils::doc::js_doc_lines(param.doc.as_deref()),
             });
         }
     }

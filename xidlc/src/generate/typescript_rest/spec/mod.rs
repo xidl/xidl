@@ -53,6 +53,7 @@ struct ErrorsFileContext {
 
 #[derive(Serialize, Clone)]
 struct ErrorsExceptionContext {
+    doc: Vec<String>,
     ident: String,
     status: u16,
     headers: Vec<ErrorsExceptionMemberContext>,
@@ -167,6 +168,7 @@ pub(crate) fn render_spec(
         .exceptions
         .iter()
         .map(|exception| ErrorsExceptionContext {
+            doc: crate::generate::utils::doc::js_doc_lines(exception.doc.as_deref()),
             ident: TsRaisesContext::error_ident(exception, &rest_hir.document.exceptions),
             status: exception.status,
             headers: exception

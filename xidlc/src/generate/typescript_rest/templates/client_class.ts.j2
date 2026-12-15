@@ -1,6 +1,6 @@
 {% from "macros.j2" import render_type, render_zod %}
 {% macro response_value_specs(params) %}[{% for param in params %}{ name: "{{ param.raw_name }}", key: "{{ param.key_name }}", optional: {{ param.optional | lower }}, isMulti: {{ param.is_multi | lower }}{% if param.item_is_string %}, decode: value => value{% endif %} }{% if not loop.last %}, {% endif %}{% endfor %}]{% endmacro %}
-    export class {{ client_name }}Client {
+    {% if doc %}{{ "/**\n * " ~ (doc | join("\n * ")) ~ "\n */\n" }}{% endif %}export class {{ client_name }}Client {
 {% if version_parameter and api_version %}{% include "version_client_static.ts.j2" %}{% endif -%}
         private readonly baseUrl: string;
         private readonly fetchImpl: FetchLike;
@@ -16,7 +16,7 @@
             this.codecs = options.codecs ?? {};
         }
         {% for method in methods %}
-            {% if method.is_server_stream %}{{ method.name }}{% else %}async {{ method.name }}{% endif %}({% for param in method.params %}{{ param.name }}: {{ render_type(param.ty) }}{% if not loop.last %}, {% endif %}{% endfor %}): {% if method.is_server_stream %}{{ render_type(method.return_ty) }}{% else %}Promise<{{ render_type(method.return_ty) }}>{% endif %} {
+            {% if method.doc %}{{ "/**\n * " ~ (method.doc | join("\n * ")) ~ "\n */\n" }}{% endif %}{% if method.is_server_stream %}{{ method.name }}{% else %}async {{ method.name }}{% endif %}({% for param in method.params %}{{ param.name }}: {{ render_type(param.ty) }}{% if not loop.last %}, {% endif %}{% endfor %}): {% if method.is_server_stream %}{{ render_type(method.return_ty) }}{% else %}Promise<{{ render_type(method.return_ty) }}>{% endif %} {
                 {% if method.request_schema_ref and not method.is_client_stream %}const parsed = ifaceSchemas.{{ method.request_schema_ref }}Schema.parse({ {% for entry in method.request_payload %}"{{ entry.raw_name }}": {{ entry.access }}{% if not loop.last %}, {% endif %}{% endfor %} });
                 {% endif %}let xidlPath = "{{ method.path }}";
                 {% for param in method.path_params %}xidlPath = xidlPath.replace("{" + "{% if param.catch_all %}*{% endif %}{{ param.template_name }}" + "}", {% if param.catch_all %}encodePathCatchAll{% else %}encodePathSegment{% endif %}({{ param.access }}));

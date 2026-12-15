@@ -191,6 +191,7 @@ fn project_interface(
     validate_unique_route_bindings(&def.header.ident, &operations).map_err(parse_err)?;
 
     Ok(Some(HttpInterface {
+        doc: hir::Annotation::documentation(&interface.annotations),
         name: def.header.ident.clone(),
         module_path: module_path.to_vec(),
         operations,
@@ -337,6 +338,7 @@ impl OperationProjection<'_> {
         let raises = HttpExceptionRef::for_operation(op, self.module_path, self.exceptions)?;
         let mut operation = HttpOperation {
             meta: HttpOperationMeta {
+                doc: hir::Annotation::documentation(&op.annotations),
                 name: op.ident.clone(),
                 operation_id: operation_id(self.module_path, self.interface_name, &op.ident),
                 publication: super::HttpOperationPublication::from_annotations(

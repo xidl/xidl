@@ -10,14 +10,15 @@ pub(super) struct ServerClass {
 
 impl ServerClass {
     pub(super) fn new(
-        interface_name: &str,
+        interface: &xidl_parser::rest_hir::HttpInterface,
         module_path: &[String],
         methods: Vec<MethodModel>,
         fixed_response_headers: std::collections::BTreeMap<String, String>,
     ) -> crate::error::IdlcResult<Self> {
         Ok(Self {
             context: ServerClassContext {
-                service_name: ts_ident(interface_name),
+                doc: crate::generate::utils::doc::js_doc_lines(interface.doc.as_deref()),
+                service_name: ts_ident(&interface.name),
                 methods: methods
                     .into_iter()
                     .map(|method| method.into_server_context(module_path))

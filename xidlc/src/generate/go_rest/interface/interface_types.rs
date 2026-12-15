@@ -15,6 +15,7 @@ struct StructDefTemplate {
 
 #[derive(Serialize)]
 struct StructFieldTemplate {
+    doc: Vec<String>,
     name: String,
     ty: String,
     tag: String,
@@ -70,6 +71,7 @@ fn build_method_structs(method: &MethodMeta) -> Vec<StructDefTemplate> {
                 .body_params
                 .iter()
                 .map(|param| StructFieldTemplate {
+                    doc: param.doc.clone(),
                     name: param.field_name.clone(),
                     ty: optional_go_type(param),
                     tag: format!("xjson:\"{}\"", param.raw_name),
@@ -88,6 +90,7 @@ fn build_method_structs(method: &MethodMeta) -> Vec<StructDefTemplate> {
             .request_params
             .iter()
             .map(|param| StructFieldTemplate {
+                doc: param.doc.clone(),
                 name: param.field_name.clone(),
                 ty: optional_go_type(param),
                 tag: format!("xjson:\"{}\" form:\"{}\"", param.raw_name, param.raw_name),
@@ -102,6 +105,7 @@ fn build_method_structs(method: &MethodMeta) -> Vec<StructDefTemplate> {
                 .body_params
                 .iter()
                 .map(|param| StructFieldTemplate {
+                    doc: param.doc.clone(),
                     name: param.field_name.clone(),
                     ty: optional_go_type(param),
                     tag: format!("xjson:\"{}\" form:\"{}\"", param.wire_name, param.wire_name),
@@ -131,6 +135,7 @@ fn response_struct_fields<'a>(
     let mut fields = Vec::new();
     if let Some(return_ty) = &method.return_ty {
         fields.push(StructFieldTemplate {
+            doc: Vec::new(),
             name: "Return".to_string(),
             ty: return_ty.clone(),
             tag: "xjson:\"return\"".to_string(),
@@ -138,6 +143,7 @@ fn response_struct_fields<'a>(
     }
     for param in params {
         fields.push(StructFieldTemplate {
+            doc: param.doc.clone(),
             name: param.field_name.clone(),
             ty: optional_go_type(param),
             tag: format!("xjson:\"{}\"", param.raw_name),

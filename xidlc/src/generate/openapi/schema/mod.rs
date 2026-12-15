@@ -4,7 +4,7 @@ use super::scope::SchemaScope;
 use crate::error::IdlcError;
 use crate::error::IdlcResult;
 use crate::generate::openapi::naming::declarator_name;
-use crate::generate::utils::{doc_lines_from_annotations, has_annotation};
+use crate::generate::utils::has_annotation;
 use crate::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{
@@ -62,6 +62,11 @@ pub(crate) fn apply_schema_description(
     let Some(doc) = doc.filter(|value| !value.is_empty()) else {
         return schema;
     };
+    if matches!(schema, RefOr::Ref(_)) {
+        let mut combined = AllOf::new();
+        combined.items.push(schema);
+        schema = RefOr::T(Schema::from(combined));
+    }
     match &mut schema {
         RefOr::T(Schema::Object(object)) => object.description = Some(doc.to_string()),
         RefOr::T(Schema::Array(array)) => array.description = Some(doc.to_string()),
@@ -73,18 +78,18 @@ pub(crate) fn apply_schema_description(
 }
 
 pub(crate) fn doc_text(annotations: &[hir::Annotation]) -> Option<String> {
-    let lines = doc_lines_from_annotations(annotations);
-    (!lines.is_empty()).then_some(lines.join("\n"))
+    hir::Annotation::documentation(annotations)
 }
 
 pub(crate) fn apply_deprecation_note(
     description: Option<String>,
     deprecated: Option<&DeprecatedInfo>,
 ) -> Option<String> {
-    if description.is_some() {
-        return description;
+    match (description, deprecated) {
+        (Some(text), Some(info)) => Some(format!("{text}\n\n{}", info.note())),
+        (text, None) => text,
+        (None, Some(info)) => Some(info.note()),
     }
-    deprecated.map(DeprecatedInfo::note)
 }
 
 /// The `@deprecated` declared on a schema-bearing declaration, as an
@@ -95,9 +100,7 @@ pub(crate) fn schema_deprecation(
     deprecated_info(annotations).map_err(|reason| IdlcError::rpc(format!("@deprecated: {reason}")))
 }
 
-/// Flags an inline schema `deprecated: true`, adding the note as its
-/// description when the declaration carries no documentation. `$ref`
-/// schemas stay untouched: their target component carries its own flag.
+/// Marks this declaration as deprecated without mutating referenced components.
 pub(crate) fn apply_deprecation(
     schema: RefOr<Schema>,
     deprecated: Option<&DeprecatedInfo>,
@@ -187,8 +190,8 @@ impl SchemaScope<'_> {
                 continue;
             }
             let optional = member.is_optional();
-            let doc = doc_text(&member.annotations);
             let deprecated = schema_deprecation(&member.annotations)?;
+            let doc = apply_deprecation_note(doc_text(&member.annotations), deprecated.as_ref());
             for decl in &member.ident {
                 let name = hir::effective_wire_name(
                     &declarator_name(decl),

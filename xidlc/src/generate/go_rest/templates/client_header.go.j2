@@ -1,7 +1,7 @@
 {%- if version_value %}const {{ interface_name }}APIVersion = {{ version_value | tojson }}
 
 {% endif -%}
-type {{ interface_name }}Client struct {
+{{ doc }}type {{ interface_name }}Client struct {
 	baseURL string
 	httpClient *http.Client
 	auth xidlgohttp.ClientAuth

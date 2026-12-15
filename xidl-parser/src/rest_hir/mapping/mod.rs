@@ -30,6 +30,7 @@ pub fn build_operation_signature(op: &hir::OpDcl) -> Result<HttpOperationSignatu
             let deprecated = super::semantics::deprecated_info(&param.annotations)
                 .map_err(|reason| format!("parameter '{}': {reason}", param.declarator.0))?;
             Ok(HttpSignatureParam {
+                doc: hir::Annotation::documentation(&param.annotations),
                 name: param.declarator.0.clone(),
                 ty: param.ty.clone(),
                 direction,

@@ -17,7 +17,7 @@ xidl_rust_axum::stream::SseStream<{{ method.response_ty }}{% if method.has_raise
     {% endfor -%}
 {%- endif -%}
 {% if opt.enable_server %}
-    {% if opt.mock -%}
+    {% if doc %}{{ "/// " ~ (doc | join("\n/// ")) ~ "\n" }}{% endif %}{% if opt.mock -%}
         #[allow(deprecated, useless_deprecated)]
         #[mockall::automock]
     {%- endif %}
@@ -25,7 +25,7 @@ xidl_rust_axum::stream::SseStream<{{ method.response_ty }}{% if method.has_raise
     #[async_trait::async_trait]
     pub trait {{ ident }} {
         {% for method in methods %}
-            {% if method.deprecated_param_notes | length > 0 %}
+            {% if method.doc %}{{ "/// " ~ (method.doc | join("\n/// ")) ~ "\n" }}{% endif %}{% if method.deprecated_param_notes | length > 0 %}
                 ///
                 /// # Deprecated parameters
                 ///

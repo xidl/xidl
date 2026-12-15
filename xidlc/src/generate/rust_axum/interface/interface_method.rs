@@ -285,6 +285,7 @@ pub(crate) fn render_op_from_http(
     };
 
     Ok(MethodContext {
+        doc: MethodContext::documentation(http_op),
         flags: MethodFlags::default(),
         name: method_name.clone(),
         raw_name: op.ident.clone(),

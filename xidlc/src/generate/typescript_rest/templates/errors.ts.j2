@@ -5,7 +5,7 @@
 {% endif %}
 import type * as types from "./{{ file_stem }}";
 {% for exception in exceptions %}
-    /** Typed HTTP error for status {{ exception.status }} responses. */
+    {% if exception.doc %}{{ "/**\n * " ~ (exception.doc | join("\n * ")) ~ "\n */" }}{% else %}/** Typed HTTP error for status {{ exception.status }} responses. */{% endif %}
     export class {{ exception.ident }} extends Error {
         readonly status = {{ exception.status }};
         readonly kind = "{{ exception.ident }}" as const;

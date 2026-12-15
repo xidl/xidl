@@ -26,6 +26,8 @@ pub(crate) enum ParamSource {
 
 #[derive(Serialize)]
 pub(crate) struct MethodContext {
+    /// Rustdoc lines shared by the service and client signatures.
+    pub(crate) doc: Vec<String>,
     /// Precomputed branches shared by every interface template.
     #[serde(flatten)]
     pub(crate) flags: MethodFlags,
@@ -266,5 +268,35 @@ impl<'a> RenderEnv<'a> {
             declaration_path: module_path,
             registry,
         }
+    }
+}
+
+impl MethodContext {
+    pub(super) fn documentation(op: &xidl_parser::rest_hir::HttpOperation) -> Vec<String> {
+        use crate::generate::rust::util::rust_ident;
+        use crate::generate::utils::doc::doc_lines;
+
+        let mut lines = doc_lines(op.meta.doc.as_deref());
+        let mut params = op
+            .signature
+            .params
+            .iter()
+            .filter_map(|param| Some((rust_ident(&param.name), param.doc.as_deref()?)))
+            .peekable();
+        if params.peek().is_some() {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.push("# Arguments".into());
+            lines.push(String::new());
+            for (name, doc) in params {
+                let mut parts = doc.lines();
+                if let Some(first) = parts.next() {
+                    lines.push(format!("- `{name}`: {first}"));
+                }
+                lines.extend(parts.map(|line| format!("  {line}")));
+            }
+        }
+        lines
     }
 }

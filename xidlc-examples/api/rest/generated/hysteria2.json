@@ -15,6 +15,7 @@
           {
             "name": "Hysteria-Auth",
             "in": "header",
+            "description": "Authentication credentials.",
             "required": true,
             "schema": {
               "type": "string"
@@ -23,6 +24,7 @@
           {
             "name": "Hysteria-CC-RX",
             "in": "header",
+            "description": "Client's maximum receive rate in bytes per second. A value of 0 indicates unknown.",
             "required": true,
             "schema": {
               "type": "integer",
@@ -34,6 +36,7 @@
           {
             "name": "Hysteria-Padding",
             "in": "header",
+            "description": "A random padding string of variable length.",
             "required": true,
             "schema": {
               "type": "string"
@@ -48,18 +51,21 @@
                 "schema": {
                   "type": "integer",
                   "format": "int64",
+                  "description": "Client's maximum receive rate in bytes per second. A value of 0 indicates unknown.",
                   "maximum": 4294967295,
                   "minimum": 0
                 }
               },
               "Hysteria-Padding": {
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "A random padding string of variable length."
                 }
               },
               "Hysteria-UDP": {
                 "schema": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "Whether the server supports UDP relay."
                 }
               }
             }

@@ -1,6 +1,7 @@
 use super::naming::{method_to_openapi, openapi_path_template, operation_id};
 use super::schema::{
-    apply_deprecation_note, array_schema, parameter_schema, request_body_schema, schema_ref,
+    apply_deprecation, apply_deprecation_note, apply_schema_description, array_schema,
+    parameter_schema, request_body_schema, schema_ref,
 };
 use super::scope::SchemaScope;
 use super::security::openapi_security_requirement;
@@ -11,7 +12,8 @@ use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::{Deprecated, RefOr, security::SecurityRequirement};
 use xidl_parser::rest_hir::{
-    HttpException, HttpOperation, HttpParamKind, HttpRequestBodyShape, HttpResponseBodyShape,
+    HttpException, HttpOperation, HttpOutputSource, HttpParamKind, HttpRequestBodyShape,
+    HttpResponseBodyShape,
     semantics::{HttpSecurityRequirement, HttpStreamKind},
 };
 
@@ -52,7 +54,7 @@ pub(crate) struct RepresentationInfo {
 /// One declared exception rendered as an OpenAPI response.
 pub(crate) struct ExceptionResponseInfo {
     pub(crate) status: String,
-    pub(crate) ident: String,
+    pub(crate) description: String,
     /// Response headers: `(wire_name, schema)` from `@header` members.
     pub(crate) headers: Vec<(String, RefOr<Schema>)>,
     /// `$ref` to the exception schema when it has body members.
@@ -67,6 +69,19 @@ pub(crate) fn render_http_operation(
 ) -> IdlcResult<MethodInfo> {
     validate_stream_contract(op)?;
 
+    let parameter = |name: &str| op.signature.params.iter().find(|param| param.name == name);
+    let describe = |name: &str, schema: RefOr<Schema>| {
+        let Some(param) = parameter(name).filter(|param| param.doc.is_some()) else {
+            return schema;
+        };
+        let deprecated = param.deprecated.as_ref();
+        let doc = apply_deprecation_note(param.doc.clone(), deprecated);
+        apply_deprecation(apply_schema_description(schema, doc.as_deref()), deprecated)
+    };
+    let describe_output = |source: &HttpOutputSource, schema| match source {
+        HttpOutputSource::ReturnValue => schema,
+        HttpOutputSource::Param { name } => describe(name, schema),
+    };
     let mut parameters = Vec::new();
     let request = &op.http.request;
     let bindings = [
@@ -77,18 +92,14 @@ pub(crate) fn render_http_operation(
     ];
     for (location, kind, bound) in bindings {
         for binding in bound {
-            let deprecated = op
-                .signature
-                .params
-                .iter()
-                .find(|param| param.name == binding.source_param)
-                .and_then(|param| param.deprecated.as_ref());
+            let param = parameter(&binding.source_param);
+            let deprecated = param.and_then(|param| param.deprecated.as_ref());
             let mut parameter = parameter_schema(
                 location.clone(),
                 &binding.wire_name,
                 scope.schema_for_type(&binding.ty)?,
                 binding.requires_presence(kind),
-                apply_deprecation_note(None, deprecated),
+                apply_deprecation_note(param.and_then(|p| p.doc.clone()), deprecated),
             );
             if deprecated.is_some() {
                 parameter.deprecated = Some(Deprecated::True);
@@ -99,43 +110,61 @@ pub(crate) fn render_http_operation(
 
     let request_schema = match &op.http.request.body.shape {
         HttpRequestBodyShape::Empty => None,
-        HttpRequestBodyShape::SingleValue { ty, .. }
-            if xidl_parser::rest_hir::is_byte_sequence(ty) =>
-        {
-            // Raw byte payloads: binary string, no element schema.
-            Some(RefOr::T(Schema::from(
-                ObjectBuilder::new().schema_type(Type::String),
-            )))
+        HttpRequestBodyShape::SingleValue {
+            ty, source_param, ..
+        } => {
+            let schema = if xidl_parser::rest_hir::is_byte_sequence(ty) {
+                ObjectBuilder::new().schema_type(Type::String).into()
+            } else {
+                scope.schema_for_type(ty)?
+            };
+            Some(describe(source_param, schema))
         }
-        HttpRequestBodyShape::SingleValue { ty, .. } => Some(scope.schema_for_type(ty)?),
         HttpRequestBodyShape::Object { fields } => {
             let mut object = ObjectBuilder::new().schema_type(Type::Object);
             for field in fields {
-                object =
-                    object.property(field.field_name.clone(), scope.schema_for_type(&field.ty)?);
+                object = object.property(
+                    field.field_name.clone(),
+                    describe(&field.source_param, scope.schema_for_type(&field.ty)?),
+                );
                 if !field.optional {
                     object = object.required(&field.field_name);
                 }
             }
             Some(RefOr::T(Schema::from(object)))
         }
-        HttpRequestBodyShape::Stream { item_ty, .. } => Some(scope.schema_for_type(item_ty)?),
+        HttpRequestBodyShape::Stream {
+            item_ty,
+            source_param,
+            ..
+        } => Some(describe(source_param, scope.schema_for_type(item_ty)?)),
     };
 
     let response_schema = match &op.http.response.body.shape {
         HttpResponseBodyShape::Empty => None,
         HttpResponseBodyShape::ReturnOnly { ty } => Some(scope.schema_for_type(ty)?),
-        HttpResponseBodyShape::SingleValue { ty, .. } => Some(scope.schema_for_type(ty)?),
+        HttpResponseBodyShape::SingleValue { ty, source } => {
+            Some(describe_output(source, scope.schema_for_type(ty)?))
+        }
         HttpResponseBodyShape::Object { fields } => {
             let mut object = ObjectBuilder::new().schema_type(Type::Object);
             for field in fields {
-                object =
-                    object.property(field.field_name.clone(), scope.schema_for_type(&field.ty)?);
+                object = object.property(
+                    field.field_name.clone(),
+                    describe_output(&field.source, scope.schema_for_type(&field.ty)?),
+                );
                 object = object.required(&field.field_name);
             }
             Some(RefOr::T(Schema::from(object)))
         }
-        HttpResponseBodyShape::Stream { item_ty, .. } => Some(scope.schema_for_type(item_ty)?),
+        HttpResponseBodyShape::Stream {
+            item_ty,
+            item_source,
+            ..
+        } => Some(describe_output(
+            item_source,
+            scope.schema_for_type(item_ty)?,
+        )),
     };
 
     let mut final_request_schema = request_schema.clone();
@@ -184,7 +213,7 @@ pub(crate) fn render_http_operation(
         .map(|binding| {
             Ok((
                 binding.wire_name.clone(),
-                scope.schema_for_type(&binding.ty)?,
+                describe_output(&binding.source, scope.schema_for_type(&binding.ty)?),
             ))
         })
         .collect::<IdlcResult<Vec<_>>>()?;
@@ -217,8 +246,15 @@ pub(crate) fn render_http_operation(
         response_stream_item_schema: matches!(op.meta.stream.kind, Some(HttpStreamKind::Server))
             .then_some(response_schema)
             .flatten(),
-        summary: None,
-        description: apply_deprecation_note(None, op.meta.deprecated.as_ref()),
+        summary: op.meta.doc.as_ref().map(|doc| {
+            doc.trim_start()
+                .lines()
+                .map(str::trim)
+                .take_while(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        }),
+        description: apply_deprecation_note(op.meta.doc.clone(), op.meta.deprecated.as_ref()),
         deprecated: op
             .meta
             .deprecated
@@ -293,7 +329,14 @@ pub(crate) fn render_http_operation(
                 });
                 Ok(ExceptionResponseInfo {
                     status: exception.status.to_string(),
-                    ident: exception.ident.clone(),
+                    description: apply_deprecation_note(
+                        exception.doc.clone(),
+                        exception
+                            .deprecated
+                            .as_ref()
+                            .filter(|_| exception.doc.is_some()),
+                    )
+                    .unwrap_or_else(|| format!("Error: {}", exception.ident)),
                     headers,
                     schema,
                 })

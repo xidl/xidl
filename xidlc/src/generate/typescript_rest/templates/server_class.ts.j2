@@ -1,7 +1,7 @@
 {% from "macros.j2" import render_type, render_zod %}
-export interface {{ service_name }} {
+{% if doc %}{{ "/**\n * " ~ (doc | join("\n * ")) ~ "\n */\n" }}{% endif %}export interface {{ service_name }} {
     {% for method in methods %}
-        {{ method.name }}({% for param in method.params %}{{ param.name }}: {{ render_type(param.ty) }}{% if not loop.last %}, {% endif %}{% endfor %}): Awaitable<{% if method.is_server_stream %}AsyncIterable<{{ render_type(method.stream_item_ty) }}>{% else %}{{ render_type(method.response_ty) }}{% endif %}>;
+        {% if method.doc %}{{ "/**\n * " ~ (method.doc | join("\n * ")) ~ "\n */\n" }}{% endif %}{{ method.name }}({% for param in method.params %}{{ param.name }}: {{ render_type(param.ty) }}{% if not loop.last %}, {% endif %}{% endfor %}): Awaitable<{% if method.is_server_stream %}AsyncIterable<{{ render_type(method.stream_item_ty) }}>{% else %}{{ render_type(method.response_ty) }}{% endif %}>;
     {% endfor %}
 }
 

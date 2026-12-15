@@ -19,6 +19,16 @@ impl GoRestRenderer {
         Ok(Self { env })
     }
 
+    pub(crate) fn render_doc(&self, doc: Option<&str>) -> IdlcResult<String> {
+        let Some(text) = doc else {
+            return Ok(String::new());
+        };
+        self.render_template(
+            "doc.go.j2",
+            &minijinja::context! { lines => text.lines().collect::<Vec<_>>() },
+        )
+    }
+
     pub(crate) fn render_spec(&self, output: &GoRestRenderOutput) -> IdlcResult<String> {
         let rendered = self.render_template("spec.go.j2", output)?;
         format_go_source(&rendered)

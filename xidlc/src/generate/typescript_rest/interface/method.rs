@@ -14,6 +14,7 @@ use crate::generate::typescript::definition::type_expr::{
     ts_type_for_type_spec, zod_coerced_schema_for_type_spec_with_prefix,
     zod_schema_for_type_spec_with_prefix,
 };
+use crate::generate::utils::doc::js_doc_lines;
 use xidl_parser::hir;
 use xidl_parser::rest_hir::{
     HttpOperation, HttpOutputSource, HttpRequestBodyShape, HttpResponseBodyShape, is_byte_sequence,
@@ -93,7 +94,10 @@ impl MethodModel {
                     zod_schema_for_type_spec_with_prefix(&p.ty, module_path, Some("models"))
                 },
                 optional: p.is_optional,
-                doc: p.deprecated.iter().map(|info| info.tag()).collect(),
+                doc: js_doc_lines(p.doc.as_deref())
+                    .into_iter()
+                    .chain(p.deprecated.iter().map(|info| info.tag()))
+                    .collect(),
             })
             .collect::<Vec<_>>();
 
@@ -297,12 +301,32 @@ impl MethodModel {
             None
         };
 
+        let params = build_client_params(op, module_path, &request_name);
+        let mut doc = js_doc_lines(op.meta.doc.as_deref());
+        for param in &params {
+            if let Some(source) = op
+                .signature
+                .params
+                .iter()
+                .find(|p| p.name == param.key_name)
+            {
+                let mut lines = js_doc_lines(source.doc.as_deref());
+                if let Some(first) = lines.first_mut() {
+                    *first = format!("@param {} - {}", param.name, first);
+                    doc.extend(lines);
+                }
+            }
+        }
+        if !doc.is_empty() {
+            doc.extend(op.meta.deprecated.iter().map(|info| info.tag()));
+        }
         Ok(MethodModel {
+            doc,
             response_status: op.http.response.status.clone(),
             union_wrapper,
             representations,
             name: ts_ident(&op.meta.name),
-            params: build_client_params(op, module_path, &request_name),
+            params,
             request_name,
             request_schema_ref,
             body_schema_ref,

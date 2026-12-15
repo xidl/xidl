@@ -29,8 +29,7 @@ pub(crate) fn build_operation(method: &MethodInfo) -> crate::openapi::path::Oper
     // Declared `raises(...)` responses win over the generic defaults below.
     let mut declared_statuses = std::collections::HashSet::new();
     for exception in &method.raises {
-        let mut response =
-            ResponseBuilder::new().description(format!("Error: {}", exception.ident));
+        let mut response = ResponseBuilder::new().description(exception.description.clone());
         for (name, schema) in &exception.headers {
             response = response.header(name.clone(), Header::new(schema.clone()));
         }

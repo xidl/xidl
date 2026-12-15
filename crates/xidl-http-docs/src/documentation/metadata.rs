@@ -14,7 +14,7 @@ pub(super) struct Metadata {
 impl Metadata {
     pub fn apply(&self, schema: &mut Value) -> Result<()> {
         let text = OpenApiProjection::documentation(&self.annotations);
-        if !text.is_empty() {
+        if !text.is_empty() && schema.get("description").is_none() {
             schema["description"] = text.into();
         }
         if let Some(info) =

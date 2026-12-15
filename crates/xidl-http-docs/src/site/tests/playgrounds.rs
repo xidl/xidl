@@ -167,3 +167,43 @@ fn a_newly_reachable_type_with_identical_source_has_an_explicit_empty_diff() {
     assert!(changes.contains("```idl"));
     assert!(changes.contains("Compare IDL · AlwaysAvailable"));
 }
+
+#[test]
+fn published_documentation_keeps_interface_and_deprecation_details() {
+    let source = r#"
+        /// Widget <em>API</em>.
+        interface Widgets {
+            /// Find <em>one</em>.
+            @deprecated @get(path="/widgets")
+            string find(
+                /// Query text.
+                @deprecated @query string q
+            );
+        };
+    "#;
+    let files = Site::build(compilation_for(source), &DocumentationConfig::default()).unwrap();
+    let published = files
+        .iter()
+        .filter_map(|artifact| artifact.try_as_file().ok())
+        .find(|file| file.path == "public/openapi/catalog/unversioned.json")
+        .unwrap();
+    let document: Value = serde_json::from_str(&published.content).unwrap();
+    let operation = &document["paths"]["/widgets"]["get"];
+    assert_eq!(
+        document["tags"][0]["description"],
+        "Widget &lt;em&gt;API&lt;/em&gt;."
+    );
+    assert_eq!(
+        operation["x-xidl-interface-description"],
+        document["tags"][0]["description"]
+    );
+    assert_eq!(operation["summary"], "Find &lt;em&gt;one&lt;/em&gt;.");
+    assert_eq!(
+        operation["description"],
+        "Find &lt;em&gt;one&lt;/em&gt;.\n\nDeprecated."
+    );
+    assert_eq!(
+        operation["parameters"][0]["description"],
+        "Query text.\n\nDeprecated."
+    );
+}

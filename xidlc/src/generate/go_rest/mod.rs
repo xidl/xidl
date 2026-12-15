@@ -193,6 +193,7 @@ pub(crate) enum ParamSource {
 
 #[derive(Clone)]
 pub(crate) struct ParamMeta {
+    pub(crate) doc: Vec<String>,
     pub(crate) field_name: String,
     pub(crate) raw_name: String,
     pub(crate) wire_name: String,
@@ -203,6 +204,7 @@ pub(crate) struct ParamMeta {
 }
 
 pub(crate) struct MethodMeta {
+    pub(crate) doc: String,
     pub(crate) method_name: String,
     pub(crate) struct_prefix: String,
     pub(crate) http_method: HttpMethod,
