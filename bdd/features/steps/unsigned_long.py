@@ -59,7 +59,7 @@ def validate_unsigned(context):
     for name, format_name, minimum, maximum in [
         ("small", "int32", 0, 65535),
         ("signed_count", "int32", -2147483648, 2147483647),
-        ("wide", "int64", 0, 18446744073709551615),
+        ("wide", "uint64", 0, 18446744073709551615),
     ]:
         schema = fields[name]
         assert schema == {
