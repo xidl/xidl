@@ -277,9 +277,7 @@ fn build_param_meta(op: &HttpOperation, p: &HttpSignatureParam, scope: GoScope<'
                         .unwrap_or_else(|| name.to_string());
                     (ParamSource::Body, wire)
                 }
-                HttpRequestBodyShape::SingleValue {
-                    source_param: _, ..
-                } => {
+                HttpRequestBodyShape::SingleValue { .. } => {
                     let is_text = matches!(
                         op.http.request.body.codec,
                         Some(xidl_parser::rest_hir::HttpBodyCodec::Text)

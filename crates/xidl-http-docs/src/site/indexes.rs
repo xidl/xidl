@@ -83,7 +83,7 @@ impl Site<'_> {
                 ))
             })
             .collect::<Vec<_>>();
-        releases.sort_by(|a, b| b.0.cmp(&a.0));
+        releases.sort_by_key(|a| std::cmp::Reverse(a.0));
         let releases = releases.into_iter().map(|(_, release)| release).collect();
         let title = self
             .config

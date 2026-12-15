@@ -1,5 +1,6 @@
 ---
 source: xidlc/tests/wire_conformance_targets.rs
+assertion_line: 25
 expression: output
 ---
 === wire_probe.rs ===
@@ -931,12 +932,14 @@ where
         let mut resp = match svc.bindings(count, initial, session).await {
             Ok(resp_value) => {
                 let count_reply_wire: i32 = {
+                    #[allow(clippy::clone_on_copy)]
                     let count_reply = ::core::clone::Clone::clone(
                         &resp_value.count_reply,
                     );
                     count_reply
                 };
                 let receipt_wire: String = {
+                    #[allow(clippy::clone_on_copy)]
                     let receipt = ::core::clone::Clone::clone(&resp_value.receipt);
                     receipt
                 };

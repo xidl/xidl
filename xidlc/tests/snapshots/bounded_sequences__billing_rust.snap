@@ -1419,6 +1419,7 @@ where
                     ::xidl_rust_axum::BoundedVec<i32, 2>,
                     2,
                 > = {
+                    #[allow(clippy::clone_on_copy)]
                     let value = ::core::clone::Clone::clone(&resp_value.value);
                     value
                 };
@@ -1476,10 +1477,12 @@ where
         let mut resp = match svc.exported(invalid).await {
             Ok(resp_value) => {
                 let ids_wire: ::xidl_rust_axum::BoundedVec<i32, 2> = {
+                    #[allow(clippy::clone_on_copy)]
                     let ids = ::core::clone::Clone::clone(&resp_value.ids);
                     ids
                 };
                 let tokens_wire: ::xidl_rust_axum::BoundedVec<i32, 2> = {
+                    #[allow(clippy::clone_on_copy)]
                     let tokens = ::core::clone::Clone::clone(&resp_value.tokens);
                     tokens
                 };

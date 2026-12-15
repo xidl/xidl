@@ -23,7 +23,6 @@ mockall.workspace = true
 xidl-jsonrpc = { workspace = true, features = ["transport-tcp"] }
 
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-clap = { workspace = true, features = ["derive"] }
 
 [build-dependencies]
 glob = "0.3.3"
@@ -33,4 +32,5 @@ xidlc = { workspace = true, default-features = true }
 
 [dev-dependencies]
 anyhow = "1.0"
+clap = { workspace = true, features = ["derive"] }
 reqwest.workspace = true

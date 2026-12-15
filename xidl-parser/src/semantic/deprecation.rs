@@ -156,21 +156,19 @@ fn collect_deprecated(
             Definition::TypeDcl(TypeDcl::ConstrTypeDcl(constr)) => {
                 collect_constr(constr, scope, out);
             }
-            Definition::TypeDcl(TypeDcl::TypedefDcl(alias)) => {
-                if deprecated(&alias.annotations).is_some() {
-                    for decl in &alias.decl {
-                        let mut path = scope.to_vec();
-                        path.push(decl.name().to_string());
-                        out.insert(path);
-                    }
-                }
-            }
-            Definition::ExceptDcl(except) => {
-                if deprecated(&except.annotations).is_some() {
+            Definition::TypeDcl(TypeDcl::TypedefDcl(alias))
+                if deprecated(&alias.annotations).is_some() =>
+            {
+                for decl in &alias.decl {
                     let mut path = scope.to_vec();
-                    path.push(except.ident.clone());
+                    path.push(decl.name().to_string());
                     out.insert(path);
                 }
+            }
+            Definition::ExceptDcl(except) if deprecated(&except.annotations).is_some() => {
+                let mut path = scope.to_vec();
+                path.push(except.ident.clone());
+                out.insert(path);
             }
             _ => {}
         }
