@@ -95,6 +95,7 @@ impl HttpException {
             ParseError::Message(format!("exception '{}': {reason}", except.ident))
         })?;
         Ok(Self {
+            doc: hir::Annotation::documentation(&except.annotations),
             module_path: module_path.to_vec(),
             ident: except.ident.clone(),
             status,

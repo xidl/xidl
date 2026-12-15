@@ -114,6 +114,7 @@ impl AttributeProjection<'_> {
         };
         let signature = HttpOperationSignature {
             params: vec![HttpSignatureParam {
+                doc: None,
                 name: param_name,
                 ty: attr.ty.clone(),
                 direction: HttpSignatureParamDirection::In,
@@ -208,6 +209,7 @@ fn base_attribute_operation(args: AttributeOperationArgs<'_>) -> HttpOperation {
 
     HttpOperation {
         meta: HttpOperationMeta {
+            doc: None,
             name: name.to_string(),
             operation_id: operation_id(module_path, interface_name, name),
             publication: super::HttpOperationPublication::Path,
@@ -274,7 +276,9 @@ pub(super) fn project_attribute_group(
         emit_watch: has_annotation(&attr.annotations, "server_stream"),
     }
     .project(attr);
+    let doc = hir::Annotation::documentation(&attr.annotations);
     for operation in &mut operations {
+        operation.meta.doc.clone_from(&doc);
         operation.meta.cors = cors.clone();
         operation.meta.publication =
             super::HttpOperationPublication::from_annotations(interface_annotations, &[]);

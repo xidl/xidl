@@ -9,6 +9,7 @@ use super::interface_binding::render_client_build_request;
 
 #[derive(Serialize)]
 struct ClientHeaderTemplate<'a> {
+    doc: &'a str,
     interface_name: &'a str,
     version_value: Option<&'a str>,
 }
@@ -69,10 +70,11 @@ struct ClientBidiTemplate<'a> {
 
 pub(super) fn render_client(
     out: &mut String,
-    interface_name: &str,
+    service: &super::ServiceInterfaceTemplate<'_>,
     methods: &[MethodMeta],
     renderer: &GoRestRenderer,
 ) -> IdlcResult<()> {
+    let interface_name = service.interface_name;
     let version_value = methods
         .iter()
         .find_map(|method| method.version_parameter.as_ref())
@@ -80,6 +82,7 @@ pub(super) fn render_client(
     out.push_str(&renderer.render_template(
         "client_header.go.j2",
         &ClientHeaderTemplate {
+            doc: &service.doc,
             interface_name,
             version_value,
         },
@@ -87,6 +90,7 @@ pub(super) fn render_client(
     out.push_str("\n\n");
 
     for method in methods {
+        out.push_str(&method.doc);
         match method.stream_kind {
             Some(HttpStreamKind::Server) => {
                 render_client_server_stream(out, interface_name, method, renderer)?

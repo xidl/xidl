@@ -16,6 +16,8 @@
         "tags": [
           "RestServer"
         ],
+        "summary": "host name",
+        "description": "host name",
         "operationId": "RestServer.get_attribute_host",
         "responses": {
           "200": {
@@ -44,6 +46,8 @@
         "tags": [
           "RestServer"
         ],
+        "summary": "host name",
+        "description": "host name",
         "operationId": "RestServer.set_attribute_host",
         "requestBody": {
           "content": {
@@ -86,6 +90,8 @@
         "tags": [
           "RestServer"
         ],
+        "summary": "port number",
+        "description": "port number",
         "operationId": "RestServer.get_attribute_port",
         "responses": {
           "200": {
@@ -271,6 +277,8 @@
         "tags": [
           "RestServer"
         ],
+        "summary": "Get user info",
+        "description": "Get user info",
         "operationId": "RestServer.get_user_info",
         "parameters": [
           {
@@ -494,6 +502,8 @@
         "tags": [
           "RestServer"
         ],
+        "summary": "Get user info",
+        "description": "Get user info",
         "operationId": "RestServer.get_user_info",
         "parameters": [
           {
@@ -1057,6 +1067,8 @@
         "tags": [
           "RestServer"
         ],
+        "summary": "Get user info",
+        "description": "Get user info",
         "operationId": "RestServer.get_user_info",
         "parameters": [
           {

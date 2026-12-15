@@ -2,7 +2,7 @@ use crate::generate::typescript::definition::contexts::{
     ClientParamContext, ParamDeclContext, TsType, ZodSchema,
 };
 use crate::generate::typescript::definition::names::scoped_name;
-use convert_case::Casing;
+use convert_case::{Case, Casing};
 use serde::Serialize;
 
 #[derive(Default)]
@@ -145,6 +145,7 @@ pub(super) struct TsExceptionFieldContext {
 
 #[derive(Serialize)]
 pub(super) struct ClientClassContext {
+    pub(super) doc: Vec<String>,
     pub(super) client_name: String,
     pub(super) methods: Vec<ClientMethodContext>,
     /// The location and name used to send the module's API version.
@@ -157,6 +158,7 @@ pub(super) struct ClientClassContext {
 
 #[derive(Serialize)]
 pub(super) struct ClientMethodContext {
+    pub(super) doc: Vec<String>,
     pub(super) name: String,
     pub(super) params: Vec<ClientParamContext>,
     pub(super) return_ty: TsType,
@@ -200,6 +202,7 @@ pub(super) struct ClientMethodContext {
 
 #[derive(Serialize)]
 pub(super) struct ServerClassContext {
+    pub(super) doc: Vec<String>,
     pub(super) service_name: String,
     pub(super) methods: Vec<ServerMethodContext>,
     /// Fixed response headers emitted by the version contract, when present.
@@ -208,6 +211,7 @@ pub(super) struct ServerClassContext {
 
 #[derive(Serialize)]
 pub(super) struct ServerMethodContext {
+    pub(super) doc: Vec<String>,
     pub(super) response_status: String,
     pub(super) name: String,
     pub(super) params: Vec<ClientParamContext>,
@@ -247,6 +251,7 @@ pub(super) struct ServerMethodContext {
 
 #[derive(Clone)]
 pub(super) struct MethodModel {
+    pub(super) doc: Vec<String>,
     pub(super) response_status: String,
     pub(super) name: String,
     pub(super) params: Vec<ClientParamContext>,
@@ -295,10 +300,8 @@ pub(super) struct MethodModel {
 impl MethodModel {
     pub(super) fn into_client_context(self) -> ClientMethodContext {
         ClientMethodContext {
-            raise_helper: format!(
-                "throw{}Error",
-                self.name.to_case(convert_case::Case::Pascal)
-            ),
+            doc: self.doc,
+            raise_helper: format!("throw{}Error", self.name.to_case(Case::Pascal)),
             name: self.name,
             params: self.params,
             return_ty: self.return_ty,
@@ -355,6 +358,7 @@ impl MethodModel {
             })
             .unwrap_or(self.return_ty);
         ServerMethodContext {
+            doc: self.doc,
             response_status: self.response_status,
             name: self.name,
             params: self.params,

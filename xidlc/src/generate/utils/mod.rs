@@ -1,7 +1,7 @@
 #[cfg(any(
     feature = "gen-rust",
     feature = "gen-typescript",
-    feature = "gen-openapi",
+    feature = "gen-go",
     feature = "gen-openrpc"
 ))]
 pub mod doc;
@@ -33,7 +33,7 @@ pub(crate) mod union_wire;
 #[cfg(any(
     feature = "gen-rust",
     feature = "gen-typescript",
-    feature = "gen-openapi",
+    feature = "gen-go",
     feature = "gen-openrpc"
 ))]
 pub use doc::doc_lines_from_annotations;
@@ -96,7 +96,7 @@ pub fn imported_units(properties: &xidl_parser::hir::ParserProperties) -> Vec<St
 #[cfg(any(
     feature = "gen-rust",
     feature = "gen-openapi",
-    feature = "gen-typescript",
+    feature = "gen-typescript-rest-adapters",
     feature = "gen-go"
 ))]
 pub use xidl_parser::hir::has_annotation;

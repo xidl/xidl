@@ -153,7 +153,16 @@ pub(crate) fn render_openapi(
     let title = ctx.info_title.as_deref().unwrap_or("xidl");
     let version = ctx.info_version.as_deref().unwrap_or("0.1.0");
     let servers = (!ctx.servers.is_empty()).then_some(ctx.servers);
-    let tags = (!ctx.tags.is_empty()).then(|| ctx.tags.iter().map(Tag::new).collect::<Vec<_>>());
+    let tags = (!ctx.tags.is_empty()).then(|| {
+        ctx.tags
+            .iter()
+            .map(|(name, doc)| {
+                let mut tag = Tag::new(name);
+                tag.description.clone_from(doc);
+                tag
+            })
+            .collect::<Vec<_>>()
+    });
     let document = OpenApiBuilder::new()
         .info(InfoBuilder::new().title(title).version(version).build())
         .paths(ctx.paths.build())

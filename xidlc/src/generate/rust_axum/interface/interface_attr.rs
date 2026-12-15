@@ -136,6 +136,7 @@ pub(crate) fn render_attr_operation_from_http(
     }
 
     Ok(MethodContext {
+        doc: MethodContext::documentation(http_op),
         flags: MethodFlags::default(),
         name: rust_ident(&http_op.meta.name),
         raw_name: http_op.meta.name.clone(),

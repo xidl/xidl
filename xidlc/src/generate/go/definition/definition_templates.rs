@@ -37,6 +37,7 @@ pub(super) struct EmptyStructTemplate {
 
 #[derive(Serialize)]
 pub(super) struct ExceptionTemplate {
+    pub(super) doc: Vec<String>,
     pub(super) name: String,
     pub(super) fields: String,
 }

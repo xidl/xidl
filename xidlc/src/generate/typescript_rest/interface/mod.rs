@@ -57,6 +57,7 @@ pub(crate) fn render_interface(
     out.client.push(client::render(
         renderer,
         &ClientClassContext {
+            doc: crate::generate::utils::doc::js_doc_lines(http_interface.doc.as_deref()),
             client_name: ts_ident(&def.header.ident), // Template adds 'Client'
             methods: methods
                 .iter()
@@ -85,13 +86,8 @@ pub(crate) fn render_interface(
         .into_iter()
         .collect();
     out.server.push(
-        ServerClass::new(
-            &def.header.ident,
-            module_path,
-            methods,
-            fixed_response_headers,
-        )?
-        .render(renderer)?,
+        ServerClass::new(http_interface, module_path, methods, fixed_response_headers)?
+            .render(renderer)?,
     );
 
     Ok(out)

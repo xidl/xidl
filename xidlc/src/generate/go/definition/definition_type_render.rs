@@ -41,6 +41,7 @@ pub(super) fn render_exception(
     ctx.push_template(
         "exception.go.j2",
         &ExceptionTemplate {
+            doc: crate::generate::utils::doc_lines_from_annotations(&def.annotations),
             name,
             fields: render_field_block(ctx, field_templates(&def.member, &[], ctx.scope(prefix)))?,
         },

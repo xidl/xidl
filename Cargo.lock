@@ -3732,6 +3732,7 @@ dependencies = [
  "strsim",
  "tree-sitter",
  "tree-sitter-idl",
+ "unescape_zero_copy",
  "xidl-http",
  "xidl-parser-derive",
 ]
@@ -3807,7 +3808,6 @@ dependencies = [
  "tree-sitter-highlight",
  "tree-sitter-idl",
  "tsv_ts",
- "unescape_zero_copy",
  "xidl-parser",
 ]
 

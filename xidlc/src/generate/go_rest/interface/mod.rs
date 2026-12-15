@@ -25,11 +25,13 @@ use interface_types::render_method_types;
 #[derive(Serialize)]
 struct ServiceInterfaceTemplate<'a> {
     interface_name: &'a str,
-    methods: Vec<ServiceMethodTemplate>,
+    doc: String,
+    methods: Vec<ServiceMethodTemplate<'a>>,
 }
 
 #[derive(Serialize)]
-struct ServiceMethodTemplate {
+struct ServiceMethodTemplate<'a> {
+    doc: &'a str,
     signature: String,
 }
 
@@ -73,24 +75,26 @@ pub(crate) fn render_interface(
         ..Default::default()
     };
 
-    let mut server = context.renderer.render_template(
-        "service_interface.go.j2",
-        &ServiceInterfaceTemplate {
-            interface_name: &interface_name,
-            methods: methods
-                .iter()
-                .map(|method| ServiceMethodTemplate {
-                    signature: service_method_signature(method),
-                })
-                .collect(),
-        },
-    )?;
+    let service = ServiceInterfaceTemplate {
+        doc: context.renderer.render_doc(http_interface.doc.as_deref())?,
+        interface_name: &interface_name,
+        methods: methods
+            .iter()
+            .map(|method| ServiceMethodTemplate {
+                doc: &method.doc,
+                signature: service_method_signature(method),
+            })
+            .collect(),
+    };
+    let mut server = context
+        .renderer
+        .render_template("service_interface.go.j2", &service)?;
     server.push_str("\n\n");
     render_server(&mut server, &interface_name, &methods, context.renderer)?;
     blocks.push_server(server);
 
     let mut client = String::new();
-    render_client(&mut client, &interface_name, &methods, context.renderer)?;
+    render_client(&mut client, &service, &methods, context.renderer)?;
     blocks.push_client(client);
 
     let mut shared = String::new();

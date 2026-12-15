@@ -18,6 +18,9 @@ pub struct HttpOperation {
 /// Operation identity, publication, routes and protocol metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HttpOperationMeta {
+    /// Documentation from the source declaration, with paragraph breaks preserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
     pub name: String,
     pub operation_id: String,
     /// Document publication only; request and response semantics are unchanged.

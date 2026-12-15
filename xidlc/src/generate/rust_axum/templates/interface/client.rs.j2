@@ -1,5 +1,5 @@
 {% from "interface/client_decode.rs.j2" import build_client_auth %}
-pub struct {{ ident }}Client {
+{% if doc %}{{ "/// " ~ (doc | join("\n/// ")) ~ "\n" }}{% endif %}pub struct {{ ident }}Client {
     client: ::xidl_rust_axum::Client,
 }
 

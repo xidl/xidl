@@ -2,7 +2,8 @@ use super::builder::{build_error_schema, build_operation};
 use super::naming::{declarator_name, openapi_method_name, scoped_name};
 use super::operation::{MethodInfo, render_http_operation};
 use super::schema::{
-    apply_deprecation, apply_schema_description, doc_text, parameter_schema, schema_deprecation,
+    apply_deprecation, apply_deprecation_note, apply_schema_description, doc_text,
+    parameter_schema, schema_deprecation,
 };
 use super::scope::SchemaScope;
 use super::security::register_security_schemes;
@@ -12,13 +13,10 @@ use crate::openapi::RefOr;
 use crate::openapi::path::{ParameterIn, PathItem};
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::server::Server;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::mem;
 use xidl_parser::hir;
-use xidl_parser::rest_hir::{
-    HttpOperationPublication, RestHirDocument,
-    semantics::{DeprecatedInfo, has_annotation},
-};
+use xidl_parser::rest_hir::{HttpOperationPublication, RestHirDocument, semantics::has_annotation};
 
 #[derive(Default)]
 pub(crate) struct OpenApiContext {
@@ -29,7 +27,7 @@ pub(crate) struct OpenApiContext {
     pub(crate) info_title: Option<String>,
     pub(crate) info_version: Option<String>,
     pub(crate) servers: Vec<Server>,
-    pub(crate) tags: BTreeSet<String>,
+    pub(crate) tags: BTreeMap<String, Option<String>>,
     pub(crate) stream_patches: Vec<OpenApiStreamPatch>,
 }
 
@@ -206,10 +204,9 @@ impl OpenApiContext {
         notes: Option<Vec<String>>,
     ) -> IdlcResult<()> {
         let deprecated = schema_deprecation(annotations)?;
-        let mut lines = doc_text(annotations).into_iter().collect::<Vec<_>>();
-        if lines.is_empty() {
-            lines.extend(deprecated.as_ref().map(DeprecatedInfo::note));
-        }
+        let mut lines = apply_deprecation_note(doc_text(annotations), deprecated.as_ref())
+            .into_iter()
+            .collect::<Vec<_>>();
         lines.extend(notes.unwrap_or_default());
         let description = (!lines.is_empty()).then(|| lines.join("\n"));
         let schema = apply_schema_description(schema, description.as_deref());
@@ -232,7 +229,10 @@ impl OpenApiContext {
         else {
             return Ok(());
         };
-        self.tags.insert(def.header.ident.clone());
+        let description = self.tags.entry(def.header.ident.clone()).or_default();
+        if description.is_none() {
+            description.clone_from(&http_interface.doc);
+        }
         for op in &http_interface.operations {
             let mut method =
                 render_http_operation(op, scope, &def.header.ident, &rest_hir.document.exceptions)?;

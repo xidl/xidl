@@ -11,7 +11,7 @@ pub struct OpenApiProjection;
 impl OpenApiProjection {
     /// Reads documentation with the same annotation rules as XIDL generators.
     pub fn documentation(annotations: &[xidl_parser::hir::Annotation]) -> String {
-        crate::generate::utils::doc::doc_lines_from_annotations(annotations).join("\n")
+        xidl_parser::hir::Annotation::documentation(annotations).unwrap_or_default()
     }
 
     /// Projects effective wire shapes, descriptions, security and HTTP errors.

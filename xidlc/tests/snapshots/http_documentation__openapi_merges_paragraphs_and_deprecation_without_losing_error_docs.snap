@@ -1,0 +1,37 @@
+---
+source: xidlc/tests/http_documentation.rs
+assertion_line: 126
+expression: "json!({\n    \"summary\": lookup[\"summary\"], \"description\": lookup[\"description\"],\n    \"parameters\": params, \"body\":\n    [fields[\"widget\"][\"description\"], fields[\"quantity\"][\"description\"]],\n    \"exception\": document[\"components\"][\"schemas\"][\"Missing\"][\"description\"],\n    \"response\": lookup[\"responses\"][\"404\"][\"description\"],\n})"
+---
+{
+  "body": [
+    "The new widget.",
+    "How many.\n\nDeprecated."
+  ],
+  "description": "Find the\nrequested widget.\n\nLiteral */ stays text.\n\nDeprecated. Since 2025-02-01T00:00:00Z.",
+  "exception": "Unknown widget.\n\nCheck the identifier.",
+  "parameters": [
+    [
+      "path",
+      "id",
+      "Widget identifier."
+    ],
+    [
+      "query",
+      "limit",
+      "Page size.\n\nDeprecated. After 2027-01-01T23:59:59Z."
+    ],
+    [
+      "header",
+      "X-Trace",
+      "Correlation key."
+    ],
+    [
+      "cookie",
+      "locale",
+      "Saved locale."
+    ]
+  ],
+  "response": "Unknown widget.\n\nCheck the identifier.",
+  "summary": "Find the requested widget."
+}

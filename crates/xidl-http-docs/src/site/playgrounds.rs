@@ -55,6 +55,11 @@ impl PublishedOpenApi<'_> {
             .collect::<BTreeSet<_>>();
         if let Some(published) = document["tags"].as_array_mut() {
             published.retain(|tag| tag["name"].as_str().is_some_and(|name| tags.contains(name)));
+            for tag in published {
+                if let Some(description) = tag["description"].as_str() {
+                    tag["description"] = Markdown::safe_fragment(description.into()).into();
+                }
+            }
         }
         if let Some(description) = document["info"]["description"].as_str() {
             document["info"]["description"] = Markdown::safe_fragment(description.into()).into();
@@ -151,7 +156,12 @@ impl PublishedOpenApi<'_> {
                     pending.insert(id);
                 }
                 for (key, child) in object {
-                    if position == SchemaPosition::Node && key == "description" && child.is_string()
+                    if position == SchemaPosition::Node
+                        && matches!(
+                            key.as_str(),
+                            "description" | "summary" | "x-xidl-interface-description"
+                        )
+                        && child.is_string()
                     {
                         if let Some(text) = child.as_str() {
                             *child = Markdown::safe_fragment(text.into()).into();

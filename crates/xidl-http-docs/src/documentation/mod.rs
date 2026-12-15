@@ -11,17 +11,14 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use types::TypeDocumentation;
 use xidl_parser::{hir, rest_hir::RestHirDocument};
-use xidlc::generate::openapi::OpenApiProjection;
 
 #[derive(Default)]
 pub(crate) struct DocumentationIndex {
-    interfaces: BTreeMap<String, String>,
     methods: BTreeMap<String, MethodDocumentation>,
     types: TypeDocumentation,
 }
 
 struct MethodDocumentation {
-    text: String,
     parameters: BTreeMap<String, Metadata>,
 }
 
@@ -47,10 +44,6 @@ impl DocumentationIndex {
                     };
                     let mut path = scope.to_vec();
                     path.push(definition.header.ident.clone());
-                    self.interfaces.insert(
-                        path.join("."),
-                        OpenApiProjection::documentation(&interface.annotations),
-                    );
                     for export in definition.interface_body.iter().flat_map(|body| &body.0) {
                         if let hir::Export::OpDcl(operation) = export {
                             let mut name = path.clone();
@@ -58,7 +51,6 @@ impl DocumentationIndex {
                             self.methods.insert(
                                 name.join("."),
                                 MethodDocumentation {
-                                    text: OpenApiProjection::documentation(&operation.annotations),
                                     parameters: operation
                                         .parameter
                                         .iter()
@@ -93,39 +85,30 @@ impl DocumentationIndex {
             .rsplit_once('.')
             .map(|(interface, _)| interface)
             .unwrap_or_default();
-        if let Some(description) = self
-            .interfaces
-            .get(interface_name)
-            .filter(|description| !description.is_empty())
-        {
-            value["x-xidl-interface-description"] = description.clone().into();
-        }
         let method = self.methods.get(id);
-        if let Some(method) = method.filter(|method| !method.text.is_empty()) {
-            value["description"] = method.text.clone().into();
-        }
-        {
-            for interface in &document.interfaces {
-                let prefix = interface
-                    .module_path
-                    .iter()
-                    .chain(std::iter::once(&interface.name))
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(".");
-                if prefix != interface_name {
+        for interface in &document.interfaces {
+            let prefix = interface
+                .module_path
+                .iter()
+                .chain(std::iter::once(&interface.name))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(".");
+            if prefix != interface_name {
+                continue;
+            }
+            if let Some(doc) = &interface.doc {
+                value["x-xidl-interface-description"] = doc.clone().into();
+            }
+            for operation in &interface.operations {
+                if format!("{prefix}.{}", operation.meta.name) != id {
                     continue;
                 }
-                for operation in &interface.operations {
-                    if format!("{prefix}.{}", operation.meta.name) != id {
-                        continue;
-                    }
-                    OperationDocumentation {
-                        source: method,
-                        operation,
-                    }
-                    .enrich(value)?;
+                OperationDocumentation {
+                    source: method,
+                    operation,
                 }
+                .enrich(value)?;
             }
         }
         Ok(())

@@ -175,6 +175,7 @@ impl<'a> RestDiagnosticCollector<'a> {
 
         validate_unique_route_bindings_into(&def.header.ident, &operations, self.bag);
         self.interfaces.push(HttpInterface {
+            doc: hir::Annotation::documentation(&interface.annotations),
             name: def.header.ident.clone(),
             module_path: module_path.to_vec(),
             operations,

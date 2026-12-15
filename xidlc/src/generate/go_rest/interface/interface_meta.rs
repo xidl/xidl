@@ -158,6 +158,7 @@ pub(crate) fn build_method_meta(
         .collect::<Vec<_>>();
 
     Ok(MethodMeta {
+        doc: context.renderer.render_doc(op.meta.doc.as_deref())?,
         method_name: op.meta.name.to_case(Case::Pascal),
         struct_prefix,
         is_websocket,
@@ -296,6 +297,7 @@ fn build_param_meta(op: &HttpOperation, p: &HttpSignatureParam, scope: GoScope<'
         };
 
     ParamMeta {
+        doc: crate::generate::utils::doc::doc_lines(p.doc.as_deref()),
         field_name: name.to_case(Case::Pascal),
         raw_name: name.to_string(),
         wire_name,
@@ -328,6 +330,7 @@ fn build_response_param_meta(
     };
 
     ParamMeta {
+        doc: crate::generate::utils::doc::doc_lines(p.doc.as_deref()),
         field_name: name.to_case(Case::Pascal),
         raw_name: name.to_string(),
         wire_name,

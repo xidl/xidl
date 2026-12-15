@@ -42,7 +42,9 @@ impl OperationDocumentation<'_> {
                 if let Some(metadata) = self.parameter(&binding.source_param) {
                     metadata.apply(&mut parameter["schema"])?;
                     for key in ["description", "deprecated", "x-xidl-deprecation"] {
-                        if let Some(value) = parameter["schema"].get(key).cloned() {
+                        if parameter.get(key).is_none()
+                            && let Some(value) = parameter["schema"].get(key).cloned()
+                        {
                             parameter[key] = value;
                         }
                     }

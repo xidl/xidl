@@ -101,6 +101,9 @@ pub struct HttpDocumentMetadata {
 /// headers/cookies; unannotated members form the JSON error body.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HttpException {
+    /// Documentation from the source declaration, with paragraph breaks preserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
     pub module_path: Vec<String>,
     pub ident: String,
     /// HTTP status code bound via `@http(<status>)` / `@http(status = <status>)`.
@@ -153,6 +156,9 @@ pub struct HttpOperationSignature {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HttpSignatureParam {
+    /// Documentation from the source declaration, with paragraph breaks preserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
     pub name: String,
     /// Declared type with named references resolved to their full IDL path.
     pub ty: hir::TypeSpec,
@@ -368,6 +374,9 @@ pub enum HttpStreamPayloadCodec {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HttpInterface {
+    /// Documentation from the source declaration, with paragraph breaks preserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
     pub name: String,
     pub module_path: Vec<String>,
     pub operations: Vec<HttpOperation>,
