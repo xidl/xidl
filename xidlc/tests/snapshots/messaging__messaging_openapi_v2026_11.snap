@@ -454,7 +454,7 @@ expression: document
             "$ref": "#/components/schemas/v2026_11.Relay.AttachmentId"
           },
           "total_bytes": {
-            "format": "int64",
+            "format": "uint64",
             "maximum": 18446744073709551615,
             "minimum": 0,
             "type": "integer"
@@ -1456,9 +1456,10 @@ expression: document
             "name": "page_size",
             "required": false,
             "schema": {
+              "default": 50,
               "format": "int32",
-              "maximum": 2147483647,
-              "minimum": -2147483648,
+              "maximum": 200,
+              "minimum": 1,
               "type": "integer"
             }
           }

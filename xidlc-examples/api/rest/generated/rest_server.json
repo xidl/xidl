@@ -287,7 +287,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int64",
+              "format": "uint64",
               "maximum": 18446744073709551615,
               "minimum": 0
             }
@@ -512,7 +512,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int64",
+              "format": "uint64",
               "maximum": 18446744073709551615,
               "minimum": 0
             }
@@ -971,7 +971,7 @@
             "text/plain": {
               "schema": {
                 "type": "integer",
-                "format": "int64",
+                "format": "uint64",
                 "maximum": 18446744073709551615,
                 "minimum": 0
               }
@@ -1023,7 +1023,7 @@
                 "properties": {
                   "id": {
                     "type": "integer",
-                    "format": "int64",
+                    "format": "uint64",
                     "maximum": 18446744073709551615,
                     "minimum": 0
                   },
@@ -1077,7 +1077,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int64",
+              "format": "uint64",
               "maximum": 18446744073709551615,
               "minimum": 0
             }
@@ -1130,7 +1130,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int64",
+              "format": "uint64",
               "maximum": 18446744073709551615,
               "minimum": 0
             }
@@ -1221,7 +1221,7 @@
           },
           "seconds": {
             "type": "integer",
-            "format": "int64",
+            "format": "uint64",
             "maximum": 18446744073709551615,
             "minimum": 0
           }

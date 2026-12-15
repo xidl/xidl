@@ -70,16 +70,23 @@ pub(crate) fn render_http_operation(
     validate_stream_contract(op)?;
 
     let parameter = |name: &str| op.signature.params.iter().find(|param| param.name == name);
-    let describe = |name: &str, schema: RefOr<Schema>| {
-        let Some(param) = parameter(name).filter(|param| param.doc.is_some()) else {
-            return schema;
+    let describe = |name: &str, schema: RefOr<Schema>| -> IdlcResult<_> {
+        let Some(param) = parameter(name) else {
+            return Ok(schema);
         };
+        let schema = schema.constrained(param.constraints.as_deref())?;
+        if param.doc.is_none() {
+            return Ok(schema);
+        }
         let deprecated = param.deprecated.as_ref();
         let doc = apply_deprecation_note(param.doc.clone(), deprecated);
-        apply_deprecation(apply_schema_description(schema, doc.as_deref()), deprecated)
+        Ok(apply_deprecation(
+            apply_schema_description(schema, doc.as_deref()),
+            deprecated,
+        ))
     };
     let describe_output = |source: &HttpOutputSource, schema| match source {
-        HttpOutputSource::ReturnValue => schema,
+        HttpOutputSource::ReturnValue => Ok(schema),
         HttpOutputSource::Param { name } => describe(name, schema),
     };
     let mut parameters = Vec::new();
@@ -97,7 +104,9 @@ pub(crate) fn render_http_operation(
             let mut parameter = parameter_schema(
                 location.clone(),
                 &binding.wire_name,
-                scope.schema_for_type(&binding.ty)?,
+                scope
+                    .schema_for_type(&binding.ty)?
+                    .constrained(param.and_then(|p| p.constraints.as_deref()))?,
                 binding.requires_presence(kind),
                 apply_deprecation_note(param.and_then(|p| p.doc.clone()), deprecated),
             );
@@ -118,14 +127,14 @@ pub(crate) fn render_http_operation(
             } else {
                 scope.schema_for_type(ty)?
             };
-            Some(describe(source_param, schema))
+            Some(describe(source_param, schema)?)
         }
         HttpRequestBodyShape::Object { fields } => {
             let mut object = ObjectBuilder::new().schema_type(Type::Object);
             for field in fields {
                 object = object.property(
                     field.field_name.clone(),
-                    describe(&field.source_param, scope.schema_for_type(&field.ty)?),
+                    describe(&field.source_param, scope.schema_for_type(&field.ty)?)?,
                 );
                 if !field.optional {
                     object = object.required(&field.field_name);
@@ -137,21 +146,21 @@ pub(crate) fn render_http_operation(
             item_ty,
             source_param,
             ..
-        } => Some(describe(source_param, scope.schema_for_type(item_ty)?)),
+        } => Some(describe(source_param, scope.schema_for_type(item_ty)?)?),
     };
 
     let response_schema = match &op.http.response.body.shape {
         HttpResponseBodyShape::Empty => None,
         HttpResponseBodyShape::ReturnOnly { ty } => Some(scope.schema_for_type(ty)?),
         HttpResponseBodyShape::SingleValue { ty, source } => {
-            Some(describe_output(source, scope.schema_for_type(ty)?))
+            Some(describe_output(source, scope.schema_for_type(ty)?)?)
         }
         HttpResponseBodyShape::Object { fields } => {
             let mut object = ObjectBuilder::new().schema_type(Type::Object);
             for field in fields {
                 object = object.property(
                     field.field_name.clone(),
-                    describe_output(&field.source, scope.schema_for_type(&field.ty)?),
+                    describe_output(&field.source, scope.schema_for_type(&field.ty)?)?,
                 );
                 object = object.required(&field.field_name);
             }
@@ -164,7 +173,7 @@ pub(crate) fn render_http_operation(
         } => Some(describe_output(
             item_source,
             scope.schema_for_type(item_ty)?,
-        )),
+        )?),
     };
 
     let mut final_request_schema = request_schema.clone();
@@ -213,7 +222,7 @@ pub(crate) fn render_http_operation(
         .map(|binding| {
             Ok((
                 binding.wire_name.clone(),
-                describe_output(&binding.source, scope.schema_for_type(&binding.ty)?),
+                describe_output(&binding.source, scope.schema_for_type(&binding.ty)?)?,
             ))
         })
         .collect::<IdlcResult<Vec<_>>>()?;

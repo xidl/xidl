@@ -79,6 +79,9 @@ pub enum CaseLabel {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ElementSpec {
     pub annotations: Vec<Annotation>,
+    /// Scalar constraints declared on this field, evaluated before projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<Box<FieldConstraints>>,
     pub ty: ElementSpecTy,
     pub value: Declarator,
     pub field_id: Option<u32>,
@@ -104,6 +107,9 @@ impl std::fmt::Debug for ElementSpec {
         // cases.
         if self.references_deprecated {
             debug.field("references_deprecated", &true);
+        }
+        if let Some(constraints) = &self.constraints {
+            debug.field("constraints", constraints);
         }
         debug.finish()
     }
@@ -259,10 +265,12 @@ impl From<crate::typed_ast::CaseLabel> for CaseLabel {
 
 impl From<crate::typed_ast::ElementSpec> for ElementSpec {
     fn from(value: crate::typed_ast::ElementSpec) -> Self {
+        let constraints = FieldConstraints::declared(&value.annotations);
         let annotations = expand_annotations(value.annotations);
         Self {
             field_id: annotation_id_value(&annotations),
             annotations,
+            constraints,
             ty: value.ty.into(),
             value: value.value.into(),
             recursive: false,

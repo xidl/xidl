@@ -37,6 +37,7 @@ pub fn build_operation_signature(op: &hir::OpDcl) -> Result<HttpOperationSignatu
                 is_optional: super::semantics::has_optional_annotation(&param.annotations),
                 is_flatten: super::semantics::has_annotation(&param.annotations, "flatten"),
                 annotations: get_signature_annotations(param)?,
+                constraints: param.constraints.clone(),
                 deprecated,
             })
         })

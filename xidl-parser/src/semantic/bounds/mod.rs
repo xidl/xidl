@@ -1,24 +1,24 @@
-//! Resolve collection bounds before targets consume the shared HIR.
+//! Resolve scalar and collection bounds before targets consume the shared HIR.
 
 use super::constants::{IntegerConstants, IntegerImports};
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::ParserResult;
 use crate::hir;
 
-/// Normalizes exact array sizes and maximum collection lengths in shared HIR.
-pub(crate) struct CollectionBounds<'a> {
+/// Normalizes scalar contracts, array sizes and collection lengths in shared HIR.
+pub(crate) struct ContractBounds<'a> {
     constants: IntegerConstants,
     bag: &'a mut DiagnosticBag,
 }
 
-impl CollectionBounds<'_> {
-    /// Computes dimensions in the selected projection before inheritance copies them.
+impl ContractBounds<'_> {
+    /// Computes bounds in the selected projection before inheritance copies them.
     pub(crate) fn normalize(
         spec: &mut hir::Specification,
         imports: &IntegerImports,
     ) -> ParserResult<()> {
         let mut bag = DiagnosticBag::new();
-        let mut dimensions = CollectionBounds {
+        let mut dimensions = ContractBounds {
             constants: IntegerConstants::with_imports(spec, imports),
             bag: &mut bag,
         };
@@ -26,14 +26,14 @@ impl CollectionBounds<'_> {
         bag.check_errors()
     }
 
-    /// Collects all invalid or non-positive collection bounds into `bag`.
+    /// Collects invalid field constraints and collection bounds into `bag`.
     pub(crate) fn collect_diagnostics(
         spec: &hir::Specification,
         imports: &IntegerImports,
         bag: &mut DiagnosticBag,
     ) {
         let mut copy = spec.clone();
-        let mut dimensions = CollectionBounds {
+        let mut dimensions = ContractBounds {
             constants: IntegerConstants::with_imports(&copy, imports),
             bag,
         };
@@ -83,6 +83,13 @@ impl CollectionBounds<'_> {
                     if let Some(params) = &mut op.parameter {
                         for param in &mut params.0 {
                             self.type_spec(&mut param.ty, scope);
+                            if let Some(field) = &mut param.constraints {
+                                self.field(
+                                    field,
+                                    Some(&param.ty),
+                                    (scope, &op.ident, &param.declarator.0),
+                                );
+                            }
                         }
                     }
                 }
@@ -128,6 +135,16 @@ impl CollectionBounds<'_> {
                         hir::ElementSpecTy::TypeSpec(ty) => self.type_spec(ty, scope),
                     }
                     self.declarator(&mut case.element.value, scope, &union.ident);
+                    if let Some(field) = &mut case.element.constraints {
+                        let ty = match (&case.element.ty, &case.element.value) {
+                            (
+                                hir::ElementSpecTy::TypeSpec(ty),
+                                hir::Declarator::SimpleDeclarator(_),
+                            ) => Some(ty),
+                            _ => None,
+                        };
+                        self.field(field, ty, (scope, &union.ident, case.element.value.name()));
+                    }
                 }
             }
             _ => {}
@@ -137,9 +154,46 @@ impl CollectionBounds<'_> {
     fn members(&mut self, members: &mut [hir::Member], scope: &[String], owner: &str) {
         for member in members {
             self.type_spec(&mut member.ty, scope);
+            if let Some(field) = &mut member.constraints
+                && let Some(first) = member.ident.first()
+            {
+                let array = member
+                    .ident
+                    .iter()
+                    .find(|d| matches!(d, hir::Declarator::ArrayDeclarator(_)));
+                let ty = array.is_none().then_some(&member.ty);
+                self.field(field, ty, (scope, owner, array.unwrap_or(first).name()));
+            }
             for decl in &mut member.ident {
                 self.declarator(decl, scope, owner);
             }
+        }
+    }
+
+    fn field(
+        &mut self,
+        field: &mut hir::FieldConstraints,
+        ty: Option<&hir::TypeSpec>,
+        (scope, owner, name): (&[String], &str, &str),
+    ) {
+        let result = match ty {
+            Some(ty) => self.constants.constrain(field, ty, scope),
+            None => Err(crate::error::ParseError::Message(
+                "@range/@min/@max/@default require a scalar field".into(),
+            )),
+        };
+        if let Err(error) = result {
+            let location = scope
+                .iter()
+                .map(String::as_str)
+                .chain([owner, name])
+                .collect::<Vec<_>>()
+                .join("::");
+            self.bag.push(Diagnostic::error(
+                DiagnosticCode::SemanticError,
+                0..0,
+                format!("field '{location}': {error}"),
+            ));
         }
     }
 

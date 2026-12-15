@@ -1,5 +1,6 @@
 //! Resolve integer expression types and evaluate only required contract dimensions.
 
+mod constraints;
 mod declarations;
 mod expressions;
 mod imports;

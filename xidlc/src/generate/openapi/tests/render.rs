@@ -25,6 +25,7 @@ fn doc_annotation(text: &str) -> hir::Annotation {
 #[test]
 fn schema_for_struct_applies_doc_to_fields() {
     let member = hir::Member {
+        constraints: None,
         annotations: vec![doc_annotation("field doc")],
         ty: hir::TypeSpec::IntegerType(hir::IntegerType::I32),
         ident: vec![hir::Declarator::SimpleDeclarator(hir::SimpleDeclarator(

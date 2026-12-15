@@ -42,7 +42,7 @@ impl IntegerConstants {
         }
     }
 
-    fn binding(
+    pub(super) fn binding(
         &self,
         name: &hir::ScopedName,
         scope: &IntegerScope,
@@ -124,7 +124,7 @@ impl IntegerConstants {
         }
     }
 
-    fn evaluate(
+    pub(super) fn evaluate(
         &mut self,
         expression: &hir::ConstExpr,
         scope: &IntegerScope,

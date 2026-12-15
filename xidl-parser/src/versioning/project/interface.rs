@@ -117,6 +117,7 @@ impl<'a> Projector<'a> {
         }
         let mut projected = parameter.clone();
         projected.annotations = strip_annotations(&parameter.annotations);
+        self.touch_constraints(projected.constraints.as_deref_mut(), &here);
         self.touch_type(&mut projected.ty, &here);
         Ok(Some(projected))
     }
@@ -158,6 +159,7 @@ impl<'a> Projector<'a> {
             }
             let mut projected = member.clone();
             projected.annotations = strip_annotations(&member.annotations);
+            self.touch_constraints(projected.constraints.as_deref_mut(), &here);
             self.touch_type(&mut projected.ty, &here);
             self.touch_declarators(&mut projected.ident, &here);
             if let Some(default) = &mut projected.default {

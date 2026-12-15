@@ -14,6 +14,7 @@ fn widget_struct() -> StructDcl {
         inherited: vec![],
         member: vec![
             Member {
+                constraints: None,
                 annotations: vec![Annotation::Optional { value: None }],
                 ty: TypeSpec::IntegerType(IntegerType::I32),
                 ident: vec![Declarator::SimpleDeclarator(SimpleDeclarator(
@@ -25,6 +26,7 @@ fn widget_struct() -> StructDcl {
                 references_deprecated: false,
             },
             Member {
+                constraints: None,
                 annotations: vec![],
                 ty: TypeSpec::Boolean,
                 ident: vec![Declarator::SimpleDeclarator(SimpleDeclarator(
@@ -134,6 +136,7 @@ fn inherited_base_is_a_flattened_transport_field() {
     let mut child = widget_struct();
     child.ident = "Child".to_string();
     child.member = vec![Member {
+        constraints: None,
         annotations: vec![],
         ty: TypeSpec::Boolean,
         ident: vec![Declarator::SimpleDeclarator(SimpleDeclarator(

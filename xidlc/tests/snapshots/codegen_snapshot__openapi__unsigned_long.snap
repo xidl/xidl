@@ -44,7 +44,7 @@ openapi_unsigned_long.json
             "type": "integer"
           },
           "wide": {
-            "format": "int64",
+            "format": "uint64",
             "maximum": 18446744073709551615,
             "minimum": 0,
             "type": "integer"

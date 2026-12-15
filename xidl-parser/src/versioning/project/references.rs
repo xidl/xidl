@@ -2,7 +2,8 @@
 
 use super::projector::Projector;
 use crate::hir::{
-    ConstExpr, ConstType, Declarator, ScopedName, SwitchTypeSpec, TypeSpec, VisitScopedNames,
+    ConstExpr, ConstType, ConstraintExpression, Declarator, FieldConstraints, ScopedName,
+    SwitchTypeSpec, TypeSpec, VisitScopedNames,
 };
 
 /// One reference from a surviving declaration to a named declaration.
@@ -46,6 +47,17 @@ impl Projector<'_> {
     /// Rewrites a constant expression and records the names it references.
     pub(super) fn touch_const_expr(&mut self, expr: &mut ConstExpr, decl: &str) {
         expr.visit_scoped_names(&mut |name| self.touch_scoped(name, decl));
+    }
+
+    /// Keep declared constraints in the same namespace as other constant expressions.
+    pub(super) fn touch_constraints(&mut self, field: Option<&mut FieldConstraints>, decl: &str) {
+        let Some(field) = field else { return };
+        for expression in &mut field.pending {
+            let (ConstraintExpression::Lower(value)
+            | ConstraintExpression::Upper(value)
+            | ConstraintExpression::Default(value)) = expression;
+            self.touch_const_expr(value, decl);
+        }
     }
 
     /// Rewrites array declarators, including their bounds.

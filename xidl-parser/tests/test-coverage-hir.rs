@@ -155,6 +155,7 @@ fn hir_struct_and_type_dcl_cover_optional_and_inline_typedef_paths() {
     assert!(item.member[0].is_optional());
 
     let scoped_optional = xidl_parser::hir::Member {
+        constraints: None,
         annotations: vec![xidl_parser::hir::Annotation::ScopedName {
             name: xidl_parser::hir::ScopedName {
                 name: vec!["foo".to_string(), "optional".to_string()],

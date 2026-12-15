@@ -1,3 +1,4 @@
+mod constraints;
 mod unions;
 
 use super::scope::SchemaScope;
@@ -149,13 +150,11 @@ fn integer_schema(value: &hir::IntegerType) -> RefOr<Schema> {
     let (minimum, maximum) = kind.bounds();
     let object = ObjectBuilder::new()
         .schema_type(Type::Integer)
-        .format(Some(SchemaFormat::KnownFormat(
-            if kind.bits() > 32 || matches!(value, hir::IntegerType::U32) {
-                KnownFormat::Int64
-            } else {
-                KnownFormat::Int32
-            },
-        )))
+        .format(Some(SchemaFormat::KnownFormat(match value {
+            hir::IntegerType::U64 => KnownFormat::UInt64,
+            hir::IntegerType::U32 | hir::IntegerType::I64 => KnownFormat::Int64,
+            _ => KnownFormat::Int32,
+        })))
         .minimum(Some(minimum as i64))
         .maximum(Some(maximum as u64));
     RefOr::T(Schema::from(object))
@@ -196,7 +195,8 @@ impl SchemaScope<'_> {
                 );
                 let schema = apply_deprecation(
                     apply_schema_description(
-                        self.schema_for_decl(&member.ty, decl)?,
+                        self.schema_for_decl(&member.ty, decl)?
+                            .constrained(member.constraints.as_deref())?,
                         doc.as_deref(),
                     ),
                     deprecated.as_ref(),

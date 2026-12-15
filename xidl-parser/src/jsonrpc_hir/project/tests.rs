@@ -11,6 +11,7 @@ fn string_ty() -> TypeSpec {
 
 fn param(name: &str, attr: Option<&str>) -> ParamDcl {
     ParamDcl {
+        constraints: None,
         annotations: Vec::new(),
         attr: attr.map(|value| ParamAttribute(value.to_string())),
         ty: string_ty(),

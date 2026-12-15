@@ -420,7 +420,7 @@
         "properties": {
           "bytes": {
             "type": "integer",
-            "format": "int64",
+            "format": "uint64",
             "maximum": 18446744073709551615,
             "minimum": 0
           },

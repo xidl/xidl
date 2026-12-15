@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use xidl_parser::diagnostic::{AstDiagnosticPass, DiagnosticBag, Severity};
@@ -62,32 +62,18 @@ impl ArgsLint {
             return self.lint_with_plugins();
         }
         let mut failed = false;
-        let mut resolver = FsIncludeResolver;
-        let run_full = self.full || self.protocol.is_some();
         for file in &self.files {
             let filename = file.display().to_string();
-            let source = match std::fs::read_to_string(file) {
-                Ok(source) => source,
-                Err(error) => {
-                    eprintln!("{filename}: {error}");
+            let (source, diagnostics) = match self.lint_file(file) {
+                Ok(result) => result,
+                Err(IdlcError::LintFailed) => {
                     failed = true;
                     continue;
                 }
-            };
-            let diagnostics = if run_full {
-                let mut options = DiagnoseOptions::new(file);
-                if let Some(protocol) = self.protocol {
-                    options = options.with_protocol(protocol.into_kind());
-                }
-                Pipeline::diagnose_source(&source, options, &mut resolver)
-            } else {
-                match Self::lint_fragment(&source) {
-                    Ok(bag) => bag,
-                    Err(error) => {
-                        eprintln!("{filename}: {error}");
-                        failed = true;
-                        continue;
-                    }
+                Err(err) => {
+                    eprintln!("{filename}: {err}");
+                    failed = true;
+                    continue;
                 }
             };
             failed |= self.report(&filename, &source, &diagnostics);
@@ -106,11 +92,9 @@ impl ArgsLint {
         diagnostics.has_errors() || (self.deny.is_some() && !diagnostics.as_slice().is_empty())
     }
 
-    fn lint_with_plugins(&self) -> IdlcResult<()> {
-        let resolved = LibraryLoader::new().resolve(&self.files)?;
-        resolved.check_compiler()?;
-        let graph = match UnitGraph::build(resolved.files(), resolved.mounts()) {
-            Ok(graph) => graph,
+    fn lint_graph(files: &[PathBuf], mounts: &BTreeMap<String, PathBuf>) -> IdlcResult<UnitGraph> {
+        match UnitGraph::build(files, mounts) {
+            Ok(graph) => Ok(graph),
             Err(ImportError::Diagnostics {
                 path,
                 source,
@@ -119,10 +103,37 @@ impl ArgsLint {
                 for diagnostic in &diagnostics {
                     DiagnosticDisplay::new(&path.to_string_lossy(), &source, diagnostic).print();
                 }
-                return Err(IdlcError::LintFailed);
+                Err(IdlcError::LintFailed)
             }
-            Err(err) => return Err(err.into()),
-        };
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    fn lint_file(&self, file: &Path) -> IdlcResult<(String, DiagnosticBag)> {
+        if !self.full && self.protocol.is_none() {
+            let source = std::fs::read_to_string(file)?;
+            let bag = Self::lint_fragment(&source)?;
+            return Ok((source, bag));
+        }
+        // Use the generator's prepared AST and imported declarations for full lint.
+        let graph = Self::lint_graph(&[file.to_owned()], &Default::default())?;
+        let unit = graph.units().last().ok_or_else(|| {
+            IdlcError::Contract("missing lint input in the compilation graph".into())
+        })?;
+        let mut options =
+            DiagnoseOptions::new(file).with_integer_imports(graph.integer_imports(unit));
+        if let Some(protocol) = self.protocol {
+            options = options.with_protocol(protocol.into_kind());
+        }
+        let bag =
+            Pipeline::diagnose_typed_ast(unit.typed_ast().clone(), options, &mut FsIncludeResolver);
+        Ok((unit.source().to_owned(), bag))
+    }
+
+    fn lint_with_plugins(&self) -> IdlcResult<()> {
+        let resolved = LibraryLoader::new().resolve(&self.files)?;
+        resolved.check_compiler()?;
+        let graph = Self::lint_graph(resolved.files(), resolved.mounts())?;
         let mut resolver = include_resolver(resolved.mounts());
         let mut failed = false;
         let mut invalid = false;
