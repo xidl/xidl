@@ -288,3 +288,22 @@ fn generator_returns_structured_syntax_diagnostics_from_its_single_parse() {
 
     assert_syntax_diagnostics(error, "broken.idl");
 }
+
+#[test]
+fn rejects_invalid_and_incompatible_plugin_engine_requirements() {
+    use super::utils::verify_engine_version;
+    for (value, reason) in [
+        ("not-semver", "invalid engine version requirement"),
+        ("<0.0.0", "not compatible with engine requirement"),
+    ] {
+        let error = verify_engine_version(Ok(value.into()))
+            .err()
+            .map(|err| err.to_string());
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|message| message.contains(reason) && message.contains(value)),
+            "{error:?}"
+        );
+    }
+}

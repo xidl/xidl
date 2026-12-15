@@ -4,9 +4,17 @@ pub use generate::Generator;
 mod compilation;
 mod compilation_output;
 mod generate_session;
+#[cfg(feature = "cli")]
+mod linter_session;
 mod out_file;
 mod properties;
 mod session_pool;
+mod utils;
+
+#[cfg(feature = "cli")]
+pub(crate) use compilation::CompilationBuilder;
+#[cfg(feature = "cli")]
+pub(crate) use linter_session::LinterSession;
 
 #[cfg(test)]
 mod tests;

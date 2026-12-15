@@ -4,7 +4,7 @@ mod syntax;
 #[cfg(test)]
 mod tests;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
 pub use syntax::SyntaxPass;
@@ -48,7 +48,7 @@ impl DiagnosticCode {
 }
 
 /// Diagnostic severity before a caller applies its warning policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     /// The contract is invalid and blocks generation.

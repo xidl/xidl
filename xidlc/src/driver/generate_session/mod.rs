@@ -1,11 +1,10 @@
+use super::utils::{spawn_plugin, verify_engine_version};
 use crate::error::IdlcResult;
 use crate::jsonrpc::{
     Artifact, Codegen, CodegenInput, GenerateParams, Plugin, PluginClient, RpcError,
 };
 use crate::macros::log_info;
 use xidl_parser::hir::ParserProperties;
-
-mod support;
 
 enum Inner {
     Builtin(Box<dyn Codegen + Send + Sync>),
@@ -25,7 +24,7 @@ impl CodegenSession {
             Plugin::Custom(custom_lang) => Self::spawn_custom_session(&custom_lang)?,
             plugin => Self::spawn_builtin_session(plugin)?,
         };
-        support::verify_engine_version(&mut session)?;
+        verify_engine_version(session.get_engine_version())?;
         Ok(session)
     }
 
@@ -38,7 +37,7 @@ impl CodegenSession {
     pub fn get_engine_version(&mut self) -> Result<String, RpcError> {
         match &mut self.inner {
             Inner::Builtin(generator) => generator.get_engine_version(),
-            Inner::External(client) => client.call("get_engine_version", serde_json::Value::Null),
+            Inner::External(client) => client.get_engine_version(),
         }
     }
 
@@ -72,13 +71,9 @@ impl CodegenSession {
     }
 
     fn spawn_custom_session(lang: &str) -> IdlcResult<Self> {
-        let exe = format!("xidl-{lang}");
-        log_info!("{lang} is not a builtin supported language, try spawn {exe}");
-        let client = PluginClient::spawn(&exe).map_err(|err| {
-            crate::error::IdlcError::rpc(format!("cannot find plugin: {lang}, {err}"))
-        })?;
+        log_info!("{lang} is not a builtin supported language, try spawn xidl-{lang}");
         Ok(Self {
-            inner: Inner::External(client),
+            inner: Inner::External(spawn_plugin(lang)?),
         })
     }
 

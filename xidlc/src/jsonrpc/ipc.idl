@@ -1,7 +1,7 @@
-// xidlc codegen plugin contract
+// xidlc codegen and lint plugin contracts
 //
 // This file documents the semantic payload and methods exchanged between the
-// xidlc driver and a generator stage (built-in or external plugin).
+// xidlc driver and a generator or linter.
 //
 // Wire protocol (external plugins): newline-delimited JSON on stdio,
 // strictly request/response, one call in flight.
@@ -13,6 +13,10 @@
 //   → {"id":3,"method":"generate","params":{"input":{...},"path":"a.idl","props":{...}}}
 //   ← {"id":3,"result":[...]}
 //   ← {"id":3,"error":{"message":"..."}}
+//
+// Linters use the same version handshake, followed by a single lint request.
+//   → {"id":2,"method":"lint","params":{"compilation":{"format":1,"units":[...]}}}
+//   ← {"id":2,"result":[{"unit_id":"a","code":"rule","severity":"warning","message":"..."}]}
 //
 // Discriminated payloads use serde's adjacent tagging:
 //   #[serde(tag = "kind", content = "value")]
@@ -112,3 +116,35 @@ interface Codegen {
 // Compilation format 1 carries logical unit identities, resolved import aliases,
 // version-map facts and all selected typed inputs. Absolute source paths
 // are not identities. See jsonrpc/compilation.rs for the authoritative wire models.
+// Half-open byte offsets into the unit source, encoded as {"start":N,"end":M}.
+struct LintSpan {
+    uint64 start;
+    uint64 end;
+};
+// unit_id is the logical CompilationUnit.id. Severity is "error" or "warning".
+// Optional fields may be omitted. location names a symbol when there is no span.
+struct LintDiagnostic {
+    string unit_id;
+    string code;
+    ::xidl_parser::diagnostic::Severity severity;
+    string message;
+    @optional
+    LintSpan span;
+    @optional
+    string location;
+    @optional
+    string suggestion;
+};
+
+struct LintParams {
+    ::xidlc::jsonrpc::CompilationInput compilation;
+};
+
+interface Linter {
+    string get_engine_version();
+
+    sequence<LintDiagnostic> lint(
+        in ::xidlc::jsonrpc::CompilationInput compilation
+    );
+
+};

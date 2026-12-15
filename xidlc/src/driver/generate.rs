@@ -228,7 +228,7 @@ impl Generator {
         props: ParserProperties,
         roots: &[PathBuf],
     ) -> IdlcResult<Vec<File>> {
-        super::compilation::CompilationGeneration::new(&self.lang, roots)?.generate(
+        super::compilation::CompilationBuilder::new(&self.lang, roots)?.generate(
             graph,
             props,
             &mut self.sessions,
