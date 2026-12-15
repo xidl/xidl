@@ -2,6 +2,7 @@ import { executeOperation } from './execute.ts';
 import { decodeRouteParams } from './request.ts';
 import type {
   OperationDescriptor,
+  ProtocolError,
   RouteParams,
   ServerOptions,
   WebHandler,
@@ -95,18 +96,27 @@ function handleRoutes<TService>(
         options,
       );
     }
-    if (allowedMethods.size > 0) {
-      return Response.json(
-        { code: 405, msg: 'method not allowed' },
-        {
-          headers: { Allow: [...allowedMethods].sort().join(', ') },
-          status: 405,
-        },
-      );
+    const error: ProtocolError =
+      allowedMethods.size > 0
+        ? {
+            allowedMethods: [...allowedMethods].sort(),
+            kind: 'method_not_allowed',
+            message: 'method not allowed',
+            status: 405,
+          }
+        : { kind: 'not_found', message: 'route not found', status: 404 };
+    if (options.onProtocolError) {
+      return options.onProtocolError(error, request);
     }
     return Response.json(
-      { code: 404, msg: 'route not found' },
-      { status: 404 },
+      { code: error.status, msg: error.message },
+      {
+        headers:
+          error.kind === 'method_not_allowed'
+            ? { Allow: error.allowedMethods.join(', ') }
+            : undefined,
+        status: error.status,
+      },
     );
   };
 }

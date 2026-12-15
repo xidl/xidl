@@ -6,6 +6,7 @@ import {
 } from 'xidl-typescript-codec';
 import {
   declaredErrorResponse,
+  ProducerFailure,
   RequestFailure,
   RequestStreamFailure,
 } from './error.ts';
@@ -54,10 +55,7 @@ export async function* ndjsonRequestStream<T>(
           const frame = readFrame(line);
           if (frame.t === 'complete') return;
           if (frame.t === 'error') {
-            throw new RequestFailure(
-              frame.error.status >= 400 ? frame.error.status : 400,
-              'NDJSON producer failed',
-            );
+            throw new ProducerFailure(frame.error.status);
           }
           if (frame.t === 'next') {
             yield (schema ? parseRequest(frame.data, schema) : frame.data) as T;
