@@ -123,6 +123,18 @@ impl IntegerConstants {
         })
     }
 
+    fn constant_target(&mut self, ty: &ConstType, scope: &IntegerScope) -> ParserResult<Target> {
+        Ok(match ty {
+            ConstType::FloatingPtType => Target::Float,
+            ConstType::BooleanType => Target::Boolean,
+            ConstType::StringType(_) | ConstType::WideStringType(_) => Target::String,
+            ConstType::ScopedName(name) => {
+                self.target(&TypeSpec::ScopedName(name.clone()), scope)?
+            }
+            _ => Target::Other,
+        })
+    }
+
     fn number(
         &mut self,
         target: &Target,
@@ -176,12 +188,12 @@ impl IntegerConstants {
             ConstExpr::ScopedName(name) => {
                 let resolved = self.resolve(name, scope)?;
                 let key = resolved.path.join("::");
-                if let Some(constant) = self.index(&resolved)?.declarations.get(&key)
-                    && matches!(constant.ty, ConstType::FloatingPtType)
+                let parent = resolved.parent();
+                if let Some(constant) = self.index(&resolved)?.declarations.get(&key).cloned()
+                    && self.constant_target(&constant.ty, &parent)? == Target::Float
                 {
-                    let expression = constant.value.clone();
                     self.enter(&resolved)?;
-                    let result = self.float(&expression, &resolved.parent());
+                    let result = self.float(&constant.value, &parent);
                     self.active.remove(&resolved);
                     result?
                 } else {
@@ -194,6 +206,32 @@ impl IntegerConstants {
             return Err(ParseError::Message("expected a finite number".into()));
         }
         Ok(value)
+    }
+
+    fn string_value(literal: &str) -> ParserResult<String> {
+        let text = literal
+            .strip_prefix('L')
+            .unwrap_or(literal)
+            .strip_prefix('"')
+            .and_then(|text| text.strip_suffix('"'))
+            .ok_or_else(|| ParseError::Message("expected a quoted IDL string literal".into()))?;
+        let value = unescape_zero_copy::unescape(
+            |escape| {
+                // IDL also permits escaping a question mark.
+                if let Some(rest) = escape.strip_prefix('?') {
+                    return Ok(('?', rest));
+                }
+                unescape_zero_copy::default_escape_sequence(escape)
+            },
+            text,
+        )
+        .map_err(|err| ParseError::Message(format!("invalid IDL string literal: {err}")))?;
+        if value.contains('\0') {
+            return Err(ParseError::Message(
+                "IDL strings cannot contain a null character".into(),
+            ));
+        }
+        Ok(value.into_owned())
     }
 
     fn scalar(
@@ -212,15 +250,7 @@ impl IntegerConstants {
                 .cloned()
         {
             let parent = resolved.parent();
-            let kind = match &constant.ty {
-                ConstType::BooleanType => Target::Boolean,
-                ConstType::StringType(_) | ConstType::WideStringType(_) => Target::String,
-                ConstType::ScopedName(name) => {
-                    self.target(&TypeSpec::ScopedName(name.clone()), &parent)?
-                }
-                _ => Target::Other,
-            };
-            if &kind != target {
+            if &self.constant_target(&constant.ty, &parent)? != target {
                 return Err(ParseError::Message(format!(
                     "constant '{}' has incompatible type",
                     resolved.qualified()
@@ -252,9 +282,7 @@ impl IntegerConstants {
                 ConstExpr::Literal(
                     Literal::StringLiteral(value) | Literal::WideStringLiteral(value),
                 ),
-            ) => serde_json::from_str::<String>(value.strip_prefix('L').unwrap_or(value))
-                .map(Value::String)
-                .map_err(|err| ParseError::Message(format!("invalid string literal: {err}"))),
+            ) => Self::string_value(value).map(Value::String),
             (Target::Enum(owner), ConstExpr::ScopedName(name)) => {
                 let Some((member, qualifier)) = name.name.split_last() else {
                     return Err(ParseError::Message("empty enum member name".into()));

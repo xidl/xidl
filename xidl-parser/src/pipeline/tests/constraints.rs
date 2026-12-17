@@ -66,6 +66,12 @@ fn full_diagnostics_and_compilation_reject_invalid_field_contracts() {
         ("@default(1.5) @max(1.25) double", "exceeds maximum"),
         ("@default(1.0 / 0.0) double", "finite number"),
         ("@default(1) string", "string literal"),
+        (r#"@default("\q") string"#, "invalid IDL string literal"),
+        (r#"@default("\000") string"#, "null character"),
+        (
+            r#"@default(L"\uD800") wstring"#,
+            "invalid IDL string literal",
+        ),
         ("@default(1) boolean", "boolean literal"),
         ("@default(UNKNOWN) Color", "unknown enumerator"),
         ("@default(Other::RED) Color", "does not belong"),
@@ -165,5 +171,64 @@ fn versioned_constraints_keep_absolute_references() -> ParserResult<()> {
     "#;
     let options = CompileOptions::new("versioned.idl", HashMap::new());
     Pipeline::compile_source(source, options, &mut FsIncludeResolver)?;
+    Ok(())
+}
+
+#[test]
+fn string_defaults_decode_idl_escapes_once() -> ParserResult<()> {
+    let source = r#"
+        const string LETTER = "\101";
+        const wstring WIDE = L"\u03BC";
+        struct Labels {
+            @default("\x41") string hex_value;
+            @default("\101") string octal_value;
+            @default("\a") string alert_value;
+            @default(L"\u03BC\x41") wstring wide_value;
+            @default(LETTER) string named;
+            @default(WIDE) wstring named_wide;
+            @default("\\x41\"\'\?\b\f\n\r\t\v") string mixed;
+        };
+    "#;
+    let spec = Pipeline::lower_spec_default(crate::parser::parser_text(source)?)?;
+    let data = serde_json::to_value(spec).map_err(|err| ParseError::Message(err.to_string()))?;
+    let fields = &data[2]["TypeDcl"]["ConstrTypeDcl"]["StructDcl"]["member"];
+    for (index, expected) in [
+        "A",
+        "A",
+        "\x07",
+        "μA",
+        "A",
+        "μ",
+        "\\x41\"'?\x08\x0c\n\r\t\x0b",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(fields[index]["constraints"]["default"], *expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn float_constraints_use_the_constant_declaration_scope() -> ParserResult<()> {
+    let source = r#"
+        module limits {
+            typedef double Ratio;
+            typedef Ratio Fraction;
+            const Fraction HALF = 0.5;
+            const Ratio WHOLE = HALF * 2.0;
+        };
+        typedef long Ratio;
+        struct Scale {
+            @min(limits::HALF) @max(limits::WHOLE) @default(limits::HALF) double value;
+        };
+    "#;
+    let spec = Pipeline::lower_spec_default(crate::parser::parser_text(source)?)?;
+    let data = serde_json::to_value(spec).map_err(|err| ParseError::Message(err.to_string()))?;
+    let fields = &data[2]["TypeDcl"]["ConstrTypeDcl"]["StructDcl"]["member"];
+    assert_eq!(
+        fields[0]["constraints"],
+        json!({"minimum":0.5, "maximum":1.0, "default":0.5})
+    );
     Ok(())
 }
