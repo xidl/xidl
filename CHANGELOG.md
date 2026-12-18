@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.117.0](https://github.com/xidl/xidl/compare/v0.116.0...v0.117.0) (2026-12-18)
+
+
+### Features
+
+* **lint,plugin:** add optional external lint plugin hook over JSON-RPC IPC ([2ed703c](https://github.com/xidl/xidl/commit/2ed703ccd048118cb6e4746573f82c07bd7be7d7))
+* **openapi,lint:** honor IDL4 @range/@min/@max/[@default](https://github.com/default) constraints ([883d099](https://github.com/xidl/xidl/commit/883d099b3539aa952d38a8ddd5b9df0c89dcec85))
+* **rest-hir,codegen:** preserve doc comments across REST HIR, OpenAPI, and SDKs ([bae4e9f](https://github.com/xidl/xidl/commit/bae4e9fb3f354584c964b51fa6c0de6544e53792))
+* **rest-hir,codegen:** support explicit 2xx success HTTP status codes on operations ([66ac1fa](https://github.com/xidl/xidl/commit/66ac1fac61c4b443d7042011ccbcff76e5144c76))
+* **typescript-server:** allow replacing framework protocol rejections via onProtocolError ([d3b480d](https://github.com/xidl/xidl/commit/d3b480d6975b4cc5a4cedbf805a76f77bc804681))
+
+
+### Bug Fixes
+
+* **openapi:** omit synthetic components.schemas.Error when unreferenced ([d3ece2f](https://github.com/xidl/xidl/commit/d3ece2f1982a2a6b8ee8a45d80d98955bb9cc9a3))
+* **parser:** decode IDL string defaults and resolve float constant aliases ([9338186](https://github.com/xidl/xidl/commit/933818618423d2ba4f5992073f26eda53c8ac0fb))
+* **parser:** reject HTTP route path variables with segment affixes ([ce61828](https://github.com/xidl/xidl/commit/ce618288a73c1df20d8cf5df510d47a550c05f2a)), refs [#533](https://github.com/xidl/xidl/issues/533)
+* **rust-axum-adapters:** allow clippy::clone_on_copy in generated adapters ([ce625ee](https://github.com/xidl/xidl/commit/ce625ee74aedfd3481eb661149740094397f6ad0))
+
 ## [0.116.0](https://github.com/xidl/xidl/compare/v0.115.0...v0.116.0) (2026-12-02)
 
 
