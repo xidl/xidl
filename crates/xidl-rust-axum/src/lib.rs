@@ -17,9 +17,8 @@
 mod error;
 /// Error and result types used throughout the runtime.
 pub use error::{Error, ErrorBody, Result};
-mod bounded;
-/// Containers preserving IDL collection bounds during construction and decoding.
-pub use bounded::{BoundExceeded, BoundedMap, BoundedVec};
+/// Containers and strings preserving IDL bounds during construction and decoding.
+pub use xidl_rust::{BoundExceeded, BoundedMap, BoundedString, BoundedVec};
 
 #[cfg(feature = "client")]
 mod client;

@@ -160,7 +160,8 @@ pub(super) fn map_type_inner(
         hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
             "::xidl_rust_axum::serde_json::Value".to_string()
         }
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => "String".to_string(),
+        hir::TypeSpec::StringType(value) => scope.types.string_type(value.bound.as_ref())?,
+        hir::TypeSpec::WideStringType(value) => scope.types.string_type(value.bound.as_ref())?,
         hir::TypeSpec::SequenceType(seq) => {
             let element = map_type_inner(&seq.ty, direction, module_name, scope, tracker)?;
             scope.types.collection_type(

@@ -48,6 +48,7 @@ impl<'a> AdapterRenderer<'a> {
             file_stem: stem.into(),
             has_errors: false,
             has_updates: !self.plan.updates.operations.is_empty(),
+            has_bounded_string: false,
             versions,
             decisions: Vec::new(),
             hooks: Vec::new(),
@@ -138,6 +139,10 @@ impl<'a> AdapterRenderer<'a> {
             .endpoints
             .iter()
             .any(|endpoint| !endpoint.errors.is_empty() || !endpoint.head_errors.is_empty());
+        file.has_bounded_string = file
+            .wire_definitions
+            .iter()
+            .any(super::wire_context::WireDefinition::uses_bounded_string);
         file.validate_symbols()?;
         Ok(file)
     }

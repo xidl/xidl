@@ -144,6 +144,20 @@ fn inherited_collection_bounds_resolve_while_other_expressions_keep_their_declar
         crate::hir::const_expr_to_i64(&map.len.as_ref().unwrap().0),
         Some(8)
     );
+    let TypeSpec::StringType(reference) = &inherited[3].ty else {
+        panic!("inherited reference string");
+    };
+    assert_eq!(
+        crate::hir::const_expr_to_i64(&reference.bound.as_ref().unwrap().0),
+        Some(8)
+    );
+    let TypeSpec::WideStringType(description) = &inherited[4].ty else {
+        panic!("inherited description wstring");
+    };
+    assert_eq!(
+        crate::hir::const_expr_to_i64(&description.bound.as_ref().unwrap().0),
+        Some(8)
+    );
     let json = serde_json::to_value(inherited).expect("inherited receipt fields");
     let mut names = Vec::new();
     collect_names(&json, &mut names);
@@ -156,7 +170,7 @@ fn inherited_collection_bounds_resolve_while_other_expressions_keep_their_declar
     assert_eq!(
         counts,
         std::collections::BTreeMap::from([
-            ("limits::WIDTH".to_string(), 4),
+            ("limits::WIDTH".to_string(), 2),
             ("limits::SCALE".to_string(), 2),
         ])
     );

@@ -26,8 +26,25 @@ pub(super) fn schema_for_type(ty: &hir::TypeSpec) -> Value {
             }
             out
         }
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => {
-            json!({ "type": "string" })
+        hir::TypeSpec::StringType(value) => {
+            let mut out = json!({ "type": "string" });
+            if let Some(len) = &value.bound
+                && let Some(size) = xidl_parser::hir::const_expr_to_i64(&len.0)
+                && size >= 0
+            {
+                out["maxLength"] = Value::Number((size as u64).into());
+            }
+            out
+        }
+        hir::TypeSpec::WideStringType(value) => {
+            let mut out = json!({ "type": "string" });
+            if let Some(len) = &value.bound
+                && let Some(size) = xidl_parser::hir::const_expr_to_i64(&len.0)
+                && size >= 0
+            {
+                out["maxLength"] = Value::Number((size as u64).into());
+            }
+            out
         }
         hir::TypeSpec::FixedPtType(_) => json!({ "type": "number", "format": "double" }),
         hir::TypeSpec::MapType(map) => json!({

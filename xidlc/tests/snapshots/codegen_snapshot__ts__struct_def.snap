@@ -43,7 +43,7 @@ struct_def.zod.ts
 
 
 import { z } from "zod";
-import { xjson } from "xidl-typescript-codec";
+import { boundedString, xjson } from "xidl-typescript-codec";
 import * as $xidl_root from "./struct_def.zod";
 
 
@@ -102,9 +102,9 @@ import * as $xidl_root from "./struct_def.zod";
 
             c1: z.array(u8Schema),
 
-            d1: z.string(),
+            d1: boundedString(20),
 
-            d2: z.string(),
+            d2: boundedString(20),
 
             d3: z.any()
 

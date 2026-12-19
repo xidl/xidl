@@ -23,6 +23,7 @@ pub(crate) struct TypesFileContext {
     pub(crate) import_suffix: String,
     pub(crate) root_import: bool,
     pub(crate) file_stem: String,
+    pub(crate) has_bounded_string: bool,
 }
 
 #[derive(Serialize)]
@@ -60,6 +61,11 @@ pub(super) enum ZodCoercion {
 #[serde(tag = "kind", content = "data")]
 pub(crate) enum ZodSchema {
     Primitive(String),
+    /// A string constrained to at most `maximum` Unicode scalar values.
+    BoundedString {
+        maximum: i64,
+        coerce: bool,
+    },
     /// One Unicode scalar value, including a non-BMP code point.
     Character,
     /// IDL width limits, rendered as decimal literals without host precision loss.
@@ -91,6 +97,8 @@ pub(crate) enum ZodSchema {
         maximum: Option<i64>,
     },
     Record {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<Box<ZodSchema>>,
         value: Box<ZodSchema>,
         maximum: Option<i64>,
     },
@@ -100,6 +108,60 @@ pub(crate) enum ZodSchema {
     Custom(TsType),
     Any,
     Never,
+}
+
+impl ZodSchema {
+    /// Builds a string schema, honoring a positive code-point bound when present.
+    pub(super) fn string(
+        bound: Option<&xidl_parser::hir::PositiveIntConst>,
+        coercion: ZodCoercion,
+    ) -> Self {
+        match bound
+            .and_then(|bound| xidl_parser::hir::const_expr_to_i64(&bound.0))
+            .filter(|bound| *bound > 0)
+        {
+            Some(maximum) => Self::BoundedString {
+                maximum,
+                coerce: matches!(coercion, ZodCoercion::Coerce),
+            },
+            None => Self::Primitive(
+                match coercion {
+                    ZodCoercion::Strict => "string()",
+                    ZodCoercion::Coerce => "coerce.string()",
+                }
+                .to_string(),
+            ),
+        }
+    }
+}
+
+#[cfg(feature = "gen-typescript-rest-adapters")]
+impl ZodSchema {
+    /// Reports whether rendering this schema calls `boundedString(...)`.
+    pub(crate) fn uses_bounded_string(&self) -> bool {
+        match self {
+            Self::BoundedString { .. } => true,
+            Self::Array { element, .. } => element.uses_bounded_string(),
+            Self::Record { key, value, .. } => {
+                key.as_deref().is_some_and(Self::uses_bounded_string) || value.uses_bounded_string()
+            }
+            Self::Object(fields) => fields
+                .iter()
+                .any(|field| field.schema.uses_bounded_string()),
+            Self::Union(variants) => variants.iter().any(Self::uses_bounded_string),
+            Self::Primitive(_)
+            | Self::Character
+            | Self::Integer { .. }
+            | Self::Raw(_)
+            | Self::CoercedNumber { .. }
+            | Self::ScopedName(_)
+            | Self::ByteBuffer { .. }
+            | Self::Enum(_)
+            | Self::Custom(_)
+            | Self::Any
+            | Self::Never => false,
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]

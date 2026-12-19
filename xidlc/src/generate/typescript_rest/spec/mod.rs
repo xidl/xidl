@@ -28,6 +28,7 @@ struct ZodFileContext {
     file_stem: String,
     imports: Vec<String>,
     blocks: Vec<String>,
+    has_bounded_string: bool,
 }
 
 #[derive(Serialize)]
@@ -36,6 +37,7 @@ struct ClientFileContext {
     blocks: Vec<String>,
     imports: Vec<String>,
     has_errors: bool,
+    has_bounded_string: bool,
 }
 
 #[derive(Serialize)]
@@ -43,6 +45,7 @@ struct ServerFileContext {
     file_stem: String,
     blocks: Vec<String>,
     has_errors: bool,
+    has_bounded_string: bool,
 }
 
 #[derive(Serialize)]
@@ -224,8 +227,13 @@ pub(crate) fn render_spec(
         )?
     };
     let has_errors = |blocks: &[String]| blocks.iter().any(|block| block.contains("$xidlErrors."));
+    let has_bounded_string =
+        |blocks: &[String]| blocks.iter().any(|block| block.contains("boundedString("));
     let client_has_errors = has_errors(&blocks.client);
     let server_has_errors = has_errors(&blocks.server);
+    let zod_has_bounded_string = has_bounded_string(&blocks.zod);
+    let client_has_bounded_string = has_bounded_string(&blocks.client);
+    let server_has_bounded_string = has_bounded_string(&blocks.server);
 
     Ok(TsHttpOutput {
         types: renderer.render_template(
@@ -242,6 +250,7 @@ pub(crate) fn render_spec(
                 file_stem: file_stem.to_string(),
                 imports: zod_imports.clone(),
                 blocks: blocks.zod,
+                has_bounded_string: zod_has_bounded_string,
             },
         )?,
         client: renderer.render_template(
@@ -251,6 +260,7 @@ pub(crate) fn render_spec(
                 blocks: blocks.client,
                 imports: zod_imports.clone(),
                 has_errors: client_has_errors,
+                has_bounded_string: client_has_bounded_string,
             },
         )?,
         server: renderer.render_template(
@@ -259,6 +269,7 @@ pub(crate) fn render_spec(
                 file_stem: file_stem.to_string(),
                 blocks: blocks.server,
                 has_errors: server_has_errors,
+                has_bounded_string: server_has_bounded_string,
             },
         )?,
         errors,

@@ -41,6 +41,7 @@ transport-websocket = [
 workspace = true
 
 [dependencies]
+xidl-rust.workspace = true
 async-trait.workspace = true
 async-stream.workspace = true
 futures-util.workspace = true

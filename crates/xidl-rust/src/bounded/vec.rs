@@ -8,11 +8,11 @@ use std::{fmt, marker::PhantomData, ops::Deref};
 /// access is limited to a slice so it cannot invalidate the length constraint.
 ///
 /// ```
-/// use xidl_rust_axum::BoundedVec;
+/// use xidl_rust::BoundedVec;
 /// let mut batch = BoundedVec::<_, 2>::try_from(vec![10])?;
 /// batch.try_push(20)?;
 /// assert!(batch.try_push(30).is_err());
-/// # Ok::<(), xidl_rust_axum::BoundExceeded>(())
+/// # Ok::<(), xidl_rust::BoundExceeded>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]

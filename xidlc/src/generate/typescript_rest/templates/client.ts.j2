@@ -9,7 +9,7 @@ import * as $xidlErrors from "./{{ file_stem }}.errors";
 import type * as ifaceTypes from "./{{ file_stem }}.iface";
 import * as ifaceSchemas from "./{{ file_stem }}.iface.zod";
 import { z } from "zod";
-import { deserialize } from "xidl-typescript-codec";
+import { {% if has_bounded_string %}boundedString, {% endif %}deserialize } from "xidl-typescript-codec";
 import {
     appendCookie,
     appendHeader,

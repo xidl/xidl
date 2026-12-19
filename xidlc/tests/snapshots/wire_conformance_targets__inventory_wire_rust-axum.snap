@@ -275,6 +275,8 @@ pub(super) mod __xidl_in_Store {
         pub initial: char,
         pub mark: char,
         pub letters: Vec<char>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub badge: Option<::xidl_rust_axum::BoundedString<3>>,
     }
     #[allow(unused_variables, unreachable_code)]
     impl From<super::catalog::Item> for catalog_Item {
@@ -289,6 +291,7 @@ pub(super) mod __xidl_in_Store {
                 initial: value.initial,
                 mark: value.mark,
                 letters: value.letters,
+                badge: value.badge,
             }
         }
     }
@@ -305,6 +308,7 @@ pub(super) mod __xidl_in_Store {
                 initial: value.initial,
                 mark: value.mark,
                 letters: value.letters,
+                badge: value.badge,
                 ..::core::default::Default::default()
             }
         }
@@ -400,6 +404,8 @@ pub(super) mod __xidl_out_Store {
         pub initial: char,
         pub mark: char,
         pub letters: Vec<char>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub badge: Option<::xidl_rust_axum::BoundedString<3>>,
     }
     #[allow(unused_variables, unreachable_code)]
     impl From<super::catalog::Item> for catalog_Item {
@@ -414,6 +420,7 @@ pub(super) mod __xidl_out_Store {
                 initial: value.initial,
                 mark: value.mark,
                 letters: value.letters,
+                badge: value.badge,
             }
         }
     }
@@ -430,6 +437,7 @@ pub(super) mod __xidl_out_Store {
                 initial: value.initial,
                 mark: value.mark,
                 letters: value.letters,
+                badge: value.badge,
                 ..::core::default::Default::default()
             }
         }
@@ -1458,6 +1466,8 @@ pub mod catalog {
         pub initial: char,
         pub mark: char,
         pub letters: Vec<char>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub badge: Option<::xidl_rust_axum::BoundedString<3>>,
     }
     impl Item {}
     #[derive(Debug, Clone, PartialEq)]

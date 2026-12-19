@@ -8,11 +8,11 @@ use std::{borrow::Borrow, collections::BTreeMap, fmt, marker::PhantomData, ops::
 /// underlying map is exposed, so growth always preserves the bound.
 ///
 /// ```
-/// use xidl_rust_axum::BoundedMap;
+/// use xidl_rust::BoundedMap;
 /// let mut regions = BoundedMap::<_, _, 1>::try_from_iter([("eu", 10)])?;
 /// assert_eq!(regions.try_insert("eu", 20)?, Some(10));
 /// assert!(regions.try_insert("us", 30).is_err());
-/// # Ok::<(), xidl_rust_axum::BoundExceeded>(())
+/// # Ok::<(), xidl_rust::BoundExceeded>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]

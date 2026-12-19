@@ -62,9 +62,8 @@ impl ContractBounds<'_> {
                         self.exports(&mut body.0, &nested);
                     }
                 }
-                hir::Definition::ConstDcl(_)
-                | hir::Definition::Pragma(_)
-                | hir::Definition::AnnotationDcl(_) => {}
+                hir::Definition::ConstDcl(constant) => self.const_type(&mut constant.ty, scope),
+                hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {}
             }
         }
     }
@@ -99,7 +98,7 @@ impl ContractBounds<'_> {
                     }
                     hir::AttrDclInner::AttrSpec(value) => self.type_spec(&mut value.ty, scope),
                 },
-                hir::Export::ConstDcl(_) => {}
+                hir::Export::ConstDcl(constant) => self.const_type(&mut constant.ty, scope),
             }
         }
     }
@@ -197,6 +196,28 @@ impl ContractBounds<'_> {
         }
     }
 
+    fn const_type(&mut self, ty: &mut hir::ConstType, scope: &[String]) {
+        match ty {
+            hir::ConstType::StringType(string) => {
+                if let Some(bound) = &mut string.bound {
+                    self.bound(bound, scope, "string bound");
+                }
+            }
+            hir::ConstType::WideStringType(string) => {
+                if let Some(bound) = &mut string.bound {
+                    self.bound(bound, scope, "wstring bound");
+                }
+            }
+            hir::ConstType::SequenceType(sequence) => {
+                if let Some(bound) = &mut sequence.len {
+                    self.bound(bound, scope, "sequence bound");
+                }
+                self.type_spec(&mut sequence.ty, scope);
+            }
+            _ => {}
+        }
+    }
+
     fn type_spec(&mut self, ty: &mut hir::TypeSpec, scope: &[String]) {
         match ty {
             hir::TypeSpec::SequenceType(sequence) => {
@@ -211,6 +232,16 @@ impl ContractBounds<'_> {
                 }
                 self.type_spec(&mut map.key, scope);
                 self.type_spec(&mut map.value, scope);
+            }
+            hir::TypeSpec::StringType(string) => {
+                if let Some(bound) = &mut string.bound {
+                    self.bound(bound, scope, "string bound");
+                }
+            }
+            hir::TypeSpec::WideStringType(string) => {
+                if let Some(bound) = &mut string.bound {
+                    self.bound(bound, scope, "wstring bound");
+                }
             }
             hir::TypeSpec::TemplateType(template) => {
                 for arg in &mut template.args {

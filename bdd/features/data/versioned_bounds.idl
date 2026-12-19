@@ -4,8 +4,8 @@
 
 struct Invoice {
     long id;
-    @added(V::v2) @optional string memo;
-    @added(V::v3) @optional string label;
+    @added(V::v2) @optional string<16> memo;
+    @added(V::v3) @optional string<3> label;
 };
 
 typedef sequence<Invoice, 2> Invoices;

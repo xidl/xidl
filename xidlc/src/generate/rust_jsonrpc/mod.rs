@@ -52,7 +52,8 @@ pub fn generate(
             "enable_metadata" => false,
             "enable_serialize" => false,
             "enable_deserialize" => false,
-            "enable_default_derive" => false
+            "enable_default_derive" => false,
+            "bounded_runtime" => "::xidl_jsonrpc"
         };
 
         artifacts.push(Artifact::new_hir(ArtifactHir {

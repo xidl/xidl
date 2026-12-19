@@ -18,6 +18,10 @@ const item: catalog.Item = {
   thumbnail: [0, 127, 255],
 };
 assert.deepEqual(await client.echo(item), item);
+assert.deepEqual(await client.echo({ ...item, badge: 'a🚀b' }), {
+  ...item,
+  badge: 'a🚀b',
+});
 await assert.rejects(
   client.echo({ ...item, sku: 'locked' }),
   error => error instanceof Conflict && error.sku === 'locked',

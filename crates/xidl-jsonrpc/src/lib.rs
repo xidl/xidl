@@ -44,3 +44,5 @@ pub use transport::{QuicListener, connect_quic};
 pub use transport::{TlsListener, connect_tls};
 #[cfg(feature = "transport-websocket")]
 pub use transport::{WebSocketListener, connect_websocket};
+/// Containers and strings preserving IDL bounds during construction and decoding.
+pub use xidl_rust::{BoundExceeded, BoundedMap, BoundedString, BoundedVec};

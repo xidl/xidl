@@ -298,9 +298,8 @@ impl SchemaScope<'_> {
                     .max_length(Some(1))
                     .pattern(Some(r"^[^\uD800-\uDFFF]$")),
             )),
-            hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => {
-                RefOr::T(Schema::from(ObjectBuilder::new().schema_type(Type::String)))
-            }
+            hir::TypeSpec::StringType(value) => Self::string_schema(value.bound.as_ref()),
+            hir::TypeSpec::WideStringType(value) => Self::string_schema(value.bound.as_ref()),
             hir::TypeSpec::Boolean => RefOr::T(Schema::from(
                 ObjectBuilder::new().schema_type(Type::Boolean),
             )),
@@ -337,6 +336,17 @@ impl SchemaScope<'_> {
                 RefOr::T(Schema::from(ObjectBuilder::new().schema_type(Type::Object)))
             }
         })
+    }
+
+    fn string_schema(bound: Option<&hir::PositiveIntConst>) -> RefOr<Schema> {
+        let mut schema = ObjectBuilder::new().schema_type(Type::String);
+        if let Some(size) = bound
+            .and_then(|bound| hir::const_expr_to_i64(&bound.0))
+            .filter(|size| *size >= 0)
+        {
+            schema = schema.max_length(Some(size as usize));
+        }
+        RefOr::T(Schema::from(schema))
     }
 
     pub(crate) fn schema_for_constr_type(self, constr: &hir::ConstrTypeDcl) -> RefOr<Schema> {

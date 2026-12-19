@@ -10,6 +10,25 @@ pub(super) struct WireDefinition {
     pub body: WireBody,
 }
 
+impl WireDefinition {
+    /// Reports whether this wire decoder calls `boundedString(...)`.
+    pub(super) fn uses_bounded_string(&self) -> bool {
+        match &self.body {
+            WireBody::Value(schema) => schema.uses_bounded_string(),
+            WireBody::Object(object) => object.uses_bounded_string(),
+            WireBody::Union(objects) => objects.iter().any(WireObject::uses_bounded_string),
+        }
+    }
+}
+
+impl WireObject {
+    fn uses_bounded_string(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|field| field.schema.uses_bounded_string())
+    }
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", content = "data")]
 pub(super) enum WireBody {

@@ -61,6 +61,17 @@ func sdk(base string) {
 	value := echoed.Return
 	require(value.Sku == "sku-雪" && value.InternalNote == "" && value.Memo == nil, "field naming or presence")
 	require(value.Revision == 9007199254740991 && value.Mark == '🚀' && value.Thumbnail[2] == 255 && value.StockGrid[1][2] == 5, "typed item payload")
+	badge, err := xidlgo.NewBoundedString[xidlgo.D3]("a🚀b")
+	if err != nil {
+		panic(err)
+	}
+	badged := item()
+	badged.Badge = &badge
+	echoedBadged, err := client.Echo(ctx, &StoreEchoRequest{Item: badged})
+	if err != nil {
+		panic(err)
+	}
+	require(echoedBadged.Return.Badge != nil && *echoedBadged.Return.Badge == "a🚀b", "bounded string round trip")
 	locked := item()
 	locked.Sku = "locked"
 	_, err = client.Echo(ctx, &StoreEchoRequest{Item: locked})

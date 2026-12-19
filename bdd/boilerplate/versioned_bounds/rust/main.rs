@@ -24,7 +24,7 @@ fn batch(version: Version, count: usize) -> Value {
                 invoice["memo"] = json!("payment received");
             }
             if version == Version::V3 {
-                invoice["label"] = json!("approved");
+                invoice["label"] = json!("a🚀b");
             }
             invoice
         })
@@ -58,17 +58,17 @@ async fn main() {
             )
             .await
             .unwrap();
-            let returned = match result {
-                ProjectionOutcome::Projected(BatchesReserveOutcome::V1(Ok(value))) => {
+            let returned = match (version, result) {
+                (Version::V1, ProjectionOutcome::Projected(BatchesReserveOutcome::V1(Ok(value)))) => {
                     serde_json::to_value(value).unwrap()
                 }
-                ProjectionOutcome::Projected(BatchesReserveOutcome::V2(Ok(value))) => {
+                (Version::V2, ProjectionOutcome::Projected(BatchesReserveOutcome::V2(Ok(value)))) => {
                     serde_json::to_value(value).unwrap()
                 }
-                ProjectionOutcome::Projected(BatchesReserveOutcome::V3(Ok(value))) => {
+                (Version::V3, ProjectionOutcome::Projected(BatchesReserveOutcome::V3(Ok(value)))) => {
                     serde_json::to_value(value).unwrap()
                 }
-                _ => panic!("valid invoice batch must project to the caller's version"),
+                _ => panic!("valid invoice batch must project to {version:?}"),
             };
             assert_eq!(
                 returned, wire,
@@ -108,6 +108,51 @@ async fn main() {
                 "invalid wire data must not reach the handler"
             );
         }
+        let invalid_invoices: Vec<(Value, &str)> = match version {
+            Version::V1 => vec![],
+            Version::V2 => vec![(
+                json!([{"id": 1, "memo": "01234567890123456"}]),
+                "string length 17 exceeds maximum 16",
+            )],
+            Version::V3 => vec![
+                (
+                    json!([{"id": 1, "memo": "01234567890123456"}]),
+                    "string length 17 exceeds maximum 16",
+                ),
+                (
+                    json!([{"id": 1, "label": "a🚀bc"}]),
+                    "string length 4 exceeds maximum 3",
+                ),
+                (
+                    json!([{"id": 1, "label": "abcd"}]),
+                    "string length 4 exceeds maximum 3",
+                ),
+            ],
+        };
+        for (invalid_value, expected) in invalid_invoices {
+            let mut invalid = valid.clone();
+            invalid["invoices"] = invalid_value;
+            let before = calls.get();
+            let result = a::dispatch_batches_reserve(
+                version,
+                json!({"batch": invalid}),
+                |request, _| {
+                    calls.set(calls.get() + 1);
+                    async move { Ok(request.batch) }
+                },
+                &Hooks,
+            )
+            .await;
+            let Err(AdaptationError::Validation(message)) = result else {
+                panic!("bounded string overflow must fail validation");
+            };
+            assert!(message.contains(expected), "{message}");
+            assert_eq!(
+                calls.get(),
+                before,
+                "invalid wire string must not reach the handler"
+            );
+        }
         for count in 0..=3 {
             let before = calls.get();
             let result = a::dispatch_batches_upload(
@@ -124,11 +169,11 @@ async fn main() {
                 assert!(matches!(result, Err(AdaptationError::Validation(_))));
                 assert_eq!(calls.get(), before);
             } else {
-                let returned = match result.unwrap() {
-                    ProjectionOutcome::Projected(BatchesUploadOutcome::V1(Ok(value)))
-                    | ProjectionOutcome::Projected(BatchesUploadOutcome::V2(Ok(value)))
-                    | ProjectionOutcome::Projected(BatchesUploadOutcome::V3(Ok(value))) => value,
-                    _ => panic!("bounded bytes must project to the caller's version"),
+                let returned = match (version, result.unwrap()) {
+                    (Version::V1, ProjectionOutcome::Projected(BatchesUploadOutcome::V1(Ok(value))))
+                    | (Version::V2, ProjectionOutcome::Projected(BatchesUploadOutcome::V2(Ok(value))))
+                    | (Version::V3, ProjectionOutcome::Projected(BatchesUploadOutcome::V3(Ok(value)))) => value,
+                    _ => panic!("bounded bytes must project to {version:?}"),
                 };
                 assert_eq!(returned as usize, count);
             }

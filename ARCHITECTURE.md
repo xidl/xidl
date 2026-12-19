@@ -476,6 +476,8 @@ reparsing.
   versioned HTTP API documentation sites
 - `crates/xidl-jsonrpc/`: runtime and transport support for generated JSON-RPC
   clients and servers (not used by the xidlc compiler itself)
+- `crates/xidl-rust/`: core runtime bounded container and string types shared by
+  plain Rust, Axum, and JSON-RPC generated code
 - `crates/xidl-rust-axum/`: runtime support for generated Rust Axum code
 
 These crates exist to support generated code, documentation plugins, and

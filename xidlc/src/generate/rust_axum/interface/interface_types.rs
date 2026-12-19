@@ -27,7 +27,8 @@ impl RenderEnv<'_> {
 pub(crate) fn header_item_is_string(ty: &hir::TypeSpec) -> bool {
     match ty {
         hir::TypeSpec::SequenceType(seq) => header_item_is_string(&seq.ty),
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => true,
+        hir::TypeSpec::StringType(value) => value.bound.is_none(),
+        hir::TypeSpec::WideStringType(value) => value.bound.is_none(),
         _ => false,
     }
 }
@@ -35,6 +36,8 @@ pub(crate) fn header_item_is_string(ty: &hir::TypeSpec) -> bool {
 pub(crate) fn header_item_is_primitive(ty: &hir::TypeSpec) -> bool {
     match ty {
         hir::TypeSpec::SequenceType(seq) => header_item_is_primitive(&seq.ty),
+        hir::TypeSpec::StringType(value) => value.bound.is_some(),
+        hir::TypeSpec::WideStringType(value) => value.bound.is_some(),
         hir::TypeSpec::IntegerType(_)
         | hir::TypeSpec::FloatingPtType
         | hir::TypeSpec::Boolean

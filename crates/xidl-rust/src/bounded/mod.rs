@@ -1,20 +1,22 @@
-//! Containers that preserve IDL maximum lengths throughout their lifetime.
+//! Containers and strings that preserve IDL maximum lengths throughout their lifetime.
 
 mod map;
+mod string;
 mod vec;
 
 pub use map::BoundedMap;
+pub use string::BoundedString;
 pub use vec::BoundedVec;
 
-/// A collection exceeds the maximum declared by its IDL contract.
+/// A collection or string exceeds the maximum declared by its IDL contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{collection} length {actual} exceeds maximum {maximum}")]
 pub struct BoundExceeded {
-    /// Collection whose construction or modification failed.
+    /// Collection or string kind whose construction or modification failed.
     pub collection: &'static str,
-    /// Number of elements the operation would produce.
+    /// Length the operation would produce.
     pub actual: usize,
-    /// Inclusive maximum number of elements.
+    /// Inclusive maximum length.
     pub maximum: usize,
 }
 
