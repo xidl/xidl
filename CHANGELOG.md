@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.118.0](https://github.com/xidl/xidl/compare/v0.117.0...v0.118.0) (2026-12-19)
+
+
+### Features
+
+* **runtime,codegen:** extract bounded runtime types and honor string bounds ([17b1b93](https://github.com/xidl/xidl/commit/17b1b938c8e38d48acdf1c5dbf1b435532ad3dbf)), refs [#555](https://github.com/xidl/xidl/issues/555)
+
 ## [0.117.0](https://github.com/xidl/xidl/compare/v0.116.0...v0.117.0) (2026-12-18)
 
 
