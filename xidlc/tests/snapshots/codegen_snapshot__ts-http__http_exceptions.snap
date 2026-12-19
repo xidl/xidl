@@ -876,92 +876,92 @@ http_exceptions.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const NotModifiedSchema = z.object({
-        
+
             etag: xjson(z.string(), {"name":"ETag"})
-        
+
     });
 
-    
+
     export const PreconditionFailedSchema = z.object({
-        
+
             etag: xjson(z.string(), {"name":"ETag"}),
-        
+
             hints: xjson(z.array(z.string()).nullish().transform((value) => value ?? undefined), {"name":"X-Hint"}),
-        
+
             session_id: xjson(z.string(), {"name":"session"}),
-        
+
             retry_token: xjson(z.string().nullish().transform((value) => value ?? undefined), {"name":"retry"}),
-        
+
             attempts: xjson(z.array(z.string()).nullish().transform((value) => value ?? undefined), {"name":"attempt"}),
-        
+
             code: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer"),
-        
+
             msg: xjson(z.string(), {"name":"message"}),
-        
+
             detail: z.string().nullish().transform((value) => value ?? undefined)
-        
+
     });
 
-    
+
     export const NotFoundSchema = z.object({
-        
+
             code: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer"),
-        
+
             msg: z.string()
-        
+
     });
 
-    
+
     export const EmptyGoneSchema = z.object({
-        
+
     });
 
-    
+
     export const FileMetaSchema = z.object({
-        
+
             id: z.string(),
-        
+
             etag: z.string()
-        
+
     });
 
     export namespace left {
 
         export const DetailSchema = z.object({
-            
+
                 message: z.string()
-            
+
         });
 
         export const FailureSchema = z.object({
-            
+
                 detail: DetailSchema
-            
+
         });
 }
 
     export namespace right {
 
         export const FailureSchema = z.object({
-            
+
                 reason: z.string()
-            
+
         });
 }
 
     export namespace collision {
 
         export const FilesClientSchema = z.object({
-            
+
                 reason: z.string()
-            
+
         });
 
         export const FrameworkSchema = z.object({
-            
+
                 reason: z.string()
-            
+
         });
 }

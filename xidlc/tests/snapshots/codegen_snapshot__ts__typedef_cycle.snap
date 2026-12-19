@@ -24,14 +24,14 @@ typedef_cycle.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
 export const FooAliasSchema: z.ZodType<import("./typedef_cycle").FooAlias> = z.lazy(() => FooSchema);
 
-    
+
 export const FooSchema: z.ZodType<import("./typedef_cycle").Foo> = z.lazy(() => z.object({
-    
+
         next: FooAliasSchema.nullish().transform((value) => value ?? undefined),
-    
+
         more: z.array(FooAliasSchema)
-    
+
 }));

@@ -26,21 +26,21 @@ except_dcl.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const HelloWorldSchema = z.object({
-        
+
             a: u8Schema,
-        
+
             b: z.array(u16Schema).length(10),
-        
+
             c: z.array(z.array(z.string()).length(20)).length(10),
-        
+
             c1: z.array(u8Schema),
-        
+
             d1: z.string(),
-        
+
             d2: z.string(),
-        
+
             d3: z.number()
-        
+
     });

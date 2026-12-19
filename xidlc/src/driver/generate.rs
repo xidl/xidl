@@ -5,8 +5,7 @@ use crate::error::{IdlcError, IdlcResult};
 use crate::generate::hir_gen::HirGen;
 use crate::generate::typed_ast_gen::TypedAstGen;
 use crate::jsonrpc::{
-    Artifact, ArtifactFile, ArtifactHir, ArtifactJsonRpcHir, ArtifactRestHir, Codegen,
-    CodegenInput, Plugin,
+    Artifact, ArtifactHir, ArtifactJsonRpcHir, ArtifactRestHir, Codegen, CodegenInput, Plugin,
 };
 use crate::macros::log_info;
 use crate::units::{Unit, UnitGraph};
@@ -68,7 +67,7 @@ impl Generator {
             let file = TypedAstGen
                 .emit(&typed_ast, path.to_string_lossy().into_owned())
                 .map_err(|err| IdlcError::rpc(err.to_string()))?;
-            return Ok(vec![Self::artifact_to_file(file)]);
+            return Ok(vec![File::from_artifact(file)]);
         }
         let mut target_props = self.get_properties_for_lang()?;
         target_props.extend(self.metadata(source, props));
@@ -156,7 +155,7 @@ impl Generator {
             Artifact::Hir(data) => self.expand_hir_artifact(data, input, properties),
             Artifact::RestHir(data) => self.expand_rest_hir_artifact(data, input, properties),
             Artifact::JsonRpcHir(data) => self.expand_jsonrpc_hir_artifact(data, input, properties),
-            Artifact::File(data) => Ok(vec![Self::artifact_to_file(data)]),
+            Artifact::File(data) => Ok(vec![File::from_artifact(data)]),
         }
     }
 
@@ -206,13 +205,6 @@ impl Generator {
             input,
             props,
         )
-    }
-
-    fn artifact_to_file(data: ArtifactFile) -> File {
-        File {
-            path: data.path,
-            content: data.content,
-        }
     }
 
     pub(super) fn get_properties_for_lang(

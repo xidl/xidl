@@ -1,3 +1,5 @@
+mod whitespace;
+
 use super::generate_session::CodegenSession;
 use super::session_pool::SessionPool;
 use super::{ArgsGenerate, Driver, Generator};

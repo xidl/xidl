@@ -887,65 +887,65 @@ import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 import * as $xidl_root from "./http_envelope.zod";
 
-    
+
     export const FileMetaSchema = z.object({
-        
+
             wrong: z.string()
-        
+
     });
 
-    
+
     export const NotModifiedSchema = z.object({
-        
+
             etag: xjson(z.string(), {"name":"ETag"})
-        
+
     });
 
-    
+
     export const PreconditionFailedSchema = z.object({
-        
+
             etag: xjson(z.string(), {"name":"ETag"}),
-        
+
             code: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer"),
-        
+
             msg: z.string()
-        
+
     });
 
-    
+
     export const NotFoundSchema = z.object({
-        
+
             code: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer"),
-        
+
             msg: z.string()
-        
+
     });
 
-    
+
     export const HeadMissingSchema = z.object({
-        
+
             code: xjson(z.string(), {"name":"X-Error-Code"})
-        
+
     });
 
     export namespace representations {
 
         export const FileDetailsSchema = z.object({
-            
+
                 label: z.string()
-            
+
         });
 
         export const FileMetaSchema = z.object({
-            
+
                 id: xjson(z.string(), {"name":"wire_id"}),
-            
+
                 etag: z.string(),
-            
+
                 details: xjson($xidl_root.representations.FileDetailsSchema, {"flatten":true}),
-            
+
                 note: z.string().nullish().transform((value) => value ?? undefined)
-            
+
         });
 
         export const FileResponseSchema = z.union([z.object({ meta: FileMetaSchema }), z.object({ raw: z.array(z.number().min(0).max(255).refine(Number.isInteger, "expected an integer")) }), z.object({ text: z.string() })]);

@@ -694,38 +694,38 @@ import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 import * as $xidl_root from "./wire_probe.zod";
 
-    
+
     export const ConflictSchema = z.object({
-        
+
             sku: xjson(z.string(), {"name":"sku_id"}),
-        
+
             reason: z.string()
-        
+
     });
 
     export namespace catalog {
     export const AvailabilitySchema = z.enum(["inStock", "soldOut"]);
 
         export const ItemSchema = z.object({
-            
+
                 sku: xjson(z.string(), {"name":"sku_id"}),
-            
+
                 memo: z.string().nullish().transform((value) => value ?? undefined),
-            
+
                 availability: $xidl_root.catalog.AvailabilitySchema,
-            
+
                 stock_grid: xjson(z.array(z.array(z.number().min(-2147483648).max(2147483647).refine(Number.isInteger, "expected an integer")).length(3)).length(2), {"name":"stockGrid"}),
-            
+
                 thumbnail: z.array(z.number().min(0).max(255).refine(Number.isInteger, "expected an integer")),
-            
+
                 revision: z.number().min(-9223372036854775808).lt(9223372036854775808).refine(Number.isInteger, "expected an integer"),
-            
+
                 initial: z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u),
-            
+
                 mark: z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u),
-            
+
                 letters: z.array(z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u))
-            
+
         });
 
         export const ChangeSchema = z.union([z.object({ tag: z.enum(["0", "1"]), data: $xidl_root.catalog.ItemSchema }), z.object({ tag: z.enum(["2"]), data: z.array($xidl_root.catalog.ItemSchema) }), z.object({ tag: z.enum(["default"]), data: z.string() })]);

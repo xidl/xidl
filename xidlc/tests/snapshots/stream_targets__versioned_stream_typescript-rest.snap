@@ -689,9 +689,9 @@ import { xjson } from "xidl-typescript-codec";
     export namespace billing {
 
             export const ConflictSchema = z.object({
-                
+
                     reason: z.string()
-                
+
             });
     }
 }
@@ -700,13 +700,13 @@ import { xjson } from "xidl-typescript-codec";
     export namespace billing {
 
             export const ConflictSchema = z.object({
-                
+
                     reason: z.string()
-                
+
             });
 
             export const RetiredSchema = z.object({
-                
+
             });
     }
 }

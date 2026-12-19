@@ -325,12 +325,12 @@ import { xjson } from "xidl-typescript-codec";
     export const StatusSchema = z.enum(["ok", "FAILED"]);
 
         export const UserSchema = z.object({
-            
+
                 id: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer"),
-            
+
                 name: xjson(z.string(), {"name":"full_name"}),
-            
+
                 status: StatusSchema
-            
+
         });
 }

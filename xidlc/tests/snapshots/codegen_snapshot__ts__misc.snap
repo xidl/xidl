@@ -42,28 +42,28 @@ import { xjson } from "xidl-typescript-codec";
 
     export const ColorSchema = z.enum(["red", "green", "blue"]);
 
-    
+
 export const FooSeqSchema: z.ZodType<import("./misc").FooSeq> = z.lazy(() => z.array(FooSchema));
 
-    
+
 export const FooSeqSchema: z.ZodType<import("./misc").FooSeq> = z.lazy(() => z.array(FooSchema).max(12));
 
-    
+
 export const FooSeqSchema: z.ZodType<import("./misc").FooSeq> = z.lazy(() => z.array(FooSchema).max(3));
 
-    
+
 export const FooSchema: z.ZodType<import("./misc").Foo> = z.lazy(() => z.object({
-    
+
         value: z.number().min(-2147483648).max(2147483647).refine(Number.isInteger, "expected an integer"),
-    
+
         chain: FooSeqSchema
-    
+
 }));
 
-    
+
 export const BarSeqSchema: z.ZodType<import("./misc").BarSeq> = z.lazy(() => z.array(BarSchema));
 
-    
+
 export const BarSchema: z.ZodType<import("./misc").Bar> = z.lazy(() => z.union([z.object({ tag: z.enum(["0"]), data: z.number().min(-2147483648).max(2147483647).refine(Number.isInteger, "expected an integer") }), z.object({ tag: z.enum(["1"]), data: z.object({ d_mem: z.number(), nested: BarSeqSchema }) })]));
 
     export namespace M {

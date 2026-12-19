@@ -21,6 +21,8 @@ mod tests;
 
 use crate::driver::out_file::OutputTargetTrait;
 use crate::error::IdlcResult;
+use crate::fmt::WhitespaceFormatter;
+use crate::jsonrpc::ArtifactFile;
 use crate::library::{LibraryLoader, MOUNT_PROPERTY, ResolvedInputs};
 use crate::units::UnitGraph;
 use std::collections::HashMap;
@@ -80,6 +82,14 @@ pub struct File {
 }
 
 impl File {
+    /// Converts a generator file artifact into a formatted output file.
+    pub(super) fn from_artifact(data: ArtifactFile) -> Self {
+        Self {
+            path: data.path,
+            content: WhitespaceFormatter::format(&data.content),
+        }
+    }
+
     pub fn path(&self) -> &str {
         self.path.as_str()
     }

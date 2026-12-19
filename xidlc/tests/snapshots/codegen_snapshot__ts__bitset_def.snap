@@ -26,11 +26,11 @@ bitset_def.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const ASchema = z.number().int();
 
-    
+
     export const ASchema = z.number().int();
 
-    
+
     export const ASchema = z.number().int();

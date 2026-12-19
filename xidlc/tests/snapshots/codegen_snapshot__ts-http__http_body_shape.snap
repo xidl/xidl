@@ -520,18 +520,18 @@ http_body_shape.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const DocumentSchema = z.object({
-        
+
             title: z.string()
-        
+
     });
 
-    
+
     export const UploadResultSchema = z.object({
-        
+
             media_type: z.string(),
-        
+
             size: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer")
-        
+
     });

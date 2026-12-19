@@ -1213,11 +1213,11 @@ http_defaults.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const CreateUserRequestSchema = z.object({
-        
+
             name: z.string(),
-        
+
             age: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer")
-        
+
     });
