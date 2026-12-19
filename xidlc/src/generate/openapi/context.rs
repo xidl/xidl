@@ -1,9 +1,7 @@
-use super::naming::{declarator_name, openapi_method_name, scoped_name};
+use super::components::ComponentSchemas;
+use super::naming::openapi_method_name;
 use super::operation::{MethodInfo, render_http_operation};
-use super::schema::{
-    apply_deprecation, apply_deprecation_note, apply_schema_description, doc_text,
-    parameter_schema, schema_deprecation,
-};
+use super::schema::parameter_schema;
 use super::scope::SchemaScope;
 use super::security::register_security_schemes;
 use super::stream::{OpenApiStreamPatch, request_stream_content_type, stream_patch_item_schema};
@@ -14,11 +12,11 @@ use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::server::Server;
 use std::collections::BTreeMap;
 use xidl_parser::hir;
-use xidl_parser::rest_hir::{HttpOperationPublication, RestHirDocument, semantics::has_annotation};
+use xidl_parser::rest_hir::{HttpOperationPublication, RestHirDocument};
 
 #[derive(Default)]
 pub(crate) struct OpenApiContext {
-    pub(crate) schemas: BTreeMap<String, RefOr<Schema>>,
+    pub(super) components: ComponentSchemas,
     pub(crate) security_schemes: BTreeMap<String, crate::openapi::security::SecurityScheme>,
     pub(crate) paths: Paths,
     pub(crate) webhooks: BTreeMap<String, RefOr<PathItem>>,
@@ -54,163 +52,13 @@ impl OpenApiContext {
         scope: SchemaScope<'_>,
         rest_hir: &RestHirDocument,
     ) -> IdlcResult<Self> {
-        for def in &spec.0 {
-            self.collect_def(def, scope, rest_hir)?;
-        }
-        Ok(self)
-    }
-
-    fn collect_def(
-        &mut self,
-        def: &hir::Definition,
-        scope: SchemaScope<'_>,
-        rest_hir: &RestHirDocument,
-    ) -> IdlcResult<()> {
-        match def {
-            hir::Definition::ModuleDcl(module) => {
-                let mut next_path = scope.module_path.to_vec();
-                next_path.push(module.ident.clone());
-                for def in &module.definition {
-                    self.collect_def(def, scope.in_module(&next_path), rest_hir)?;
-                }
-            }
-            hir::Definition::TypeDcl(type_dcl) => self.collect_type_dcl(type_dcl, scope)?,
-            hir::Definition::ConstrTypeDcl(constr) => self.collect_constr_type(constr, scope)?,
-            hir::Definition::ExceptDcl(except) => self.collect_exception(except, scope)?,
+        scope.visit(&spec.0, &mut |def, scope| match def {
             hir::Definition::InterfaceDcl(interface) => {
-                self.collect_interface(interface, scope, rest_hir)?
+                self.collect_interface(interface, scope, rest_hir)
             }
-            hir::Definition::Pragma(_) => {}
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn collect_type_dcl(
-        &mut self,
-        type_dcl: &hir::TypeDcl,
-        scope: SchemaScope<'_>,
-    ) -> IdlcResult<()> {
-        match type_dcl {
-            hir::TypeDcl::TypedefDcl(typedef) => {
-                for decl in &typedef.decl {
-                    let name = scoped_name(scope.module_path, &declarator_name(decl));
-                    let schema = match &typedef.ty {
-                        hir::TypedefType::TypeSpec(ty) => scope.schema_for_type(ty)?,
-                        hir::TypedefType::ConstrTypeDcl(constr) => {
-                            self.collect_constr_type(constr, scope)?;
-                            scope.schema_for_constr_type(constr)
-                        }
-                    };
-                    self.schemas
-                        .insert(name, SchemaScope::apply_declarator(schema, decl));
-                }
-            }
-            hir::TypeDcl::ConstrTypeDcl(constr) => self.collect_constr_type(constr, scope)?,
-            hir::TypeDcl::NativeDcl(_) => {}
-        }
-        Ok(())
-    }
-
-    fn collect_constr_type(
-        &mut self,
-        constr: &hir::ConstrTypeDcl,
-        scope: SchemaScope<'_>,
-    ) -> IdlcResult<()> {
-        match constr {
-            hir::ConstrTypeDcl::StructDcl(def) => {
-                let name = scoped_name(scope.module_path, &def.ident);
-                let own =
-                    scope.schema_for_struct_with_annotations(&def.member, &def.annotations)?;
-                let schema = scope.with_base_schemas(own, &def.parent)?;
-                self.insert_component(name, schema, &def.annotations, None)?;
-            }
-            hir::ConstrTypeDcl::EnumDcl(def) => {
-                let name = scoped_name(scope.module_path, &def.ident);
-                let mut notes = Vec::new();
-                let mut values = Vec::new();
-                for value in &def.member {
-                    let wire = hir::effective_wire_name(
-                        &value.ident,
-                        &value.annotations,
-                        &def.annotations,
-                    );
-                    if let Some(info) = schema_deprecation(&value.annotations)? {
-                        notes.push(info.enumerator_note(&wire));
-                    }
-                    values.push(serde_json::Value::String(wire));
-                }
-                let schema = RefOr::T(Schema::from(
-                    ObjectBuilder::new()
-                        .schema_type(Type::String)
-                        .enum_values(Some(values)),
-                ));
-                self.insert_component(name, schema, &def.annotations, Some(notes))?;
-            }
-            hir::ConstrTypeDcl::UnionDef(def) => {
-                let name = scoped_name(scope.module_path, &def.ident);
-                let schema = scope.schema_for_union(def)?;
-                self.insert_component(name, schema, &def.annotations, None)?;
-            }
-            hir::ConstrTypeDcl::BitsetDcl(def) => {
-                let name = scoped_name(scope.module_path, &def.ident);
-                let schema = RefOr::T(Schema::from(
-                    ObjectBuilder::new().schema_type(Type::Integer),
-                ));
-                self.insert_component(name, schema, &def.annotations, None)?;
-            }
-            hir::ConstrTypeDcl::BitmaskDcl(def) => {
-                let name = scoped_name(scope.module_path, &def.ident);
-                let schema = RefOr::T(Schema::from(
-                    ObjectBuilder::new().schema_type(Type::Integer),
-                ));
-                self.insert_component(name, schema, &def.annotations, None)?;
-            }
-            hir::ConstrTypeDcl::StructForwardDcl(_) | hir::ConstrTypeDcl::UnionForwardDcl(_) => {}
-        }
-        Ok(())
-    }
-
-    fn collect_exception(
-        &mut self,
-        except: &hir::ExceptDcl,
-        scope: SchemaScope<'_>,
-    ) -> IdlcResult<()> {
-        let name = scoped_name(scope.module_path, &except.ident);
-        // `@header`/`@cookie` members travel as response metadata, not body.
-        let body_members: Vec<hir::Member> = except
-            .member
-            .iter()
-            .filter(|member| {
-                !has_annotation(&member.annotations, "header")
-                    && !has_annotation(&member.annotations, "cookie")
-            })
-            .cloned()
-            .collect();
-        let schema =
-            scope.schema_for_struct_with_annotations(&body_members, &except.annotations)?;
-        self.insert_component(name, schema, &except.annotations, None)
-    }
-
-    /// Stores a component schema with its documentation, deprecation flag and
-    /// any enumerator deprecation notes appended to the description.
-    fn insert_component(
-        &mut self,
-        name: String,
-        schema: RefOr<Schema>,
-        annotations: &[hir::Annotation],
-        notes: Option<Vec<String>>,
-    ) -> IdlcResult<()> {
-        let deprecated = schema_deprecation(annotations)?;
-        let mut lines = apply_deprecation_note(doc_text(annotations), deprecated.as_ref())
-            .into_iter()
-            .collect::<Vec<_>>();
-        lines.extend(notes.unwrap_or_default());
-        let description = (!lines.is_empty()).then(|| lines.join("\n"));
-        let schema = apply_schema_description(schema, description.as_deref());
-        let schema = apply_deprecation(schema, deprecated.as_ref());
-        self.schemas.insert(name, schema);
-        Ok(())
+            _ => self.components.collect(def, scope),
+        })?;
+        Ok(self)
     }
 
     fn collect_interface(

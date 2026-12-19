@@ -1,6 +1,6 @@
 use super::context::OpenApiContext;
 use super::operation::MethodInfo;
-use super::schema::schema_ref;
+use super::scope::ReferenceStyle;
 use crate::openapi::header::Header;
 use crate::openapi::response::ResponseBuilder;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
@@ -75,13 +75,17 @@ impl OpenApiContext {
         else {
             return;
         };
-        self.schemas
+        self.components
+            .schemas
             .entry(NAME.to_owned())
             .or_insert_with(build_error_schema);
         slot.insert(RefOr::T(
             ResponseBuilder::new()
                 .description(description)
-                .content("application/json", Content::new(Some(schema_ref(NAME))))
+                .content(
+                    "application/json",
+                    Content::new(Some(ReferenceStyle::Components.local(NAME))),
+                )
                 .build(),
         ));
     }

@@ -1,6 +1,5 @@
 //! Documents an OpenAPI document reaches through an import.
 
-use crate::openapi::OpenApiFilename;
 use std::collections::{BTreeMap, BTreeSet};
 
 use xidl_parser::hir;
@@ -8,6 +7,13 @@ use xidl_parser::hir::ParserProperties;
 
 #[cfg(test)]
 mod tests;
+
+/// An imported declaration and the document version selected by its source path.
+pub(super) struct ImportedSchema<'a> {
+    pub(super) unit: &'a str,
+    pub(super) version: Option<&'a str>,
+    pub(super) path: &'a [String],
+}
 
 /// Prefixes of the units a document imports.
 ///
@@ -45,20 +51,19 @@ impl DocumentUnits {
         Self { prefixes }
     }
 
-    /// Reference location `name` resolves to in another document.
-    ///
-    /// A versioned unit is generated once per version, and the projection keeps
-    /// the version module in the schema name, so both the document and the
-    /// schema carry the version.
-    pub(crate) fn reference(&self, name: &hir::ScopedName) -> Option<String> {
-        let (prefix, rest) = name.name.split_first()?;
-        if rest.is_empty() || name.is_root {
+    /// A version selects the document and remains part of the schema path.
+    pub(super) fn resolve<'a>(&self, name: &'a hir::ScopedName) -> Option<ImportedSchema<'a>> {
+        let (unit, path) = name.name.split_first()?;
+        if name.is_root {
             return None;
         }
-        let versions = self.prefixes.get(prefix)?;
-        let version = versions.contains(&rest[0]).then_some(rest[0].as_str());
-        let document = OpenApiFilename::render(prefix, version);
-        let path = rest.join(".");
-        Some(format!("{document}#/components/schemas/{path}"))
+        let versions = self.prefixes.get(unit)?;
+        let head = path.first()?;
+        let version = versions.contains(head).then_some(head.as_str());
+        Some(ImportedSchema {
+            unit,
+            version,
+            path,
+        })
     }
 }

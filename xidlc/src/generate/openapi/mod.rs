@@ -1,4 +1,5 @@
 mod builder;
+mod components;
 mod context;
 mod naming;
 mod operation;
@@ -139,11 +140,11 @@ pub(crate) fn render_openapi(
     let names = scope::SchemaNames::collect(spec);
     let ctx = context::OpenApiContext::new(rest_hir).collect(
         spec,
-        scope::SchemaScope::new(&names, &[], units),
+        scope::SchemaScope::new(&names, units, scope::ReferenceStyle::Components),
         rest_hir,
     )?;
     let mut components = crate::openapi::ComponentsBuilder::new();
-    for (name, schema) in ctx.schemas {
+    for (name, schema) in ctx.components.schemas {
         components = components.schema(name, schema);
     }
     for (name, scheme) in ctx.security_schemes {

@@ -11,7 +11,7 @@ use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{
     AllOf, ArrayBuilder, KnownFormat, ObjectBuilder, OneOf, Schema, SchemaFormat, Type,
 };
-use crate::openapi::{Content, Deprecated, Ref, RefOr, Required};
+use crate::openapi::{Content, Deprecated, RefOr, Required};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::semantics::{DeprecatedInfo, deprecated_info};
 
@@ -53,7 +53,8 @@ pub(crate) fn parameter_schema(
 pub(crate) fn schema_for_struct(members: &[hir::Member]) -> IdlcResult<RefOr<Schema>> {
     let names = super::scope::SchemaNames::collect(&hir::Specification(Vec::new()));
     let units = super::units::DocumentUnits::default();
-    SchemaScope::new(&names, &[], &units).schema_for_struct_with_annotations(members, &[])
+    SchemaScope::new(&names, &units, super::scope::ReferenceStyle::Components)
+        .schema_for_struct_with_annotations(members, &[])
 }
 
 pub(crate) fn apply_schema_description(
@@ -160,19 +161,7 @@ fn integer_schema(value: &hir::IntegerType) -> RefOr<Schema> {
     RefOr::T(Schema::from(object))
 }
 
-pub(crate) fn schema_ref(name: &str) -> RefOr<Schema> {
-    RefOr::Ref(Ref::from_schema_name(name))
-}
-
 impl SchemaScope<'_> {
-    /// Schema a scoped reference names, in this document or in another one.
-    pub(crate) fn schema_reference(self, value: &hir::ScopedName) -> IdlcResult<RefOr<Schema>> {
-        match self.units.reference(value) {
-            Some(location) => Ok(RefOr::Ref(Ref::new(location))),
-            None => Ok(schema_ref(&self.resolve(value)?)),
-        }
-    }
-
     pub(crate) fn schema_for_struct_with_annotations(
         self,
         members: &[hir::Member],
@@ -350,28 +339,15 @@ impl SchemaScope<'_> {
     }
 
     pub(crate) fn schema_for_constr_type(self, constr: &hir::ConstrTypeDcl) -> RefOr<Schema> {
-        match constr {
-            hir::ConstrTypeDcl::StructDcl(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-            hir::ConstrTypeDcl::EnumDcl(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-            hir::ConstrTypeDcl::UnionDef(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-            hir::ConstrTypeDcl::BitsetDcl(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-            hir::ConstrTypeDcl::BitmaskDcl(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-            hir::ConstrTypeDcl::StructForwardDcl(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-            hir::ConstrTypeDcl::UnionForwardDcl(def) => {
-                schema_ref(&super::naming::scoped_name(self.module_path, &def.ident))
-            }
-        }
+        let ident = match constr {
+            hir::ConstrTypeDcl::StructDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::EnumDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::UnionDef(def) => &def.ident,
+            hir::ConstrTypeDcl::BitsetDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::BitmaskDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::StructForwardDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::UnionForwardDcl(def) => &def.ident,
+        };
+        self.schema_ref(ident)
     }
 }
