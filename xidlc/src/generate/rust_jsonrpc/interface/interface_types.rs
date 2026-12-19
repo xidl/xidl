@@ -2,6 +2,18 @@ use crate::generate::rust::util::rust_ident;
 use itertools::Itertools;
 use xidl_parser::hir;
 
+const RUNTIME: &str = "::xidl_jsonrpc";
+
+struct BoundResolver;
+
+impl BoundResolver {
+    fn positive(bound: Option<&hir::PositiveIntConst>) -> Option<i64> {
+        bound
+            .and_then(|value| hir::const_expr_to_i64(&value.0))
+            .filter(|value| *value > 0)
+    }
+}
+
 pub(super) fn jsonrpc_type(ty: &hir::TypeSpec) -> String {
     match ty {
         hir::TypeSpec::IntegerType(value) => rust_integer_type(value),
@@ -12,15 +24,31 @@ pub(super) fn jsonrpc_type(ty: &hir::TypeSpec) -> String {
             "serde_json::Value".to_string()
         }
         hir::TypeSpec::ScopedName(value) => render_scoped_name(value),
-        hir::TypeSpec::SequenceType(seq) => format!("Vec<{}>", jsonrpc_type(&seq.ty)),
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => "String".to_string(),
+        hir::TypeSpec::SequenceType(seq) => {
+            let elem = jsonrpc_type(&seq.ty);
+            match BoundResolver::positive(seq.len.as_ref()) {
+                Some(max) => format!("{RUNTIME}::BoundedVec<{elem}, {max}>"),
+                None => format!("Vec<{elem}>"),
+            }
+        }
+        hir::TypeSpec::StringType(value) => match BoundResolver::positive(value.bound.as_ref()) {
+            Some(max) => format!("{RUNTIME}::BoundedString<{max}>"),
+            None => "String".to_string(),
+        },
+        hir::TypeSpec::WideStringType(value) => {
+            match BoundResolver::positive(value.bound.as_ref()) {
+                Some(max) => format!("{RUNTIME}::BoundedString<{max}>"),
+                None => "String".to_string(),
+            }
+        }
         hir::TypeSpec::FixedPtType(_) => "f64".to_string(),
         hir::TypeSpec::MapType(map) => {
-            format!(
-                "BTreeMap<{}, {}>",
-                jsonrpc_type(&map.key),
-                jsonrpc_type(&map.value)
-            )
+            let key = jsonrpc_type(&map.key);
+            let value = jsonrpc_type(&map.value);
+            match BoundResolver::positive(map.len.as_ref()) {
+                Some(max) => format!("{RUNTIME}::BoundedMap<{key}, {value}, {max}>"),
+                None => format!("BTreeMap<{key}, {value}>"),
+            }
         }
         hir::TypeSpec::TemplateType(value) => format!(
             "{}<{}>",

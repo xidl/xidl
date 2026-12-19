@@ -113,6 +113,10 @@ expression: output
           "availability": {
             "$ref": "#/components/schemas/catalog.Availability"
           },
+          "badge": {
+            "maxLength": 3,
+            "type": "string"
+          },
           "initial": {
             "maxLength": 1,
             "minLength": 1,

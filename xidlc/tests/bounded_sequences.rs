@@ -69,15 +69,15 @@ fn billing_bounds_are_rendered_as_maxima_and_fixed_arrays_remain_exact() {
 }
 
 #[test]
-fn plain_rust_models_do_not_depend_on_the_axum_runtime() {
-    let source =
-        "typedef sequence<long, 2> Ids; struct Batch { Ids ids; map<string, Ids, 2> groups; };";
+fn plain_rust_models_use_xidl_rust_without_the_axum_runtime() {
+    let source = "typedef sequence<long, 2> Ids; struct Batch { Ids ids; map<string, Ids, 2> groups; string<64> name; };";
     let files = Generator::new("rust".into())
         .generate_from_idl(source, Path::new("batch.idl"), HashMap::new())
         .expect("plain Rust model generation");
     let output = files[0].content();
-    assert!(output.contains("Vec<i32>"));
-    assert!(output.contains("BTreeMap<String, Ids>"));
+    assert!(output.contains("::xidl_rust::BoundedVec<i32, 2>"));
+    assert!(output.contains("::xidl_rust::BoundedMap<String, Ids, 2>"));
+    assert!(output.contains("::xidl_rust::BoundedString<64>"));
     assert!(!output.contains("xidl_rust_axum"));
 }
 
@@ -100,7 +100,10 @@ fn unbounded_collections_do_not_require_checked_construction() {
             ]),
         )
         .expect("unbounded metadata aliases and raw bytes");
-    assert!(!files[0].content().contains(".try_into()"));
+    let output = files[0].content();
+    assert!(output.contains("async fn metadata"));
+    assert!(output.contains("async fn upload"));
+    assert!(!output.contains(".try_into()"));
 }
 
 #[test]
@@ -139,7 +142,12 @@ fn adapter_wire_decoders_keep_the_same_bound_in_every_version() {
             .expect("versioned batch contract");
         let output = files[0].content();
         assert!(output.contains("v1") && output.contains("v2"));
-        assert!(output.contains(".max(2)") || output.contains("BoundedVec<i32, 2>"));
+        let expected_bound = if target == "rust-axum-adapters" {
+            "BoundedVec<i32, 2>"
+        } else {
+            ".max(2)"
+        };
+        assert!(output.contains(expected_bound));
         insta::assert_snapshot!(snapshot, output);
     }
 }

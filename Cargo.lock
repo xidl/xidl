@@ -3717,6 +3717,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "url",
+ "xidl-rust",
 ]
 
 [[package]]
@@ -3749,6 +3750,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xidl-rust"
+version = "0.117.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "xidl-rust-axum"
 version = "0.117.0"
 dependencies = [
@@ -3774,6 +3784,7 @@ dependencies = [
  "tokio-util",
  "tower-http 0.7.0",
  "xidl-http",
+ "xidl-rust",
 ]
 
 [[package]]

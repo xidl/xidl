@@ -677,6 +677,7 @@ export namespace catalog {
         initial: string;
         mark: string;
         letters: Array<string>;
+        badge?: string;
     }
 
 
@@ -691,7 +692,7 @@ export {};
 
 
 import { z } from "zod";
-import { xjson } from "xidl-typescript-codec";
+import { boundedString, xjson } from "xidl-typescript-codec";
 import * as $xidl_root from "./wire_probe.zod";
 
 
@@ -724,7 +725,9 @@ import * as $xidl_root from "./wire_probe.zod";
 
                 mark: z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u),
 
-                letters: z.array(z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u))
+                letters: z.array(z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u)),
+
+                badge: boundedString(3).nullish().transform((value) => value ?? undefined)
 
         });
 

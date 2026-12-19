@@ -84,6 +84,14 @@ impl IntegerConstants {
                         "@default {number} exceeds maximum {max}"
                     )));
                 }
+            } else if let Value::String(text) = &scalar
+                && let Some(max) = self.string_bound(ty, &scope)?
+                && text.chars().count() > max
+            {
+                return Err(ParseError::Message(format!(
+                    "@default string length {} exceeds maximum {max}",
+                    text.chars().count()
+                )));
             }
             field.default = Some(scalar);
         }
@@ -95,6 +103,55 @@ impl IntegerConstants {
         match (left.as_i128(), right.as_i128()) {
             (Some(left), Some(right)) => left < right,
             _ => left.as_f64() < right.as_f64(),
+        }
+    }
+
+    fn string_bound(&mut self, ty: &TypeSpec, scope: &IntegerScope) -> ParserResult<Option<usize>> {
+        match ty {
+            TypeSpec::StringType(string) => string
+                .bound
+                .as_ref()
+                .map(|bound| {
+                    let size = self.evaluate(&bound.0, scope, None)?.dimension()?;
+                    if size <= 0 {
+                        return Err(ParseError::Message(format!(
+                            "string bound must be positive, got {size}"
+                        )));
+                    }
+                    usize::try_from(size).map_err(|_| {
+                        ParseError::Message(format!("string bound must be positive, got {size}"))
+                    })
+                })
+                .transpose(),
+            TypeSpec::WideStringType(string) => string
+                .bound
+                .as_ref()
+                .map(|bound| {
+                    let size = self.evaluate(&bound.0, scope, None)?.dimension()?;
+                    if size <= 0 {
+                        return Err(ParseError::Message(format!(
+                            "wstring bound must be positive, got {size}"
+                        )));
+                    }
+                    usize::try_from(size).map_err(|_| {
+                        ParseError::Message(format!("wstring bound must be positive, got {size}"))
+                    })
+                })
+                .transpose(),
+            TypeSpec::ScopedName(name) => {
+                let resolved = self.resolve(name, scope)?;
+                let key = resolved.path.join("::");
+                let index = self.index(&resolved)?;
+                if let Some(alias) = index.aliases.get(&key).cloned() {
+                    self.enter(&resolved)?;
+                    let bound = self.string_bound(&alias, &resolved.parent());
+                    self.active.remove(&resolved);
+                    bound
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => Ok(None),
         }
     }
 

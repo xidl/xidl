@@ -1,3 +1,4 @@
+export { boundedString, codePointLength } from './bounded.js';
 export {
   deserialize,
   deserializeZodObject,

@@ -56,15 +56,20 @@ test-update:
 
 # Run all coverage
 test-coverage:
-    cargo test -p xidl-http -p xidl-parser -p xidl-jsonrpc -p xidl-rust-axum --all-features
+    cargo test -p xidl-http -p xidl-parser -p xidl-jsonrpc -p xidl-rust -p xidl-rust-axum --all-features
     just test-xidl-http-coverage
     just test-xidl-parser-coverage
     just test-xidl-jsonrpc-coverage
+    just test-xidl-rust-coverage
     just test-xidl-rust-axum-coverage
 
 # Test shared HTTP protocol coverage
 test-xidl-http-coverage:
     cargo tarpaulin --manifest-path crates/xidl-http/Cargo.toml --packages xidl-http --include-files "crates/xidl-http/src/*" --fail-under 95 --out Stdout
+
+# Test rust core runtime coverage
+test-xidl-rust-coverage:
+    cargo tarpaulin --manifest-path crates/xidl-rust/Cargo.toml --packages xidl-rust --include-files "crates/xidl-rust/src/*" --fail-under 95 --out Stdout
 
 # Test rust axum coverage
 test-xidl-rust-axum-coverage:
@@ -100,4 +105,5 @@ docs-build:
 
 # Check wasm compilation
 check-wasm:
+    cargo check -p xidl-rust --target wasm32-unknown-unknown
     cargo check -p xidl-rust-axum --target wasm32-unknown-unknown --no-default-features --features client

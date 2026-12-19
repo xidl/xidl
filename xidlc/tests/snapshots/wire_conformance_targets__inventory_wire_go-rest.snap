@@ -778,6 +778,7 @@ type CatalogItem struct {
 	Initial xidlgo.Char `xjson:"initial"`
 	Mark xidlgo.Char `xjson:"mark"`
 	Letters []xidlgo.Char `xjson:"letters"`
+	Badge *xidlgo.BoundedString[xidlgo.D3] `xjson:"badge,omitempty"`
 }
 
 // CatalogChange contains one payload selected by its IDL discriminator.

@@ -3,6 +3,9 @@
 import type * as types from "./{{ file_stem }}";
 import type * as ifaceTypes from "./{{ file_stem }}.iface";
 import { z } from "zod";
+{%- if has_bounded_string %}
+import { boundedString } from "xidl-typescript-codec";
+{%- endif %}
 {% if has_errors %}
     import * as errors from "./{{ file_stem }}.errors";
 {% endif %}

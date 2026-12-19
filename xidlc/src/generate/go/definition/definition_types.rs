@@ -95,7 +95,16 @@ pub(crate) fn go_type(ty: &hir::TypeSpec, scope: GoScope<'_>) -> String {
         }
         hir::TypeSpec::ScopedName(value) => scope.reference(value),
         hir::TypeSpec::SequenceType(seq) => format!("[]{}", go_type(&seq.ty, scope)),
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => "string".to_string(),
+        hir::TypeSpec::StringType(value) => value
+            .bound
+            .as_ref()
+            .and_then(|bound| scope.packages.bounded_string_type(bound))
+            .unwrap_or_else(|| "string".to_string()),
+        hir::TypeSpec::WideStringType(value) => value
+            .bound
+            .as_ref()
+            .and_then(|bound| scope.packages.bounded_string_type(bound))
+            .unwrap_or_else(|| "string".to_string()),
         hir::TypeSpec::FixedPtType(_) => "float64".to_string(),
         hir::TypeSpec::MapType(map) => {
             format!(

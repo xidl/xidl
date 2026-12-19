@@ -10,6 +10,7 @@ pub(super) struct FileContext {
     pub file_stem: String,
     pub has_errors: bool,
     pub has_updates: bool,
+    pub has_bounded_string: bool,
     pub versions: Vec<VersionMeta>,
     pub decisions: Vec<Decision>,
     pub hooks: Vec<Hook>,

@@ -1,3 +1,5 @@
+mod strings;
+
 use crate::{error::ParserResult, hir::Specification};
 use serde_json::Value;
 use std::collections::BTreeMap;

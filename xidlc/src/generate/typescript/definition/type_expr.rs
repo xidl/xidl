@@ -293,15 +293,8 @@ fn zod_schema_for_type_spec_impl(
                 .as_ref()
                 .and_then(|len| xidl_parser::hir::const_expr_to_i64(&len.0)),
         },
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => {
-            ZodSchema::Primitive(
-                match coercion {
-                    ZodCoercion::Strict => "string()",
-                    ZodCoercion::Coerce => "coerce.string()",
-                }
-                .to_string(),
-            )
-        }
+        hir::TypeSpec::StringType(value) => ZodSchema::string(value.bound.as_ref(), coercion),
+        hir::TypeSpec::WideStringType(value) => ZodSchema::string(value.bound.as_ref(), coercion),
         hir::TypeSpec::FixedPtType(_) => ZodSchema::Primitive(
             match coercion {
                 ZodCoercion::Strict => "number()",
@@ -309,10 +302,36 @@ fn zod_schema_for_type_spec_impl(
             }
             .to_string(),
         ),
-        hir::TypeSpec::MapType(map) => ZodSchema::Record {
-            value: Box::new(zod_schema_for_type_spec_impl(&map.value, module_path, prefix, coercion)),
-            maximum: map.len.as_ref().and_then(|bound| hir::const_expr_to_i64(&bound.0)),
-        },
+        hir::TypeSpec::MapType(map) => {
+            let bounded_key = matches!(
+                map.key.as_ref(),
+                hir::TypeSpec::StringType(v) if v.bound.is_some()
+            ) || matches!(
+                map.key.as_ref(),
+                hir::TypeSpec::WideStringType(v) if v.bound.is_some()
+            );
+            let key = bounded_key.then(|| {
+                Box::new(zod_schema_for_type_spec_impl(
+                    &map.key,
+                    module_path,
+                    prefix,
+                    coercion,
+                ))
+            });
+            ZodSchema::Record {
+                key,
+                value: Box::new(zod_schema_for_type_spec_impl(
+                    &map.value,
+                    module_path,
+                    prefix,
+                    coercion,
+                )),
+                maximum: map
+                    .len
+                    .as_ref()
+                    .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
+            }
+        }
         hir::TypeSpec::TemplateType(value) => {
             let ty = ts_template_type(value, module_path, TypeRefTarget::Types);
             ZodSchema::Custom(ty)

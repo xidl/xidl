@@ -1,0 +1,5 @@
+{%- if maximum is not none -%}
+{{ runtime }}::BoundedString<{{ maximum }}>
+{%- else -%}
+String
+{%- endif -%}

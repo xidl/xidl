@@ -3,8 +3,10 @@
 
 {% endif %}
 import type * as types from "./{{ file_stem }}";
-{% if has_errors %}import { serialize } from "xidl-typescript-codec";
-import * as $xidlErrors from "./{{ file_stem }}.errors";
+{% if has_errors and has_bounded_string %}import { boundedString, serialize } from "xidl-typescript-codec";
+{% elif has_errors %}import { serialize } from "xidl-typescript-codec";
+{% elif has_bounded_string %}import { boundedString } from "xidl-typescript-codec";
+{% endif %}{% if has_errors %}import * as $xidlErrors from "./{{ file_stem }}.errors";
 {% endif %}
 import type * as ifaceTypes from "./{{ file_stem }}.iface";
 import * as ifaceSchemas from "./{{ file_stem }}.iface.zod";

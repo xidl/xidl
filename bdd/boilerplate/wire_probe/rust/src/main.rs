@@ -21,6 +21,7 @@ fn item() -> Item {
         initial: 'A',
         mark: '🚀',
         letters: vec!['A', '雪', '🚀'],
+        badge: None,
     }
 }
 fn conflict() -> gen::Conflict {
@@ -85,6 +86,10 @@ async fn sdk(base: String) -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(value.stock_grid, [[0, 1, 2], [3, 4, 5]]);
     assert_eq!(value.revision, 9_007_199_254_740_991);
     assert!(value.memo.is_none());
+    let mut badged = item();
+    badged.badge = Some("a🚀b".parse()?);
+    let echoed_badged = client.echo(badged).await?;
+    assert_eq!(echoed_badged.badge.as_deref(), Some("a🚀b"));
     let mut locked = item();
     locked.sku = "locked".into();
     assert!(matches!(

@@ -3,7 +3,7 @@
 
 {% endif %}
 import { z } from "zod";
-import { xjson } from "xidl-typescript-codec";
+import { {% if has_bounded_string %}boundedString, {% endif %}xjson } from "xidl-typescript-codec";
 {% include "unit_imports.ts.j2" %}{% for block in blocks %}
     {{ block }}
 {% endfor %}

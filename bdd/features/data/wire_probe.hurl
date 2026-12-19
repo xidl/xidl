@@ -354,3 +354,40 @@ POST {{base_url}}/items
 Content-Type: application/json
 {"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9223372036854775808,"initial":"A","mark":"🚀","letters":["A","雪","🚀"]}
 HTTP 400
+
+# Bounded strings count Unicode scalar values consistently across Rust, Go, TypeScript and OpenAPI.
+POST {{base_url}}/items
+Content-Type: application/json
+{"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9007199254740991,"initial":"A","mark":"🚀","letters":["A","雪","🚀"],"badge":"a\ud83d\ude80b"}
+HTTP 200
+[Asserts]
+jsonpath "$.badge" == "a🚀b"
+
+POST {{base_url}}/items
+Content-Type: application/json
+{"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9007199254740991,"initial":"A","mark":"🚀","letters":["A","雪","🚀"],"badge":null}
+HTTP 200
+[Asserts]
+jsonpath "$.badge" not exists
+
+POST {{base_url}}/items
+Content-Type: application/json
+{"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9007199254740991,"initial":"A","mark":"🚀","letters":["A","雪","🚀"],"badge":""}
+HTTP 200
+[Asserts]
+jsonpath "$.badge" == ""
+
+POST {{base_url}}/items
+Content-Type: application/json
+{"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9007199254740991,"initial":"A","mark":"🚀","letters":["A","雪","🚀"],"badge":123}
+HTTP 400
+
+POST {{base_url}}/items
+Content-Type: application/json
+{"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9007199254740991,"initial":"A","mark":"🚀","letters":["A","雪","🚀"],"badge":"a\ud83d\ude80bc"}
+HTTP 400
+
+POST {{base_url}}/items
+Content-Type: application/json
+{"sku_id":"sku-雪","availability":"inStock","stockGrid":[[0,1,2],[3,4,5]],"thumbnail":[0,127,255],"revision":9007199254740991,"initial":"A","mark":"🚀","letters":["A","雪","🚀"],"badge":"abcd"}
+HTTP 400

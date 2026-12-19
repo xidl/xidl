@@ -53,8 +53,8 @@ pub struct HelloWorld {
     pub b: [u16; 10],
     pub c: [[String; 20]; 10],
     pub c1: Vec<u8>,
-    pub d1: String,
-    pub d2: String,
+    pub d1: ::xidl_rust::BoundedString<20>,
+    pub d2: ::xidl_rust::BoundedString<20>,
     pub d3: ::serde_json::Value,
 }
 impl HelloWorld {}

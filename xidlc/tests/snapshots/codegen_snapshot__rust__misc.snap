@@ -30,8 +30,8 @@ pub const col: Color = red;
 #[allow(non_upper_case_globals)]
 pub const another: Color = M::medium;
 pub type FooSeq = Vec<Foo>;
-pub type FooSeq = Vec<Foo>;
-pub type FooSeq = Vec<Foo>;
+pub type FooSeq = ::xidl_rust::BoundedVec<Foo, 12>;
+pub type FooSeq = ::xidl_rust::BoundedVec<Foo, 3>;
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[derive(Default)]
 pub struct Foo {

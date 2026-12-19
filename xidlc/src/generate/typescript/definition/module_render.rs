@@ -42,6 +42,10 @@ impl TsGenerator {
         let blocks = render_module_body(&spec.0, &[], &ctx)?;
         let imports = renderer.imported_units();
         let roots = RootImports::collect(spec);
+        let has_bounded_string = blocks
+            .zod
+            .iter()
+            .any(|block| block.contains("boundedString("));
         let types = renderer.render_template(
             "types.d.ts.j2",
             &TypesFileContext {
@@ -50,6 +54,7 @@ impl TsGenerator {
                 import_suffix: String::new(),
                 root_import: roots.types,
                 file_stem: self.file_stem.clone(),
+                has_bounded_string: false,
             },
         )?;
         let zod = renderer.render_template(
@@ -60,6 +65,7 @@ impl TsGenerator {
                 import_suffix: ".zod".to_string(),
                 root_import: roots.zod,
                 file_stem: self.file_stem.clone(),
+                has_bounded_string,
             },
         )?;
         Ok(TypescriptRenderOutput { types, zod })

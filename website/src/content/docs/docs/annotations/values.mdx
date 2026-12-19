@@ -60,6 +60,29 @@ silently changing an old contract. See the
 [API versioning guide](/rest/versioning/rust-adapters/) for the generated adapter
 interfaces and target boundaries.
 
+## Bounded strings (`string<N>` / `wstring<N>`)
+
+```idl
+struct Limits {
+    string<64> name;
+    wstring<16> label;
+};
+```
+
+A declared string bound is part of the wire contract and counts Unicode scalar
+values (code points), matching JSON Schema `maxLength`. Values longer than `N`
+are rejected without truncation or coercion on every target. Contracts without
+bounded strings produce unchanged output with no bounded-string runtime import.
+
+| Target | Generated representation | Enforcement |
+| --- | --- | --- |
+| `rust` | `::xidl_rust::BoundedString<N>` | Construction and `serde` decoding reject `chars().count() > N` |
+| `rust-axum` / `rust-axum-adapters` | `::xidl_rust_axum::BoundedString<N>` | Re-exports `xidl_rust::BoundedString`; rejects overflow in models, HTTP bindings, and wire adapters |
+| `rust-jsonrpc` | `::xidl_jsonrpc::BoundedString<N>` | Re-exports `xidl_rust::BoundedString`; rejects overflow in RPC payloads |
+| `typescript` / `typescript-rest` / `typescript-rest-adapters` | `string` type with `boundedString(N)` from `xidl-typescript-codec` | Counts Unicode scalar values in Zod schemas and adapter wire decoders |
+| `go` / `go-rest` | `xidlgo.BoundedString[...]` from `golang/xidl-go` | Enforces `utf8.RuneCountInString <= N` in constructors, JSON, and HTTP text codecs |
+| `openapi` / `openrpc` | `{ "type": "string", "maxLength": N }` | Emits `maxLength` directly on the string schema |
+
 ## Constraint metadata is not a validator
 
 ```idl

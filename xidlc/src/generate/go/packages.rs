@@ -138,6 +138,17 @@ impl GoPackages {
         format!("xidlgo.{name}")
     }
 
+    /// A type-level bounded string supplied by the Go runtime.
+    pub(crate) fn bounded_string_type(&self, bound: &hir::PositiveIntConst) -> Option<String> {
+        let size = hir::const_expr_to_i64(&bound.0).filter(|value| *value > 0)?;
+        let text = size.to_string();
+        let mut digits = text.chars().map(|digit| format!("xidlgo.D{digit}"));
+        let first = digits.next()?;
+        let bound_ty = digits.fold(first, |acc, digit| format!("xidlgo.N[{acc}, {digit}]"));
+        let base = self.runtime_type("BoundedString");
+        Some(format!("{base}[{bound_ty}]"))
+    }
+
     /// Directory an IDL path lives in, when it has one.
     fn package_path(unit: &str) -> Option<String> {
         let (dir, _) = unit.rsplit_once('/')?;

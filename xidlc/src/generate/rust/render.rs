@@ -50,6 +50,7 @@ pub struct RustRenderer {
     env: Environment<'static>,
     imports: Vec<String>,
     pub(super) runtime: Option<&'static str>,
+    pub(super) bounded_runtime: &'static str,
 }
 
 impl RustRenderer {
@@ -60,10 +61,19 @@ impl RustRenderer {
         env.add_filter("rustfmt", rust_format_filter);
         env.add_global("opt", minijinja::Value::from_serialize(&attribute));
         let imports = Self::import_prefixes_of(&attribute);
+        let bounded_runtime = match attribute
+            .get("bounded_runtime")
+            .and_then(serde_json::Value::as_str)
+        {
+            Some("::xidl_jsonrpc") => "::xidl_jsonrpc",
+            Some("::xidl_rust_axum") => "::xidl_rust_axum",
+            _ => "::xidl_rust",
+        };
         Ok(Self {
             env,
             imports,
             runtime: None,
+            bounded_runtime,
         })
     }
 
