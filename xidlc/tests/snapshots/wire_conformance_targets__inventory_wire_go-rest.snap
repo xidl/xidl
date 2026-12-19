@@ -1,6 +1,5 @@
 ---
 source: xidlc/tests/wire_conformance_targets.rs
-assertion_line: 25
 expression: output
 ---
 === wire_probe_http.go ===
@@ -797,10 +796,10 @@ func NewCatalogChangeItem(data CatalogItem) CatalogChange {
 func (value CatalogChange) AsItem() (CatalogItem, bool) {
     switch value.tag {
     case "0", "1":
-        
+
         data, ok := value.data.(CatalogItem)
         return data, ok
-        
+
     }
     var zero CatalogItem
     return zero, false
@@ -813,10 +812,10 @@ func NewCatalogChangeBatch(data []CatalogItem) CatalogChange {
 func (value CatalogChange) AsBatch() ([]CatalogItem, bool) {
     switch value.tag {
     case "2":
-        
+
         data, ok := value.data.([]CatalogItem)
         return data, ok
-        
+
     }
     var zero []CatalogItem
     return zero, false
@@ -829,10 +828,10 @@ func NewCatalogChangeReason(data string) CatalogChange {
 func (value CatalogChange) AsReason() (string, bool) {
     switch value.tag {
     case "default":
-        
+
         data, ok := value.data.(string)
         return data, ok
-        
+
     }
     var zero string
     return zero, false
@@ -841,22 +840,22 @@ func (value CatalogChange) AsReason() (string, bool) {
 
 func (value CatalogChange) MarshalJSON() ([]byte, error) {
     switch value.tag {
-    
+
     case "0", "1":
         if _, ok := value.AsItem(); !ok {
             return nil, fmt.Errorf("union CatalogChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     case "2":
         if _, ok := value.AsBatch(); !ok {
             return nil, fmt.Errorf("union CatalogChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     case "default":
         if _, ok := value.AsReason(); !ok {
             return nil, fmt.Errorf("union CatalogChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     default:
         return nil, fmt.Errorf("union CatalogChange has an invalid tag %q", value.tag)
     }
@@ -874,25 +873,25 @@ func (value *CatalogChange) UnmarshalJSON(data []byte) error {
     payload, present := wire["data"]
     if !present { return fmt.Errorf("union CatalogChange requires data") }
     switch tag {
-    
+
     case "0", "1":
         var decoded CatalogItem
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogChange payload for tag %q: %w", tag, err) }
         *value = CatalogChange{tag: tag, data: decoded}
         return nil
-    
+
     case "2":
         var decoded []CatalogItem
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogChange payload for tag %q: %w", tag, err) }
         *value = CatalogChange{tag: tag, data: decoded}
         return nil
-    
+
     case "default":
         var decoded string
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogChange payload for tag %q: %w", tag, err) }
         *value = CatalogChange{tag: tag, data: decoded}
         return nil
-    
+
     default:
         return fmt.Errorf("union CatalogChange has an invalid tag %q", tag)
     }
@@ -913,10 +912,10 @@ func NewCatalogLabelChangeQuoted(data string) CatalogLabelChange {
 func (value CatalogLabelChange) AsQuoted() (string, bool) {
     switch value.tag {
     case "\u0027\"\u0027":
-        
+
         data, ok := value.data.(string)
         return data, ok
-        
+
     }
     var zero string
     return zero, false
@@ -929,10 +928,10 @@ func NewCatalogLabelChangeEscaped(data string) CatalogLabelChange {
 func (value CatalogLabelChange) AsEscaped() (string, bool) {
     switch value.tag {
     case "\u0027\\\\\u0027":
-        
+
         data, ok := value.data.(string)
         return data, ok
-        
+
     }
     var zero string
     return zero, false
@@ -945,10 +944,10 @@ func NewCatalogLabelChangeNewline(data string) CatalogLabelChange {
 func (value CatalogLabelChange) AsNewline() (string, bool) {
     switch value.tag {
     case "\u0027\\n\u0027":
-        
+
         data, ok := value.data.(string)
         return data, ok
-        
+
     }
     var zero string
     return zero, false
@@ -961,10 +960,10 @@ func NewCatalogLabelChangeReason(data string) CatalogLabelChange {
 func (value CatalogLabelChange) AsReason() (string, bool) {
     switch value.tag {
     case "\u0027A\u0027", "default":
-        
+
         data, ok := value.data.(string)
         return data, ok
-        
+
     }
     var zero string
     return zero, false
@@ -973,27 +972,27 @@ func (value CatalogLabelChange) AsReason() (string, bool) {
 
 func (value CatalogLabelChange) MarshalJSON() ([]byte, error) {
     switch value.tag {
-    
+
     case "\u0027\"\u0027":
         if _, ok := value.AsQuoted(); !ok {
             return nil, fmt.Errorf("union CatalogLabelChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     case "\u0027\\\\\u0027":
         if _, ok := value.AsEscaped(); !ok {
             return nil, fmt.Errorf("union CatalogLabelChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     case "\u0027\\n\u0027":
         if _, ok := value.AsNewline(); !ok {
             return nil, fmt.Errorf("union CatalogLabelChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     case "\u0027A\u0027", "default":
         if _, ok := value.AsReason(); !ok {
             return nil, fmt.Errorf("union CatalogLabelChange has an invalid payload for tag %q", value.tag)
         }
-    
+
     default:
         return nil, fmt.Errorf("union CatalogLabelChange has an invalid tag %q", value.tag)
     }
@@ -1011,31 +1010,31 @@ func (value *CatalogLabelChange) UnmarshalJSON(data []byte) error {
     payload, present := wire["data"]
     if !present { return fmt.Errorf("union CatalogLabelChange requires data") }
     switch tag {
-    
+
     case "\u0027\"\u0027":
         var decoded string
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogLabelChange payload for tag %q: %w", tag, err) }
         *value = CatalogLabelChange{tag: tag, data: decoded}
         return nil
-    
+
     case "\u0027\\\\\u0027":
         var decoded string
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogLabelChange payload for tag %q: %w", tag, err) }
         *value = CatalogLabelChange{tag: tag, data: decoded}
         return nil
-    
+
     case "\u0027\\n\u0027":
         var decoded string
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogLabelChange payload for tag %q: %w", tag, err) }
         *value = CatalogLabelChange{tag: tag, data: decoded}
         return nil
-    
+
     case "\u0027A\u0027", "default":
         var decoded string
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union CatalogLabelChange payload for tag %q: %w", tag, err) }
         *value = CatalogLabelChange{tag: tag, data: decoded}
         return nil
-    
+
     default:
         return fmt.Errorf("union CatalogLabelChange has an invalid tag %q", tag)
     }

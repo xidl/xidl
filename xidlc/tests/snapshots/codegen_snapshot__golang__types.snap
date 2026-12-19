@@ -54,10 +54,10 @@ func NewResultNumber(data int32) Result {
 func (value Result) AsNumber() (int32, bool) {
     switch value.tag {
     case "0":
-        
+
         data, ok := value.data.(int32)
         return data, ok
-        
+
     }
     var zero int32
     return zero, false
@@ -70,10 +70,10 @@ func NewResultText(data string) Result {
 func (value Result) AsText() (string, bool) {
     switch value.tag {
     case "1":
-        
+
         data, ok := value.data.(string)
         return data, ok
-        
+
     }
     var zero string
     return zero, false
@@ -82,17 +82,17 @@ func (value Result) AsText() (string, bool) {
 
 func (value Result) MarshalJSON() ([]byte, error) {
     switch value.tag {
-    
+
     case "0":
         if _, ok := value.AsNumber(); !ok {
             return nil, fmt.Errorf("union Result has an invalid payload for tag %q", value.tag)
         }
-    
+
     case "1":
         if _, ok := value.AsText(); !ok {
             return nil, fmt.Errorf("union Result has an invalid payload for tag %q", value.tag)
         }
-    
+
     default:
         return nil, fmt.Errorf("union Result has an invalid tag %q", value.tag)
     }
@@ -110,19 +110,19 @@ func (value *Result) UnmarshalJSON(data []byte) error {
     payload, present := wire["data"]
     if !present { return fmt.Errorf("union Result requires data") }
     switch tag {
-    
+
     case "0":
         var decoded int32
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union Result payload for tag %q: %w", tag, err) }
         *value = Result{tag: tag, data: decoded}
         return nil
-    
+
     case "1":
         var decoded string
         if err := json.Unmarshal(payload, &decoded); err != nil { return fmt.Errorf("union Result payload for tag %q: %w", tag, err) }
         *value = Result{tag: tag, data: decoded}
         return nil
-    
+
     default:
         return fmt.Errorf("union Result has an invalid tag %q", tag)
     }

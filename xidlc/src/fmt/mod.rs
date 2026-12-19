@@ -5,6 +5,9 @@ mod indent;
 #[cfg(test)]
 mod tests;
 mod typescript;
+mod whitespace;
+
+pub use whitespace::WhitespaceFormatter;
 
 use crate::{
     diagnostic::DiagnosticRunner,

@@ -2250,15 +2250,15 @@ import { xjson } from "xidl-typescript-codec";
     export namespace business {
 
             export const ItemSchema = z.object({
-                
+
                     id: z.string()
-                
+
             });
 
             export const ConflictSchema = z.object({
-                
+
                     message: z.string()
-                
+
             });
     }
 }
@@ -2267,15 +2267,15 @@ import { xjson } from "xidl-typescript-codec";
     export namespace business {
 
             export const ItemSchema = z.object({
-                
+
                     id: z.string()
-                
+
             });
 
             export const ConflictSchema = z.object({
-                
+
                     message: z.string()
-                
+
             });
     }
 }

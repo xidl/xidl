@@ -606,33 +606,33 @@ import { xjson } from "xidl-typescript-codec";
 export namespace legacy {
 
         export const MessageSchema = z.object({
-            
+
                 id: z.string(),
-            
+
                 subject: z.string()
-            
+
         });
     export const ChannelSchema = z.enum(["sms", "mms"]);
 
         export const PayloadSchema = z.union([z.object({ tag: z.enum(["1"]), data: z.string() }), z.object({ tag: z.enum(["2"]), data: MessageSchema })]);
 
         export const GoneSchema = z.object({
-            
+
                 reason: z.string()
-            
+
         });
 }
 
     export namespace current {
 
         export const EnvelopeSchema = z.object({
-            
+
                 fallback: legacy.ChannelSchema.nullish().transform((value) => value ?? undefined),
-            
+
                 message: legacy.MessageSchema,
-            
+
                 attempts: z.number().min(-2147483648).max(2147483647).refine(Number.isInteger, "expected an integer")
-            
+
         });
     export const KindSchema = z.enum(["plain", "rich"]);
 }
@@ -644,16 +644,16 @@ export namespace legacy {
     export namespace nested {
 
             export const DeepSchema = z.object({
-                
+
                     id: z.string()
-                
+
             });
     }
 
         export const SiblingSchema = z.object({
-            
+
                 deep: nested.DeepSchema
-            
+
         });
 }
 
@@ -664,17 +664,17 @@ export namespace legacy {
     export namespace inner {
 
             export const MarkedSchema = z.object({
-                
+
                     id: z.string()
-                
+
             });
     }
     export namespace inner {
 
             export const QuietSchema = z.object({
-                
+
                     id: z.string()
-                
+
             });
     }
 }

@@ -187,20 +187,20 @@ http_client_stream_report.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const UploadChunkSchema = z.object({
-        
+
             part_id: z.string(),
-        
+
             bytes: z.array(z.number().min(0).max(255).refine(Number.isInteger, "expected an integer"))
-        
+
     });
 
-    
+
     export const UploadSummarySchema = z.object({
-        
+
             upload_id: z.string(),
-        
+
             accepted: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer")
-        
+
     });

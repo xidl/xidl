@@ -296,16 +296,16 @@ import { xjson } from "xidl-typescript-codec";
 
     export const ShapeKindSchema = z.enum(["kindRound", "squared"]);
 
-    
+
     export const ShapeSchema = z.object({
-        
+
             id: xjson(z.string(), {"name":"shape_id"}),
-        
+
             note: z.string().nullish().transform((value) => value ?? undefined),
-        
+
             kind: ShapeKindSchema
-        
+
     });
 
-    
+
     export const AreaSchema = z.union([z.object({ tag: z.enum(["kindRound"]), data: z.number().min(0).max(255).refine(Number.isInteger, "expected an integer") }), z.object({ tag: z.enum(["squared"]), data: z.number().min(0).max(255).refine(Number.isInteger, "expected an integer") }), z.object({ tag: z.enum(["default"]), data: z.number().min(0).max(255).refine(Number.isInteger, "expected an integer") })]);

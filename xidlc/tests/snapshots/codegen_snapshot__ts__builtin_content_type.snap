@@ -28,9 +28,9 @@ import { xjson } from "xidl-typescript-codec";
     export namespace documents {
 
         export const MetadataSchema = z.object({
-            
+
                 title: z.string()
-            
+
         });
 
         export const PayloadSchema = z.union([z.object({ meta: MetadataSchema }), z.object({ text: z.string() })]);

@@ -392,21 +392,21 @@ import { xjson } from "xidl-typescript-codec";
     export namespace v1 {
 
         export const PetSchema = z.object({
-            
+
                 id: z.string(),
-            
+
                 color: z.string()
-            
+
         });
 }
 
     export namespace v2 {
 
         export const PetSchema = z.object({
-            
+
                 id: z.string(),
-            
+
                 note: z.string().nullish().transform((value) => value ?? undefined)
-            
+
         });
 }

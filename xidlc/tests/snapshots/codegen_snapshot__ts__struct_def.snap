@@ -46,66 +46,66 @@ import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 import * as $xidl_root from "./struct_def.zod";
 
-    
+
     export const ASchema = z.object({
-        
+
     });
 
-    
+
     export const A1Schema = z.object({
-        
+
             a: z.number().min(-2147483648).max(2147483647).refine(Number.isInteger, "expected an integer")
-        
+
     });
 
-    
+
     export const A2Schema = z.object({
-        
+
             a: $xidl_root.A1.bSchema
-        
+
     });
 
-    
+
     export const BSchema = z.object({
-        
+
             value: z.number().min(-9223372036854775808).lt(9223372036854775808).refine(Number.isInteger, "expected an integer")
-        
+
     });
 
-    
+
     export const A3Schema = z.object({
-        
+
             value: z.number().min(-9223372036854775808).lt(9223372036854775808).refine(Number.isInteger, "expected an integer")
-        
+
     });
 
-    
+
     export const _ASchema = z.object({
-        
+
     });
 
-    
+
     export const _CustomSchema = z.object({
-        
+
             var_inner: InnerSchema
-        
+
     });
 
-    
+
     export const HelloWorldSchema = z.object({
-        
+
             a: u8Schema,
-        
+
             b: z.array(u16Schema).length(10),
-        
+
             c: z.array(z.array(z.string()).length(20)).length(10),
-        
+
             c1: z.array(u8Schema),
-        
+
             d1: z.string(),
-        
+
             d2: z.string(),
-        
+
             d3: z.any()
-        
+
     });

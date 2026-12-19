@@ -48,10 +48,7 @@ impl<'a> CompilationBuilder<'a> {
         artifacts
             .into_iter()
             .map(|artifact| match artifact {
-                Artifact::File(file) => Ok(File {
-                    path: file.path,
-                    content: file.content,
-                }),
+                Artifact::File(file) => Ok(File::from_artifact(file)),
                 _ => Err(IdlcError::rpc(
                     "compilation generator must return file artifacts",
                 )),

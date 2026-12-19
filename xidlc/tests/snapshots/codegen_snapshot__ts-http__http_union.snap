@@ -512,23 +512,23 @@ http_union.zod.ts
 import { z } from "zod";
 import { xjson } from "xidl-typescript-codec";
 
-    
+
     export const FileMetaSchema = z.object({
-        
+
             id: z.string(),
-        
+
             etag: z.string()
-        
+
     });
 
-    
+
     export const NotFoundSchema = z.object({
-        
+
             code: z.number().min(0).max(4294967295).refine(Number.isInteger, "expected an integer"),
-        
+
             msg: z.string()
-        
+
     });
 
-    
+
     export const FileResponseSchema = z.union([z.object({ meta: FileMetaSchema }), z.object({ raw: z.array(z.number().min(0).max(255).refine(Number.isInteger, "expected an integer")) })]);

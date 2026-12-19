@@ -425,17 +425,17 @@ import { xjson } from "xidl-typescript-codec";
     export namespace nm {
 
     export const ItemSchema: z.ZodType<import("./http_module_scope").nm.Item> = z.lazy(() => z.object({
-        
+
             id: z.string(),
-        
+
             children: z.array(ItemSchema).nullish().transform((value) => value ?? undefined)
-        
+
     }));
 
         export const WrapperSchema = z.object({
-            
+
                 item: ItemSchema
-            
+
         });
 }
 
@@ -443,15 +443,15 @@ import { xjson } from "xidl-typescript-codec";
     export namespace inner {
 
             export const LeafSchema = z.object({
-                
+
                     id: z.string()
-                
+
             });
 
             export const HolderSchema = z.object({
-                
+
                     leaf: LeafSchema
-                
+
             });
     }
 }
