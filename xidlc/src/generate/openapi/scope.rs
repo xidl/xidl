@@ -2,9 +2,12 @@ use std::collections::BTreeSet;
 
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::scope::resolve_canonical;
+use crate::openapi::schema::Schema;
+use crate::openapi::{OpenApiFilename, Ref, RefOr};
 use xidl_parser::hir;
 
-use super::units::DocumentUnits;
+use super::naming::scoped_name;
+use super::units::{DocumentUnits, ImportedSchema};
 
 /// Names of the components emitted by this document, including later declarations.
 pub(crate) struct SchemaNames(BTreeSet<String>);
@@ -68,25 +71,70 @@ impl SchemaNames {
     }
 }
 
-/// Declaration scope used while rendering OpenAPI schemas.
+/// Maps canonical schema names to references in the target document format.
+#[derive(Clone, Copy)]
+pub(super) enum ReferenceStyle {
+    Components,
+}
+
+impl ReferenceStyle {
+    /// Formats a canonical name in the current document.
+    pub(super) fn local(self, name: &str) -> Ref {
+        match self {
+            Self::Components => Ref::from_schema_name(name),
+        }
+    }
+
+    /// Qualifies a schema reference with the imported document's filename.
+    pub(super) fn external(self, schema: ImportedSchema<'_>) -> Ref {
+        let document = match self {
+            Self::Components => OpenApiFilename::render(schema.unit, schema.version),
+        };
+        let mut reference = self.local(&schema.path.join("."));
+        reference.ref_location.insert_str(0, &document);
+        reference
+    }
+}
+
+/// Declaration scope used while rendering schemas.
 #[derive(Clone, Copy)]
 pub(crate) struct SchemaScope<'a> {
     names: &'a SchemaNames,
     pub(crate) module_path: &'a [String],
-    pub(crate) units: &'a DocumentUnits,
+    units: &'a DocumentUnits,
+    style: ReferenceStyle,
 }
 
 impl<'a> SchemaScope<'a> {
-    pub(crate) fn new(
+    pub(super) fn new(
         names: &'a SchemaNames,
-        module_path: &'a [String],
         units: &'a DocumentUnits,
+        style: ReferenceStyle,
     ) -> Self {
         Self {
             names,
-            module_path,
+            module_path: &[],
             units,
+            style,
         }
+    }
+
+    /// Keeps schema and operation diagnostics in declaration order across nested modules.
+    pub(super) fn visit(
+        self,
+        definitions: &[hir::Definition],
+        visitor: &mut impl FnMut(&hir::Definition, SchemaScope<'_>) -> IdlcResult<()>,
+    ) -> IdlcResult<()> {
+        for definition in definitions {
+            if let hir::Definition::ModuleDcl(module) = definition {
+                let mut path = self.module_path.to_vec();
+                path.push(module.ident.clone());
+                self.in_module(&path).visit(&module.definition, visitor)?;
+            } else {
+                visitor(definition, self)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn in_module(self, module_path: &'a [String]) -> Self {
@@ -96,7 +144,22 @@ impl<'a> SchemaScope<'a> {
         }
     }
 
-    pub(crate) fn resolve(self, name: &hir::ScopedName) -> IdlcResult<String> {
+    /// Reference to a declaration in this module.
+    pub(super) fn schema_ref(self, ident: &str) -> RefOr<Schema> {
+        let name = scoped_name(self.module_path, ident);
+        self.style.local(&name).into()
+    }
+
+    /// Resolves an import before searching the enclosing scopes for a local name.
+    pub(super) fn schema_reference(self, name: &hir::ScopedName) -> IdlcResult<RefOr<Schema>> {
+        let reference = match self.units.resolve(name) {
+            Some(schema) => self.style.external(schema),
+            None => self.style.local(&self.resolve(name)?),
+        };
+        Ok(reference.into())
+    }
+
+    fn resolve(self, name: &hir::ScopedName) -> IdlcResult<String> {
         resolve_canonical(self.module_path, name, |key| self.names.0.contains(key))
             .map(|name| name.replace("::", "."))
             .ok_or_else(|| {

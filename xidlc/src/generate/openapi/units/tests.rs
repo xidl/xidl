@@ -1,3 +1,4 @@
+use super::super::scope::ReferenceStyle;
 use super::DocumentUnits;
 use xidl_parser::hir::ScopedName;
 
@@ -33,6 +34,12 @@ fn imported_document_versions_come_from_metadata_instead_of_module_name_heuristi
             is_root: false,
             name: segments.into_iter().map(str::to_owned).collect(),
         };
-        assert_eq!(units.reference(&name).as_deref(), Some(expected));
+        assert_eq!(
+            units
+                .resolve(&name)
+                .map(|schema| ReferenceStyle::Components.external(schema).ref_location)
+                .as_deref(),
+            Some(expected)
+        );
     }
 }

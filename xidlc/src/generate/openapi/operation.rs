@@ -1,7 +1,7 @@
 use super::naming::{method_to_openapi, openapi_path_template, operation_id};
 use super::schema::{
     apply_deprecation, apply_deprecation_note, apply_schema_description, array_schema,
-    parameter_schema, request_body_schema, schema_ref,
+    parameter_schema, request_body_schema,
 };
 use super::scope::SchemaScope;
 use super::security::openapi_security_requirement;
@@ -330,12 +330,8 @@ pub(crate) fn render_http_operation(
                         ObjectBuilder::new().schema_type(Type::String).into(),
                     ));
                 }
-                let schema = (!exception.body.is_empty()).then(|| {
-                    schema_ref(&super::naming::scoped_name(
-                        &exception.module_path,
-                        &exception.ident,
-                    ))
-                });
+                let schema = (!exception.body.is_empty())
+                    .then(|| exception_scope.schema_ref(&exception.ident));
                 Ok(ExceptionResponseInfo {
                     status: exception.status.to_string(),
                     description: apply_deprecation_note(
