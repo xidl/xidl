@@ -17,6 +17,13 @@ pub(crate) const CLIENT_SERVER_LANGS: [&str; 9] = [
     "go-rest",
 ];
 
+/// A document generator has one target-specific option.
+#[derive(Clone, Debug)]
+pub(crate) enum DocumentOption {
+    OpenApiVersion(String),
+    JsonSchemaId(String),
+}
+
 /// The generation request assembled by [`Builder`](crate::Builder) and executed
 /// by one backend.
 pub(crate) struct GenerateSpec {
@@ -27,7 +34,7 @@ pub(crate) struct GenerateSpec {
     pub(crate) mock: bool,
     pub(crate) api_version: Option<String>,
     pub(crate) api_versions: Option<String>,
-    pub(crate) openapi_version: Option<String>,
+    pub(crate) document: Option<DocumentOption>,
     pub(crate) inputs: Vec<PathBuf>,
 }
 
@@ -37,8 +44,8 @@ impl GenerateSpec {
         CLIENT_SERVER_LANGS.contains(&self.lang.as_str())
     }
 
-    /// Enforces the shared contract for client/server side selection.
-    pub(crate) fn validate_sides(&self) -> Result<(), Error> {
+    /// Checks target options before invoking either compiler backend.
+    pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.has_client_server_sides() && !self.client && !self.server {
             return Err(Error::Config(format!(
                 "the '{}' generator cannot express client=false and server=false; \
@@ -46,6 +53,16 @@ impl GenerateSpec {
                 self.lang
             )));
         }
-        Ok(())
+        match (&self.document, self.lang.as_str()) {
+            (None, _)
+            | (Some(DocumentOption::OpenApiVersion(_)), "openapi")
+            | (Some(DocumentOption::JsonSchemaId(_)), "json-schema" | "json_schema") => Ok(()),
+            (Some(DocumentOption::OpenApiVersion(_)), lang) => Err(Error::Config(format!(
+                "xidlc CLI only accepts --version for the 'openapi' generator, not the '{lang}' generator"
+            ))),
+            (Some(DocumentOption::JsonSchemaId(_)), _) => Err(Error::Config(
+                "--id requires the json-schema generator".into(),
+            )),
+        }
     }
 }

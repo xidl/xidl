@@ -1,7 +1,7 @@
 //! CLI backend that shells out to the `xidlc` executable found on `PATH`.
 
 use crate::error::Error;
-use crate::spec::{CLIENT_SERVER_LANGS, GenerateSpec};
+use crate::spec::{DocumentOption, GenerateSpec};
 use std::io;
 use std::process::{Command, Output};
 
@@ -31,22 +31,14 @@ impl CliBackend {
 
     /// Builds the `xidlc gen` invocation for the request.
     fn build_command(spec: &GenerateSpec) -> Result<Command, Error> {
-        spec.validate_sides()?;
-        let client_server_lang = CLIENT_SERVER_LANGS.contains(&spec.lang.as_str());
+        spec.validate()?;
+        let client_server_lang = spec.has_client_server_sides();
         if !client_server_lang && spec.mock {
             return Err(Error::Config(format!(
                 "xidlc CLI does not accept --mock for the '{}' generator",
                 spec.lang
             )));
         }
-        if spec.openapi_version.is_some() && spec.lang != "openapi" {
-            return Err(Error::Config(format!(
-                "xidlc CLI only accepts --version for the 'openapi' generator, not \
-                 the '{}' generator",
-                spec.lang
-            )));
-        }
-
         let mut command = Command::new("xidlc");
         command.arg("gen");
         command.arg("--out-dir").arg(&spec.out_dir);
@@ -57,8 +49,14 @@ impl CliBackend {
             command.arg("--api-versions").arg(versions);
         }
         command.arg(&spec.lang);
-        if let Some(version) = &spec.openapi_version {
-            command.arg("--version").arg(version);
+        match &spec.document {
+            Some(DocumentOption::OpenApiVersion(version)) => {
+                command.arg("--version").arg(version);
+            }
+            Some(DocumentOption::JsonSchemaId(template)) => {
+                command.arg("--id").arg(template);
+            }
+            None => {}
         }
         if client_server_lang {
             if spec.client {

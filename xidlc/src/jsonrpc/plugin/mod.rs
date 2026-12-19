@@ -30,6 +30,8 @@ pub enum Plugin {
     Go,
     /// Go REST client and server.
     GoRest,
+    /// Standalone JSON Schema document.
+    JsonSchema,
     /// OpenAPI document.
     Openapi,
     /// OpenRPC document.
@@ -39,6 +41,9 @@ pub enum Plugin {
     /// External `xidl-<lang>` plugin.
     Custom(String),
 }
+
+/// Caller-provided URI template for standalone JSON Schema identifiers.
+pub const JSON_SCHEMA_ID_PROPERTY: &str = "json_schema_id";
 
 /// Generator property selecting the OpenAPI document version.
 pub const OPENAPI_VERSION_PROPERTY: &str = "openapi_version";
@@ -63,6 +68,7 @@ impl Plugin {
             | "typescript-rest-adapters" => Self::TypescriptRestAdapters,
             "go" | "golang" => Self::Go,
             "go_rest" | "go-rest" => Self::GoRest,
+            "json-schema" | "json_schema" => Self::JsonSchema,
             "openapi" => Self::Openapi,
             "openrpc" | "open-rpc" => Self::Openrpc,
             "version_map" | "version-map" => Self::VersionMap,
@@ -86,6 +92,7 @@ impl Plugin {
             Self::TypescriptRestAdapters => "typescript-rest-adapters",
             Self::Go => "go",
             Self::GoRest => "go-rest",
+            Self::JsonSchema => "json-schema",
             Self::Openapi => "openapi",
             Self::Openrpc => "openrpc",
             Self::VersionMap => "version-map",

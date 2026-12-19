@@ -30,6 +30,8 @@ fn test_plugin_from_str() {
         ("golang", Plugin::Go),
         ("go_rest", Plugin::GoRest),
         ("go-rest", Plugin::GoRest),
+        ("json-schema", Plugin::JsonSchema),
+        ("json_schema", Plugin::JsonSchema),
         ("openapi", Plugin::Openapi),
         ("openrpc", Plugin::Openrpc),
         ("open-rpc", Plugin::Openrpc),

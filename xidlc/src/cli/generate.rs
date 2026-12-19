@@ -83,6 +83,9 @@ pub(super) enum GenLang {
     #[cfg(feature = "gen-openapi")]
     #[command(name = "openapi")]
     Openapi(OpenApiArgs),
+    #[cfg(feature = "gen-json-schema")]
+    #[command(name = "json-schema", alias = "json_schema")]
+    JsonSchema(JsonSchemaArgs),
     #[cfg(feature = "gen-openrpc")]
     #[command(name = "openrpc", alias = "open-rpc")]
     Openrpc(FilesArgs),
@@ -90,6 +93,16 @@ pub(super) enum GenLang {
     VersionMap(FilesArgs),
     #[command(external_subcommand)]
     External(Vec<OsString>),
+}
+
+/// Generates standalone JSON Schema Draft 2020-12 documents.
+#[cfg(feature = "gen-json-schema")]
+#[derive(Debug, Args)]
+pub(super) struct JsonSchemaArgs {
+    /// Schema URI template. Use {version} for the wire value of each API version.
+    #[arg(long, value_name = "URI")]
+    id: Option<String>,
+    files: Vec<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -172,6 +185,19 @@ impl ArgsGen {
 }
 
 impl GenLang {
+    pub(super) fn target_properties(&self) -> xidl_parser::hir::ParserProperties {
+        match self {
+            #[cfg(feature = "gen-json-schema")]
+            Self::JsonSchema(JsonSchemaArgs { id: Some(id), .. }) => {
+                xidl_parser::hir::ParserProperties::from([(
+                    crate::driver::JSON_SCHEMA_ID_PROPERTY.into(),
+                    id.clone().into(),
+                )])
+            }
+            _ => Default::default(),
+        }
+    }
+
     fn into_driver_args(self, shared: SharedGenArgs) -> IdlcResult<ArgsGenerate> {
         match self {
             Self::Hir(args) => Ok(shared.into_plain(Plugin::Hir, args.files)),
@@ -208,6 +234,8 @@ impl GenLang {
                 generate.openapi_version = args.version.property();
                 Ok(generate)
             }
+            #[cfg(feature = "gen-json-schema")]
+            Self::JsonSchema(args) => Ok(shared.into_plain(Plugin::JsonSchema, args.files)),
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(args) => Ok(shared.into_plain(Plugin::Openrpc, args.files)),
             Self::VersionMap(args) => Ok(shared.into_plain(Plugin::VersionMap, args.files)),
@@ -248,6 +276,8 @@ impl GenLang {
             Self::GoRest(_) => gen_cmd.find_subcommand_mut("go-rest"),
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(_) => gen_cmd.find_subcommand_mut("openapi"),
+            #[cfg(feature = "gen-json-schema")]
+            Self::JsonSchema(_) => gen_cmd.find_subcommand_mut("json-schema"),
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(_) => gen_cmd.find_subcommand_mut("openrpc"),
             Self::VersionMap(_) => gen_cmd.find_subcommand_mut("version-map"),
@@ -286,6 +316,8 @@ impl GenLang {
             Self::GoRest(_) => "xidlc gen go-rest [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(_) => "xidlc gen openapi [OPTIONS] [FILES]...",
+            #[cfg(feature = "gen-json-schema")]
+            Self::JsonSchema(_) => "xidlc gen json-schema [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(_) => "xidlc gen openrpc [FILES]...",
             Self::VersionMap(_) => "xidlc gen version-map [FILES]...",

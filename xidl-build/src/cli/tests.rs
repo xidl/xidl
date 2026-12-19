@@ -2,7 +2,7 @@
 
 use super::CliBackend;
 use crate::error::Error;
-use crate::spec::GenerateSpec;
+use crate::spec::{DocumentOption, GenerateSpec};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -15,7 +15,7 @@ fn spec(lang: &str, client: bool, server: bool, mock: bool) -> GenerateSpec {
         mock,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        document: None,
         inputs: vec![PathBuf::from("api/city.idl")],
     }
 }
@@ -112,7 +112,7 @@ fn rejects_mock_for_plain_generator() {
 #[test]
 fn openapi_version_is_passed_after_the_language() {
     let spec = GenerateSpec {
-        openapi_version: Some("3.1".to_string()),
+        document: Some(DocumentOption::OpenApiVersion("3.1".to_string())),
         ..spec("openapi", true, true, false)
     };
     let command = CliBackend::build_command(&spec).expect("openapi request must build");
@@ -131,9 +131,27 @@ fn openapi_version_is_passed_after_the_language() {
 }
 
 #[test]
+fn schema_identifier_is_a_target_argument() {
+    let template = "https://schemas.example.org/{version}";
+    let mut request = GenerateSpec {
+        document: Some(DocumentOption::JsonSchemaId(template.into())),
+        ..versioned_spec("json-schema", Some("v1"), None)
+    };
+    let command = CliBackend::build_command(&request).unwrap();
+    assert!(argv_of(&command).ends_with(&[
+        "json-schema".into(),
+        "--id".into(),
+        template.into(),
+        "api/city.idl".into(),
+    ]));
+    request.lang = "openapi".into();
+    assert_config_error(CliBackend::build_command(&request), "--id");
+}
+
+#[test]
 fn rejects_openapi_version_for_other_generators() {
     let spec = GenerateSpec {
-        openapi_version: Some("3.1".to_string()),
+        document: Some(DocumentOption::OpenApiVersion("3.1".to_string())),
         ..spec("rust", true, true, false)
     };
     assert_config_error(CliBackend::build_command(&spec), "--version");

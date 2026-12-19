@@ -94,6 +94,8 @@ impl CodegenSession {
             Plugin::RustJsonRpc => Box::new(crate::generate::rust_jsonrpc::RustJsonRpcCodegen),
             #[cfg(feature = "gen-rust-axum")]
             Plugin::Axum => Box::new(crate::generate::rust_axum::RustAxumCodegen),
+            #[cfg(feature = "gen-json-schema")]
+            Plugin::JsonSchema => Box::new(crate::generate::json_schema::JsonSchemaCodegen),
             #[cfg(feature = "gen-openapi")]
             Plugin::Openapi => Box::new(crate::generate::openapi::OpenApiCodegen),
             #[cfg(feature = "gen-openrpc")]

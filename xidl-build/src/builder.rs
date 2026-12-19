@@ -2,7 +2,7 @@
 
 use crate::error::Error;
 use crate::output::StagedOutput;
-use crate::spec::GenerateSpec;
+use crate::spec::{DocumentOption, GenerateSpec};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,7 +41,7 @@ pub struct Builder {
     mock: bool,
     api_version: Option<String>,
     api_versions: Option<String>,
-    openapi_version: Option<String>,
+    document: Option<DocumentOption>,
 }
 
 impl Default for Builder {
@@ -55,7 +55,7 @@ impl Default for Builder {
             mock: false,
             api_version: None,
             api_versions: None,
-            openapi_version: None,
+            document: None,
         }
     }
 }
@@ -142,7 +142,16 @@ impl Builder {
     /// document, rendering streams best-effort). Setting it for any other
     /// language is rejected.
     pub fn with_openapi_version(mut self, version: impl Into<String>) -> Self {
-        self.openapi_version = Some(version.into());
+        self.document = Some(DocumentOption::OpenApiVersion(version.into()));
+        self
+    }
+
+    /// Sets the caller-provided schema identifier for the `json-schema` generator.
+    ///
+    /// Use `{version}` in the URI template for a versioned contract. Omit this
+    /// option to generate documents without an identifier, including imported units.
+    pub fn with_json_schema_id(mut self, template: impl Into<String>) -> Self {
+        self.document = Some(DocumentOption::JsonSchemaId(template.into()));
         self
     }
 
@@ -208,7 +217,7 @@ impl Builder {
             mock: self.mock,
             api_version: self.api_version.clone(),
             api_versions: self.api_versions.clone(),
-            openapi_version: self.openapi_version.clone(),
+            document: self.document.clone(),
             inputs,
         };
         #[cfg(feature = "bundle")]

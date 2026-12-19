@@ -8,6 +8,7 @@ impl Cli {
             Command::Lint(args) => args.execute(),
             Command::Gen(args) => {
                 let help_command = args.lang.help_command();
+                let properties = args.lang.target_properties();
                 let args = args.into_driver_args()?;
                 if args.files.is_empty() {
                     help_command.clone().print_help()?;
@@ -16,7 +17,7 @@ impl Cli {
                 }
                 let resolved = crate::library::LibraryLoader::new().resolve(&args.files)?;
                 switch_toolchain(&resolved)?;
-                driver::Driver::run_resolved(args, resolved)
+                driver::Driver::run_resolved_with_props(args, resolved, properties)
             }
             Command::Version(args) => args.execute(),
             Command::Fmt(args) => args.execute(),

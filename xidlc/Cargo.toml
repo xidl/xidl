@@ -27,6 +27,7 @@ default = [
   "gen-go",
   "gen-go-rest",
   "gen-openapi",
+  "gen-json-schema",
   "gen-openrpc",
 ]
 gen-rust = []
@@ -39,6 +40,7 @@ gen-typescript-rest-adapters = ["gen-typescript"]
 gen-go = []
 gen-go-rest = ["gen-go"]
 gen-openapi = ["dep:http"]
+gen-json-schema = ["gen-openapi", "dep:percent-encoding", "dep:fluent-uri"]
 gen-openrpc = []
 cli = [
   "dep:clap",
@@ -80,6 +82,7 @@ owo-colors = { version = "4.2", optional = true }
 tree-sitter-idl.workspace = true
 prettyplease = "0.3.0"
 syn = "3.0"
+fluent-uri = { version = "0.4", optional = true }
 percent-encoding = { version = "2.3", optional = true }
 indexmap = { version = "2", features = ["serde"] }
 tsv_ts.workspace = true

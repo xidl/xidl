@@ -21,6 +21,7 @@ bundle = [
   "gen-rust",
   "gen-rust-axum",
   "gen-openapi",
+  "gen-json-schema",
   "gen-openrpc",
   "gen-rust-jsonrpc",
 ]
@@ -37,6 +38,7 @@ gen-typescript-rest-adapters = [
 gen-go = ["xidlc?/gen-go"]
 gen-go-rest = ["gen-go", "xidlc?/gen-go-rest"]
 gen-openapi = ["xidlc?/gen-openapi"]
+gen-json-schema = ["xidlc?/gen-json-schema"]
 gen-openrpc = ["xidlc?/gen-openrpc"]
 
 [dependencies]

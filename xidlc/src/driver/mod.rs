@@ -28,7 +28,7 @@ use crate::units::UnitGraph;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub use crate::jsonrpc::OPENAPI_VERSION_PROPERTY;
+pub use crate::jsonrpc::{JSON_SCHEMA_ID_PROPERTY, OPENAPI_VERSION_PROPERTY};
 
 #[derive(Debug, Clone)]
 pub struct ArgsGenerate {
@@ -122,7 +122,7 @@ impl Driver {
         Self::run_resolved_with_props(args, resolved, HashMap::new())
     }
 
-    fn run_resolved_with_props(
+    pub(crate) fn run_resolved_with_props(
         args: ArgsGenerate,
         resolved: ResolvedInputs,
         extra_props: HashMap<String, serde_json::Value>,
@@ -148,6 +148,7 @@ impl Driver {
         // Imports name other units, so the inputs are walked into a graph first
         // and every unit it reaches is generated exactly once.
         let graph = UnitGraph::build(resolved.files(), resolved.mounts())?;
+        crate::jsonrpc::Plugin::from_name(&self.args.lang).validate_graph(&graph, &props)?;
         let properties = generator.get_properties_for_lang()?;
         if properties
             .get("generation_scope")

@@ -72,25 +72,56 @@ impl SchemaNames {
 }
 
 /// Maps canonical schema names to references in the target document format.
-#[derive(Clone, Copy)]
 pub(super) enum ReferenceStyle {
     Components,
+    #[cfg(feature = "gen-json-schema")]
+    Defs {
+        version_module: Option<String>,
+    },
 }
 
 impl ReferenceStyle {
-    /// Formats a canonical name in the current document.
-    pub(super) fn local(self, name: &str) -> Ref {
-        match self {
-            Self::Components => Ref::from_schema_name(name),
+    /// A projection owns only its leading version module. Preserve all nested modules.
+    #[cfg(feature = "gen-json-schema")]
+    pub(super) fn definition_name<'n>(name: &'n str, version: Option<&str>) -> &'n str {
+        match name.split_once('.') {
+            Some((module, rest)) if Some(module) == version => rest,
+            _ => name,
         }
     }
 
-    /// Qualifies a schema reference with the imported document's filename.
-    pub(super) fn external(self, schema: ImportedSchema<'_>) -> Ref {
-        let document = match self {
-            Self::Components => OpenApiFilename::render(schema.unit, schema.version),
+    #[cfg(feature = "gen-json-schema")]
+    fn definition_ref(name: &str, version: Option<&str>) -> Ref {
+        let key = Self::definition_name(name, version);
+        Ref::new(format!("#/$defs/{key}"))
+    }
+
+    /// Formats a canonical name in the current document.
+    pub(super) fn local(&self, name: &str) -> Ref {
+        match self {
+            Self::Components => Ref::from_schema_name(name),
+            #[cfg(feature = "gen-json-schema")]
+            Self::Defs { version_module } => Self::definition_ref(name, version_module.as_deref()),
+        }
+    }
+
+    /// Imported references use the target unit's version, independent of the caller's.
+    pub(super) fn external(&self, schema: ImportedSchema<'_>) -> Ref {
+        let path = schema.path.join(".");
+        let (document, mut reference) = match self {
+            Self::Components => (
+                OpenApiFilename::render(schema.unit, schema.version),
+                self.local(&path),
+            ),
+            #[cfg(feature = "gen-json-schema")]
+            Self::Defs { .. } => (
+                crate::generate::json_schema::JsonSchemaFilename::render(
+                    schema.unit,
+                    schema.version,
+                ),
+                Self::definition_ref(&path, schema.version),
+            ),
         };
-        let mut reference = self.local(&schema.path.join("."));
         reference.ref_location.insert_str(0, &document);
         reference
     }
@@ -102,14 +133,14 @@ pub(crate) struct SchemaScope<'a> {
     names: &'a SchemaNames,
     pub(crate) module_path: &'a [String],
     units: &'a DocumentUnits,
-    style: ReferenceStyle,
+    style: &'a ReferenceStyle,
 }
 
 impl<'a> SchemaScope<'a> {
     pub(super) fn new(
         names: &'a SchemaNames,
         units: &'a DocumentUnits,
-        style: ReferenceStyle,
+        style: &'a ReferenceStyle,
     ) -> Self {
         Self {
             names,

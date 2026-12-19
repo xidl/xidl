@@ -1,7 +1,7 @@
 //! Bundle backend that runs the `xidlc` compiler in-process.
 
 use crate::error::Error;
-use crate::spec::GenerateSpec;
+use crate::spec::{DocumentOption, GenerateSpec};
 use xidlc::error::{DiagnosticError, DiagnosticListError, IdlcError};
 
 /// Runs generation by linking the `xidlc` compiler driver into this process.
@@ -10,7 +10,19 @@ pub(crate) struct BundleBackend;
 impl BundleBackend {
     /// Executes the compiler driver for the request and maps errors.
     pub(crate) fn run(&self, spec: &GenerateSpec) -> Result<(), Error> {
-        spec.validate_sides()?;
+        spec.validate()?;
+        let mut props = std::collections::HashMap::new();
+        let openapi_version = match &spec.document {
+            Some(DocumentOption::OpenApiVersion(version)) => Some(version.clone()),
+            Some(DocumentOption::JsonSchemaId(template)) => {
+                props.insert(
+                    xidlc::driver::JSON_SCHEMA_ID_PROPERTY.into(),
+                    template.clone().into(),
+                );
+                None
+            }
+            None => None,
+        };
         let args = xidlc::driver::ArgsGenerate {
             lang: spec.lang.clone(),
             out_dir: spec.out_dir.to_string_lossy().into_owned(),
@@ -20,10 +32,10 @@ impl BundleBackend {
             dry_run: false,
             api_version: spec.api_version.clone(),
             api_versions: spec.api_versions.clone(),
-            openapi_version: spec.openapi_version.clone(),
+            openapi_version,
             files: spec.inputs.clone(),
         };
-        xidlc::driver::Driver::run(args).map_err(Self::map_error)
+        xidlc::driver::Driver::run_with_props(args, props).map_err(Self::map_error)
     }
 
     /// Preserves IO failures and flattens compiler failures into messages.

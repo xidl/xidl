@@ -95,6 +95,14 @@ Pass `--version 3.1` to keep the document on OpenAPI 3.1 even when the contract
 has streaming operations; the default `auto` upgrades the document to 3.2 in
 that case. See [OpenAPI Metadata](../../rest/openapi/) for details.
 
+### Generate JSON Schema
+
+```sh
+xidlc gen -o generated json-schema doc.idl
+```
+
+See [JSON Schema](../json-schema/) for version selection, identifiers and imports.
+
 ### Generate OpenRPC
 
 ```bash

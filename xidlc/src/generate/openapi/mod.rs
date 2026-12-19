@@ -10,6 +10,7 @@ mod security;
 mod stream;
 mod units;
 
+pub(super) use components::ComponentSchemas;
 pub use projection::OpenApiProjection;
 
 #[cfg(test)]
@@ -20,7 +21,6 @@ use crate::jsonrpc::{Artifact, ArtifactFile};
 use crate::openapi::OpenApiFilename;
 use crate::openapi::{InfoBuilder, OpenApi, OpenApiBuilder, Tag};
 use serde_json::Value;
-use std::collections::HashMap;
 use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::rest_hir::RestHirDocument;
@@ -35,16 +35,7 @@ impl crate::jsonrpc::Codegen for OpenApiCodegen {
     }
 
     fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
-        Ok(HashMap::from([
-            (
-                "hir_kind".to_string(),
-                serde_json::Value::String("http".to_string()),
-            ),
-            (
-                xidl_parser::versioning::VERSION_LAYOUT_PROPERTY.to_string(),
-                serde_json::Value::String(xidl_parser::versioning::LAYOUT_PER_VERSION.to_string()),
-            ),
-        ]))
+        Ok(ComponentSchemas::projection_properties())
     }
 
     fn generate(
@@ -140,7 +131,7 @@ pub(crate) fn render_openapi(
     let names = scope::SchemaNames::collect(spec);
     let ctx = context::OpenApiContext::new(rest_hir).collect(
         spec,
-        scope::SchemaScope::new(&names, units, scope::ReferenceStyle::Components),
+        scope::SchemaScope::new(&names, units, &scope::ReferenceStyle::Components),
         rest_hir,
     )?;
     let mut components = crate::openapi::ComponentsBuilder::new();

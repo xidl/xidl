@@ -53,7 +53,7 @@ pub(crate) fn parameter_schema(
 pub(crate) fn schema_for_struct(members: &[hir::Member]) -> IdlcResult<RefOr<Schema>> {
     let names = super::scope::SchemaNames::collect(&hir::Specification(Vec::new()));
     let units = super::units::DocumentUnits::default();
-    SchemaScope::new(&names, &units, super::scope::ReferenceStyle::Components)
+    SchemaScope::new(&names, &units, &super::scope::ReferenceStyle::Components)
         .schema_for_struct_with_annotations(members, &[])
 }
 

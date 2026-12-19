@@ -148,3 +148,24 @@ fn bundle_backend_selects_and_renames_a_versioned_document() {
     );
     let _ = fs::remove_dir_all(&scratch);
 }
+
+#[test]
+fn bundle_backend_expands_the_selected_schema_identifier() {
+    let scratch = tempfile::tempdir().unwrap();
+    let input = scratch.path().join("hello.idl");
+    fs::write(&input, VERSIONED_IDL).unwrap();
+    let out_dir = scratch.path().join("out");
+    xidl_build::Builder::new()
+        .with_lang("json-schema")
+        .with_api_version("v2")
+        .with_json_schema_id("https://example.org/hello/{version}")
+        .with_out_dir(&out_dir)
+        .compile(&[&input])
+        .unwrap();
+
+    let schema: serde_json::Value =
+        serde_json::from_slice(&fs::read(out_dir.join("hello.v2.schema.json")).unwrap()).unwrap();
+    assert_eq!(schema["$id"], "https://example.org/hello/2.0");
+    assert!(schema["$defs"]["Hello"]["properties"]["note"].is_object());
+    assert!(!out_dir.join("hello.v1.schema.json").exists());
+}

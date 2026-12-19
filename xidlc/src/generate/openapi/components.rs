@@ -15,11 +15,52 @@ use xidl_parser::rest_hir::semantics::has_annotation;
 
 /// Schemas keyed by their canonical, module-qualified names.
 #[derive(Default)]
-pub(super) struct ComponentSchemas {
+pub(in crate::generate) struct ComponentSchemas {
     pub(super) schemas: BTreeMap<String, RefOr<Schema>>,
 }
 
 impl ComponentSchemas {
+    /// Both schema targets render one HTTP projection per selected contract version.
+    pub(in crate::generate) fn projection_properties() -> hir::ParserProperties {
+        use xidl_parser::versioning::{LAYOUT_PER_VERSION, VERSION_LAYOUT_PROPERTY};
+
+        hir::ParserProperties::from([
+            ("hir_kind".into(), "http".into()),
+            (VERSION_LAYOUT_PROPERTY.into(), LAYOUT_PER_VERSION.into()),
+        ])
+    }
+
+    /// Collect declarations only. Operations and their synthetic responses belong to OpenAPI.
+    #[cfg(feature = "gen-json-schema")]
+    pub(in crate::generate) fn definitions(
+        spec: &hir::Specification,
+        props: &hir::ParserProperties,
+        version: Option<&str>,
+    ) -> IdlcResult<BTreeMap<String, RefOr<Schema>>> {
+        use super::scope::{ReferenceStyle, SchemaNames};
+        use super::units::DocumentUnits;
+
+        let names = SchemaNames::collect(spec);
+        let units = DocumentUnits::of(props);
+        let style = ReferenceStyle::Defs {
+            version_module: version.map(str::to_owned),
+        };
+        let scope = SchemaScope::new(&names, &units, &style);
+        let mut components = Self::default();
+        scope.visit(&spec.0, &mut |def, scope| components.collect(def, scope))?;
+
+        let mut definitions = BTreeMap::new();
+        for (name, schema) in components.schemas {
+            let key = ReferenceStyle::definition_name(&name, version);
+            if definitions.insert(key.to_owned(), schema).is_some() {
+                return Err(crate::error::IdlcError::rpc(format!(
+                    "json-schema: duplicate definition '{key}'"
+                )));
+            }
+        }
+        Ok(definitions)
+    }
+
     /// Collects the schemas introduced by one declaration in its defining scope.
     pub(super) fn collect(
         &mut self,

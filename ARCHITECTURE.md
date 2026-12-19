@@ -57,9 +57,9 @@ The following statements should remain true over time.
 ### 3. Protocol semantics belong in shared protocol layers
 
 - HTTP-specific understanding belongs in `rest_hir`.
-- HTTP generators such as Rust Axum, Go REST, TypeScript REST, OpenAPI, and the
-  Rust and TypeScript version adapters should render from shared HTTP semantics
-  instead of each generator interpreting RFC rules independently.
+- Rust Axum, Go REST, TypeScript REST, OpenAPI, JSON Schema, and the Rust and
+  TypeScript version adapters should render from shared HTTP semantics instead
+  of each generator interpreting RFC rules independently.
 - The generator's job is primarily rendering, not re-deciding protocol meaning.
 
 This is why `rest_hir` exists: it centralizes interpretation of the HTTP RFCs
@@ -166,9 +166,9 @@ HTTP-related code generation has an additional semantic projection:
 - renderer complexity stays lower
 
 Current consumers include the HTTP-oriented generators under
-`xidlc/src/generate/` (`rust-axum`, `go-rest`, `typescript-rest`, `openapi`, and
-the Rust and TypeScript version adapters) as well as external compilation-scoped
-plugins such as `crates/xidl-http-docs`.
+`xidlc/src/generate/` (`rust-axum`, `go-rest`, `typescript-rest`, `openapi`,
+`json-schema`, and the Rust and TypeScript version adapters) as well as external
+compilation-scoped plugins such as `crates/xidl-http-docs`.
 
 JSON-RPC follows the same pattern through `xidl-parser/src/jsonrpc_hir/`:
 `rust-jsonrpc` and `openrpc` consume the shared `JsonRpcHirDocument` projection
@@ -181,7 +181,7 @@ The built-in target set is:
 - Rust: `rust`, `rust-jsonrpc`, `rust-axum`, `rust-axum-adapters`
 - TypeScript: `typescript`, `typescript-rest`, `typescript-rest-adapters`
 - Go: `go`, `go-rest`
-- Specifications: `openapi`, `openrpc`
+- Specifications: `openapi`, `json-schema`, `openrpc`
 
 The driver also exposes the internal IR and inspection stages `hir`, `rest-hir`,
 `jsonrpc-hir`, `typed-ast`, and `version-map`. The external `xidl-http-docs`
@@ -234,10 +234,11 @@ Consequences:
   render it with the module support they already have.
 - The merged layout keeps every version module in one specification, so code
   targets emit a single file holding one module per version.
-- OpenAPI and OpenRPC declare the `per_version` layout; the HIR stage parses
-  once and emits one artifact per version, so the targets produce
-  `openapi_<stem>.<version>.json` (or `openrpc_<stem>.<version>.json`) with
-  `info.version` set to the version value.
+- OpenAPI, OpenRPC, and JSON Schema declare the `per_version` layout. The HIR
+  stage parses once and emits one artifact per version. OpenAPI and OpenRPC
+  write the version value into `info.version`. JSON Schema writes
+  `<stem>.<version>.schema.json` and expands the wire value in a caller-provided
+  `--id` template.
 - Unversioned contracts take the identity path, which keeps the existing
   snapshot corpus byte-identical.
 
@@ -362,8 +363,8 @@ What it adds:
 Why it exists:
 
 - HTTP semantics should be interpreted once and shared everywhere
-- Rust Axum, Go REST, TypeScript REST, OpenAPI, and the version adapters should
-  agree on the meaning of the same IDL contract
+- Rust Axum, Go REST, TypeScript REST, OpenAPI, JSON Schema, and the version
+  adapters should agree on the meaning of the same IDL contract
 - renderers should focus on target-specific output, not on protocol inference
 - HTTP bug fixes should land in one semantic layer instead of many renderers
 
@@ -443,14 +444,18 @@ Important subtrees:
 Important subtrees:
 
 - `xidlc/src/driver/`: language resolution, generator orchestration, staging,
-  compilation output
+  compilation output. After resolving imports, the driver calls
+  `Plugin::validate_graph` so a target can reject an invalid request before the
+  first unit is written.
 - `xidlc/src/library/`: `xidl.toml` discovery and loading, input expansion,
   dependency fetch/mount, and compiler-range checks
 - `xidlc/src/units/`: multi-file `import` graph built once per run, with
   resolved sources, imports, cross-unit references, and interface facts; each
   reached unit is generated once even when several importers reference it
 - `xidlc/src/generate/`: built-in generators, language-neutral adapter planner,
-  and target adapters
+  and target adapters. OpenAPI and JSON Schema share `ComponentSchemas` for
+  declarations and choose their own reference style. Only OpenAPI adds
+  operation-specific schemas.
 - `xidlc/src/jsonrpc/ipc.idl`: generator IPC contract
 - `xidlc/src/version_diff/` and `xidlc/src/version_lock/`: contract diffing and
   frozen-version lock checks
@@ -565,8 +570,7 @@ disagree on the meaning of the contract.
 - templates are responsible for presentation, file layout, and simple branching
 - semantic interpretation stays in Rust, not in templates
 
-OpenAPI and OpenRPC are the exception: they assemble typed JSON values with
-`serde_json` rather than rendering a template.
+OpenAPI, OpenRPC, and JSON Schema serialize typed documents with `serde_json`.
 
 This is an important architectural boundary. The repository does not treat
 templates as a second implementation language for core semantics.
@@ -708,7 +712,7 @@ Examples:
 
 - the initial `hir` stage parses and lowers the source before final generation
 - HTTP-capable targets are routed through `rest-hir` before `rust-axum`,
-  `go-rest`, `typescript-rest`, or `openapi` rendering
+  `go-rest`, `typescript-rest`, `openapi`, or `json-schema` rendering
 - `go-rest`, `rust-jsonrpc`, and `typescript-rest` emit protocol files and
   return a `Hir` artifact for the non-interface portion to `go`, `rust`, or
   `typescript` respectively

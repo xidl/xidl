@@ -1,0 +1,92 @@
+---
+title: "JSON Schema"
+description: "Generate Draft 2020-12 definitions for each selected contract version."
+---
+
+Run `xidlc gen json-schema` to publish a contract's data types. Each document
+declares the [Draft 2020-12 dialect](https://json-schema.org/draft/2020-12/schema)
+in `$schema` and places the named types in `$defs`. Choose a definition when
+validating a value. Validating against the whole document alone does not check
+the value against any of the definitions.
+
+## Generate a document per version
+
+Save this contract as `doc.idl`.
+
+```idl
+@version
+enum DocFormat { @rename("1") v1, @rename("2") v2 };
+
+struct Rule {
+    string id;
+    @removed(DocFormat::v2) string pattern;
+    @added(DocFormat::v2) sequence<string> patterns;
+    @added(DocFormat::v2) @optional string note;
+};
+struct Document { string id; string title; sequence<Rule> rules; };
+```
+
+```sh
+xidlc gen -o generated json-schema --id 'https://schemas.example.com/doc/{version}' doc.idl
+```
+
+The filename uses the version's enum member. The identifier uses its wire value,
+which defaults to the member name unless `@rename` changes it.
+
+| File | `$id` | Fields on `Rule` |
+| --- | --- | --- |
+| `doc.v1.schema.json` | `https://schemas.example.com/doc/1` | `id`, `pattern` |
+| `doc.v2.schema.json` | `https://schemas.example.com/doc/2` | `id`, `patterns`, optional `note` |
+
+In either file, `Document.rules` is an array whose items reference `#/$defs/Rule`.
+To validate a version 2 document, register the second file with your validator and
+use this reference as the entry point.
+
+```json
+{ "$ref": "https://schemas.example.com/doc/2#/$defs/Document" }
+```
+
+Use `--api-version` or `--api-versions` before the target to select versions.
+
+```sh
+xidlc gen -o generated --api-version v2 json-schema doc.idl
+xidlc gen -o generated --api-versions v1,v2 json-schema doc.idl
+```
+
+## Identifiers and imports
+
+Omit `--id` to leave out `$id`. For a versioned contract, an explicit identifier
+must contain `{version}`, even when selecting just one version. The generator
+percent-encodes reserved characters and non-ASCII bytes in the substituted
+value. For an unversioned contract, use a literal URI reference without
+placeholders. The output filename is `<stem>.schema.json`. Identifiers cannot
+contain a nonempty fragment.
+
+When compiling imports or multiple input units, omit `--id`. A single template
+cannot name every unit. The compiler rejects that combination before writing
+files. Keep the generated documents together and give your validator a base URI
+for each file so it can resolve relative references. A reference such as
+`models.current.schema.json#/$defs/demo.Item` uses the imported unit's version
+and preserves its nested module.
+
+In a Rust build script, `xidl-build` accepts the same template in both the CLI
+and bundled compiler backends.
+
+```rust
+xidl_build::Builder::new()
+    .with_lang("json-schema")
+    .with_json_schema_id("https://schemas.example.com/doc/{version}")
+    .with_out_dir("generated")
+    .compile(&["doc.idl"])?;
+```
+
+## Schema and decoder behavior
+
+The target shares declaration rendering with OpenAPI. A bounded string carries
+`maxLength`. Two cases currently differ from the generated decoders.
+
+- An optional field may be absent. An explicit `null` can still fail schema
+  validation where the decoder accepts it.
+- A flattened map can apply its value constraints to declared fields as well
+  as extra keys. A declared integer alongside a flattened map of strings can
+  therefore fail validation even when the decoder accepts it.
