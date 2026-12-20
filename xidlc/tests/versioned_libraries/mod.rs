@@ -7,7 +7,7 @@
 mod fixture;
 
 use fixture::Libraries;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -85,8 +85,8 @@ fn imported_readers_keep_model_bridges_and_versioned_external_schemas() {
         );
         let reference = format!("#/components/schemas/{version}.DeliveryReference");
         assert_eq!(
-            schemas[format!("{version}.geo.Change")]["properties"]["deliveryReference"]["$ref"],
-            reference
+            schemas[format!("{version}.geo.Change")]["properties"]["deliveryReference"],
+            json!({"anyOf": [{"$ref": reference}, {"type": "null"}]})
         );
         assert_eq!(
             schemas[format!("{version}.geo.Identity")]["allOf"][0]["properties"]["deliveryReference"]
