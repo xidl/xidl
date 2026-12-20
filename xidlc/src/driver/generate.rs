@@ -29,6 +29,23 @@ impl Generator {
         Self { lang, sessions }
     }
 
+    /// Finish generation before writing dependencies, since a later root may
+    /// reject the selection. Keep each unit's files together for output merging.
+    pub(super) fn generate_units(
+        &mut self,
+        graph: &UnitGraph,
+        props: &ParserProperties,
+    ) -> IdlcResult<Vec<Vec<File>>> {
+        graph
+            .units()
+            .iter()
+            .map(|unit| {
+                let props = GenerationProperties::for_unit(graph, unit, props);
+                self.generate_unit(graph, unit, props)
+            })
+            .collect()
+    }
+
     /// Generates one prepared unit with its resolved import properties.
     pub(crate) fn generate_unit(
         &mut self,

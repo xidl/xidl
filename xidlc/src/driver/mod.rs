@@ -165,8 +165,7 @@ impl Driver {
                     .write(files)
             };
         }
-        for unit in graph.units() {
-            let files = generator.generate_unit(&graph, unit, props.clone())?;
+        for files in generator.generate_units(&graph, &props)? {
             output.write_files(files)?;
         }
 

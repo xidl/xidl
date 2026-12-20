@@ -64,7 +64,7 @@ impl<'a> CompilationBuilder<'a> {
         let units = graph
             .units()
             .iter()
-            .map(|unit| self.compile_unit(graph, unit, props.clone()))
+            .map(|unit| self.compile_unit(graph, unit, props))
             .collect::<IdlcResult<Vec<_>>>()?;
         Ok(CompilationInput {
             format: COMPILATION_FORMAT,
@@ -76,17 +76,13 @@ impl<'a> CompilationBuilder<'a> {
         &self,
         graph: &UnitGraph,
         unit: &Unit,
-        props: ParserProperties,
+        props: &ParserProperties,
     ) -> IdlcResult<CompilationUnit> {
         let input = unit.generation_input();
         let path = input.to_string_lossy().into_owned();
         let canonical = std::fs::canonicalize(unit.file())?;
         let is_root = self.roots.contains(&canonical);
-        let mut props = props;
-        if !is_root {
-            props.remove(xidl_parser::versioning::API_VERSION_PROPERTY);
-            props.remove(xidl_parser::versioning::API_VERSIONS_PROPERTY);
-        }
+        let props = GenerationProperties::for_unit(graph, unit, props);
         let mut props = GenerationProperties::metadata(self.lang, unit.source(), props);
         GenerationProperties::apply_unit_imports(graph, unit, &mut props)?;
         let artifacts =

@@ -34,30 +34,23 @@ fn write(path: &Path, content: &str) {
 
 /// Generates `lang` for `files` into `out_dir`.
 fn generate(lang: &str, out_dir: &Path, files: Vec<PathBuf>) -> Result<(), String> {
-    generate_with_http(lang, out_dir, files, false, false)
+    Driver::run(generation_args(lang, out_dir, files)).map_err(|err| err.to_string())
 }
 
-/// Generates `lang` with the client and server switches a REST target needs.
-fn generate_with_http(
-    lang: &str,
-    out_dir: &Path,
-    files: Vec<PathBuf>,
-    client: bool,
-    server: bool,
-) -> Result<(), String> {
-    Driver::run(ArgsGenerate {
+/// Common arguments for generating a fixture with optional target settings.
+fn generation_args(lang: &str, out_dir: &Path, files: Vec<PathBuf>) -> ArgsGenerate {
+    ArgsGenerate {
         lang: lang.to_string(),
         out_dir: out_dir.to_string_lossy().into_owned(),
-        client,
-        server,
+        client: false,
+        server: false,
         dry_run: false,
         mock: false,
         api_version: None,
         api_versions: None,
         openapi_version: None,
         files,
-    })
-    .map_err(|err| err.to_string())
+    }
 }
 
 const TIMESTAMP_ENTRY: &str = r#"
@@ -257,6 +250,56 @@ fn openapi_references_an_imported_unit_by_document() {
 }
 
 #[test]
+fn selected_versions_keep_imported_schemas() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path();
+    let app = root.join("app.idl");
+    let dep = root.join("dep.idl");
+    write(
+        &dep,
+        "@version enum V { v1, v2 }; struct One { string s; };",
+    );
+    write(
+        &app,
+        r#"@version enum V { v1, v2 }; import "dep.idl"; struct Two { dep::v2::One item; };"#,
+    );
+
+    let mut single = generation_args("openapi", &root.join("single"), vec![app.clone()]);
+    single.api_version = Some("v1".into());
+    // An imported unit may also be listed explicitly among the roots.
+    let mut multiple = generation_args("openapi", &root.join("multiple"), vec![dep, app]);
+    multiple.api_versions = Some("v1".into());
+    for args in [single, multiple] {
+        let out = PathBuf::from(&args.out_dir);
+        Driver::run(args)?;
+        assert!(!out.join("openapi_app.v2.json").exists());
+        let app: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("openapi_app.v1.json"))?)?;
+        let reference = &app["components"]["schemas"]["v1.Two"]["properties"]["item"]["$ref"];
+        assert_eq!(reference, "openapi_dep.v2.json#/components/schemas/v2.One");
+        let imported: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("openapi_dep.v2.json"))?)?;
+        assert!(imported.pointer("/components/schemas/v2.One").is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_root_selection_leaves_no_import_files() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let app = root.path().join("app.idl");
+    let out = root.path().join("out");
+    write(&root.path().join("dep.idl"), "@version enum V { v2 };");
+    write(&app, r#"@version enum V { v1 }; import "dep.idl";"#);
+    let mut args = generation_args("openapi", &out, vec![app]);
+    args.api_version = Some("v2".into());
+    let error = Driver::run(args).expect_err("v2 is not a root version");
+    assert!(error.to_string().contains("v2"), "{error}");
+    assert_eq!(fs::read_dir(out)?.count(), 0);
+    Ok(())
+}
+
+#[test]
 fn openrpc_references_an_imported_unit_by_document() {
     let root = temp_dir("openrpc");
     let out = root.join("out");
@@ -292,7 +335,9 @@ fn go_rest_imports_the_unit_package() {
          @get(path = \"/now\")\n    types::Instant now();\n};\n",
     );
 
-    generate_with_http("go-rest", &out, vec![app], false, true).expect("generation succeeds");
+    let mut args = generation_args("go-rest", &out, vec![app]);
+    args.server = true;
+    Driver::run(args).expect("generation succeeds");
 
     let source = fs::read_to_string(out.join("app_http.go")).expect("app_http.go");
     assert!(source.contains("import ("), "app_http.go: {source}");
@@ -335,8 +380,10 @@ fn axum_imports_are_preserved_when_only_declared_models_reference_them() {
         struct Archive { sequence<catalog::Record> records; };
         interface Health { @get(path="/health") boolean read(); };"#,
     );
-    generate_with_http("rust-axum", &out, vec![app], true, true)
-        .expect("model-only import generation");
+    let mut args = generation_args("rust-axum", &out, vec![app]);
+    args.client = true;
+    args.server = true;
+    Driver::run(args).expect("model-only import generation");
     let importer = fs::read_to_string(out.join("app.rs")).expect("app models");
     assert!(importer.contains("use crate::catalog;"), "{importer}");
     assert!(
