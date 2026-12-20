@@ -1,0 +1,7 @@
+{
+  "id": "a",
+  "kind": "pattern",
+  "min": 1,
+  "nested": { "max": 9, "min": 2 },
+  "regex": "^a"
+}

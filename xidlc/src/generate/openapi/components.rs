@@ -57,10 +57,7 @@ impl ComponentSchemas {
         let mut notes = Vec::new();
         let (ident, annotations, schema) = match constr {
             hir::ConstrTypeDcl::StructDcl(def) => {
-                let own =
-                    scope.schema_for_struct_with_annotations(&def.member, &def.annotations)?;
-                let schema = scope.with_base_schemas(own, &def.parent)?;
-                (&def.ident, &def.annotations, schema)
+                (&def.ident, &def.annotations, scope.struct_schema(def)?)
             }
             hir::ConstrTypeDcl::EnumDcl(def) => {
                 let mut values = Vec::new();
@@ -121,8 +118,7 @@ impl ComponentSchemas {
             })
             .cloned()
             .collect();
-        let schema =
-            scope.schema_for_struct_with_annotations(&body_members, &except.annotations)?;
+        let schema = scope.schema_for_members(&body_members, &except.annotations)?;
         self.schemas.insert(
             name,
             Self::documented(schema, &except.annotations, Vec::new())?,

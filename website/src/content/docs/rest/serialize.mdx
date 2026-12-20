@@ -23,14 +23,21 @@ Rust Axum, Go REST, TypeScript REST and OpenAPI share these JSON shapes:
 
 | IDL value | JSON representation |
 | --- | --- |
-| Ordinary union | An object with `tag` and `data` |
+| Union without `@http` or `@discriminator` | An object with `tag` and `data` |
 | `sequence<octet>` | An array of numbers from 0 through 255 |
 | `char` / `wchar` | A string containing one Unicode scalar value |
 | Fixed array | An array with exactly the declared dimensions |
 | Integer | A JSON number within the declared IDL range |
 | Absent `@optional` member | An omitted property |
 
-For example, both labels select the same payload type while retaining the
+OpenAPI also supports [internally tagged unions and closed structs](/docs/annotations/wire/#internally-tagged-unions-and-closed-structs).
+With `@discriminator("kind")`, the tag and the case fields share one object,
+for example `{"kind":"pattern","regex":"^a"}`. A struct marked `@final` or
+`@extensibility(FINAL)` rejects unknown keys after accounting for the tag,
+inherited fields and flattened fields. REST generators currently reject
+these declarations.
+
+In the default union layout, both labels below select the same payload type while retaining the
 label received on the wire:
 
 ```idl
@@ -137,8 +144,7 @@ In IDL, this built-in is only supported in HTTP union switches and their case
 labels. Fields, parameters, return values, and aliases cannot reference external
 runtime types. This IDL restriction does not prevent handwritten Rust from using
 the shared runtime enum directly.
-Ordinary unions without `@http` retain their existing discriminator and
-`default` rules. HTTP representation generation is supported by Rust Axum,
+HTTP representation generation is supported by Rust Axum,
 TypeScript REST, and OpenAPI; it is not currently supported by Go REST.
 
 ## Recommended Reading

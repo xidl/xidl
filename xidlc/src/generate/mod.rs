@@ -41,9 +41,12 @@ use xidl_parser::semantic::wire_shape::{WireRequirement, WireShapes};
 impl crate::jsonrpc::Plugin {
     fn wire_support(&self) -> &'static [WireRequirement] {
         match self {
-            Self::TypedAst | Self::Hir | Self::RestHir | Self::JsonRpcHir | Self::VersionMap => {
-                &[WireRequirement::InternalTag, WireRequirement::ClosedObject]
-            }
+            Self::TypedAst
+            | Self::Hir
+            | Self::RestHir
+            | Self::JsonRpcHir
+            | Self::VersionMap
+            | Self::Openapi => &[WireRequirement::InternalTag, WireRequirement::ClosedObject],
             _ => &[],
         }
     }

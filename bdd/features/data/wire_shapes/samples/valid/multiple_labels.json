@@ -1,0 +1,1 @@
+{ "id": "b", "kind": "match", "min": 3, "nested": { "min": 5 }, "regex": "b" }

@@ -16,6 +16,10 @@ or operation parameter. Bitfields are not included in these groups.
 
 ## Metadata with generated effects
 
+On structs, `@final` and `@extensibility(FINAL)` reject unknown JSON keys.
+On other types they remain metadata. See [Wire Shape](/docs/annotations/wire/#internally-tagged-unions-and-closed-structs)
+for target support and examples.
+
 | Annotation | Allowed positions | Arguments and current effect |
 | --- | --- | --- |
 | `@id(7)` | Struct/exception member, union element | A decimal `u32` literal sets the HIR member's field ID, not its JSON name; unspecified IDs follow source order |
@@ -52,8 +56,8 @@ standardized runtime semantics.
 | --- | --- | --- |
 | `@autoid` | Module, struct, union, exception | Bare, `@autoid(SEQUENTIAL)`, or `@autoid(HASH)`; does not implement hash allocation |
 | `@value(expr)` | Enum value | One expression; does not turn ordinary generated enums into numeric wire enums |
-| `@extensibility(FINAL)` | Type | `FINAL`, `APPENDABLE`, or `MUTABLE` |
-| `@final`, `@appendable`, `@mutable` | Type | Markers corresponding to the extensibility vocabulary |
+| `@extensibility(APPENDABLE)`, `@extensibility(MUTABLE)` | Type | Extensibility metadata |
+| `@appendable`, `@mutable` | Type | Markers corresponding to the extensibility vocabulary |
 | `@key`, `@must_understand`, `@hashid` | Struct/exception member, union element | Bare or one value |
 | `@bit_bound(16)` | Enum, bitmask | One value; does not change the generated bitmask's integer width |
 | `@external` | Field | Bare or one value; does not change Rust ownership or create external storage |

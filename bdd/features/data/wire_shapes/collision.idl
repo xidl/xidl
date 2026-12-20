@@ -1,0 +1,6 @@
+struct Detail { @rename("kind") string label; };
+struct Item { @flatten Detail detail; };
+@discriminator("kind")
+union Probe switch (long) {
+    case 1: Item item;
+};

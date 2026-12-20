@@ -138,6 +138,40 @@ remove an additional envelope. See [HTTP serialization](/rest/serialize/)
 for the operation body rules. Do not use flattening to convert a scalar into an
 object or combine it with colliding field names.
 
+## Internally tagged unions and closed structs
+
+Use `@discriminator("kind")` when a union's tag belongs in the same object as
+the case fields. Each case must carry a struct. The tag is a required string
+and its name must be distinct from every case field's wire name.
+
+```idl
+enum Kind { @rename("pattern") PatternMatch };
+@final struct Pattern { string regex; };
+@discriminator("kind")
+union Rule switch (Kind) {
+    case Kind::PatternMatch: Pattern pattern_rule;
+};
+```
+
+```json
+{ "kind": "pattern", "regex": "^a" }
+```
+
+The label uses the enum's wire name. Multiple labels may select the same
+case. A `default` case accepts the literal string `"default"`. Missing and
+unrecognized tags fail validation. A union cannot combine `@discriminator`
+with `@http`.
+
+On a struct, `@final` and `@extensibility(FINAL)` reject unknown keys.
+Here `Rule` accepts `kind` and `regex`, while a standalone `Pattern` accepts
+only `regex`. Inherited and flattened fields count as declared keys.
+The enclosing struct decides whether to accept additional keys. A nested
+struct keeps its own rule. A closed struct cannot collect extra keys in
+a flattened map.
+
+OpenAPI supports these annotations.
+Other wire generators currently report an unsupported shape before writing files.
+
 ## `@omitempty`
 
 This marker is allowed only on struct/exception members. The TypeScript

@@ -22,8 +22,6 @@ fn unsupported_wire_behaviors_fail_before_rendering() {
         "go",
         #[cfg(feature = "gen-go-rest")]
         "go-rest",
-        #[cfg(feature = "gen-openapi")]
-        "openapi",
         #[cfg(feature = "gen-openrpc")]
         "openrpc",
     ];
@@ -82,6 +80,50 @@ fn selected_version_checks_only_its_own_types() {
         error.contains("v2") && error.contains("Later") && error.contains("@final"),
         "{error}"
     );
+}
+
+#[cfg(feature = "gen-openapi")]
+#[test]
+fn openapi_closes_only_the_projected_case_fields() {
+    use serde_json::{Value, json};
+    let source = r#"
+        @version enum V { v1, v2 };
+        @final struct Leaf { string id; };
+        @final struct Item {
+            @removed(V::v2) string old_value;
+            @added(V::v2) Leaf nested;
+        };
+        @discriminator("type") union Rule switch(long) { case 1: Item item; };
+    "#;
+    for version in ["v1", "v2"] {
+        let options = HashMap::from([("api_version".into(), json!(version))]);
+        let files = generate_from_source("openapi", source, options).unwrap();
+        assert_eq!(files.len(), 1);
+        let doc: Value = serde_json::from_str(files[0].content()).unwrap();
+        let root = "/components/schemas";
+        let prefix = format!("{version}.");
+        let schema = &doc.pointer(root).unwrap()[format!("{prefix}Rule")];
+        assert!(schema.get("discriminator").is_none());
+        let branch = &schema["oneOf"][0];
+        assert_eq!(branch["properties"]["type"]["enum"], json!(["1"]));
+        assert!(
+            branch["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("type"))
+        );
+        assert_eq!(branch["unevaluatedProperties"], false);
+        if version == "v1" {
+            assert!(branch["properties"].get("nested").is_none());
+            assert!(branch["properties"].get("old_value").is_some());
+        } else {
+            assert!(branch["properties"].get("old_value").is_none());
+            assert_eq!(
+                branch["properties"]["nested"]["$ref"],
+                format!("#{root}/{prefix}Leaf")
+            );
+        }
+    }
 }
 
 #[cfg(feature = "gen-rust")]

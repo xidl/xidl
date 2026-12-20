@@ -1,0 +1,25 @@
+@final struct Base { string id; };
+@extensibility(FINAL) struct Bounds { int32 min; };
+@final struct Pattern : Base {
+    @flatten Bounds bounds;
+    string regex;
+    @optional Bounds nested;
+};
+typedef Pattern PatternRule;
+struct Count {
+    int32 max;
+    @flatten map<string, int32> extras;
+};
+struct Other : Base { Bounds limits; };
+enum Kind {
+    @rename("pattern") Text,
+    @rename("match") Alias,
+    @rename("count") Number
+};
+@discriminator("kind")
+union Probe switch (Kind) {
+    case Kind::Text:
+    case Kind::Alias: PatternRule pattern_rule;
+    case Kind::Number: Count count_rule;
+    default: Other other_rule;
+};

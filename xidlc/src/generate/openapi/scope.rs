@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::scope::resolve_canonical;
@@ -9,17 +9,25 @@ use xidl_parser::hir;
 use super::naming::scoped_name;
 use super::units::{DocumentUnits, ImportedSchema};
 
-/// Names of the components emitted by this document, including later declarations.
-pub(crate) struct SchemaNames(BTreeSet<String>);
+/// Only aliases and structs can contribute promoted fields through a reference.
+#[derive(Clone, Copy)]
+pub(super) enum Declaration<'a> {
+    Alias(&'a hir::TypeSpec),
+    Struct(&'a hir::StructDcl),
+    Other,
+}
 
-impl SchemaNames {
-    pub(crate) fn collect(spec: &hir::Specification) -> Self {
-        let mut names = Self(BTreeSet::new());
+/// Index all declarations before rendering, including forward references.
+pub(crate) struct SchemaNames<'a>(BTreeMap<String, Declaration<'a>>);
+
+impl<'a> SchemaNames<'a> {
+    pub(crate) fn collect(spec: &'a hir::Specification) -> Self {
+        let mut names = Self(BTreeMap::new());
         names.collect_definitions(&spec.0, &[]);
         names
     }
 
-    fn insert(&mut self, module_path: &[String], ident: &str) {
+    fn insert(&mut self, module_path: &[String], ident: &str, declaration: Declaration<'a>) {
         self.0.insert(
             module_path
                 .iter()
@@ -27,10 +35,11 @@ impl SchemaNames {
                 .chain(std::iter::once(ident))
                 .collect::<Vec<_>>()
                 .join("::"),
+            declaration,
         );
     }
 
-    fn collect_definitions(&mut self, definitions: &[hir::Definition], module_path: &[String]) {
+    fn collect_definitions(&mut self, definitions: &'a [hir::Definition], module_path: &[String]) {
         for definition in definitions {
             match definition {
                 hir::Definition::ModuleDcl(module) => {
@@ -43,22 +52,37 @@ impl SchemaNames {
                     self.collect_constructed(constr, module_path)
                 }
                 hir::Definition::TypeDcl(hir::TypeDcl::TypedefDcl(alias)) => {
+                    let declaration = match &alias.ty {
+                        hir::TypedefType::TypeSpec(ty) => Declaration::Alias(ty),
+                        hir::TypedefType::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(def)) => {
+                            Declaration::Struct(def)
+                        }
+                        _ => Declaration::Other,
+                    };
                     for decl in &alias.decl {
-                        self.insert(module_path, &super::naming::declarator_name(decl));
+                        self.insert(
+                            module_path,
+                            &super::naming::declarator_name(decl),
+                            declaration,
+                        );
                     }
                     if let hir::TypedefType::ConstrTypeDcl(constr) = &alias.ty {
                         self.collect_constructed(constr, module_path);
                     }
                 }
-                hir::Definition::ExceptDcl(exception) => self.insert(module_path, &exception.ident),
+                hir::Definition::ExceptDcl(exception) => {
+                    self.insert(module_path, &exception.ident, Declaration::Other)
+                }
                 _ => {}
             }
         }
     }
 
-    fn collect_constructed(&mut self, constr: &hir::ConstrTypeDcl, module_path: &[String]) {
+    fn collect_constructed(&mut self, constr: &'a hir::ConstrTypeDcl, module_path: &[String]) {
         let ident = match constr {
-            hir::ConstrTypeDcl::StructDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::StructDcl(def) => {
+                return self.insert(module_path, &def.ident, Declaration::Struct(def));
+            }
             hir::ConstrTypeDcl::EnumDcl(def) => &def.ident,
             hir::ConstrTypeDcl::UnionDef(def) => &def.ident,
             hir::ConstrTypeDcl::BitsetDcl(def) => &def.ident,
@@ -67,7 +91,7 @@ impl SchemaNames {
                 return;
             }
         };
-        self.insert(module_path, ident);
+        self.insert(module_path, ident, Declaration::Other);
     }
 }
 
@@ -99,7 +123,7 @@ impl ReferenceStyle {
 /// Declaration scope used while rendering schemas.
 #[derive(Clone, Copy)]
 pub(crate) struct SchemaScope<'a> {
-    names: &'a SchemaNames,
+    names: &'a SchemaNames<'a>,
     pub(crate) module_path: &'a [String],
     units: &'a DocumentUnits,
     style: ReferenceStyle,
@@ -107,7 +131,7 @@ pub(crate) struct SchemaScope<'a> {
 
 impl<'a> SchemaScope<'a> {
     pub(super) fn new(
-        names: &'a SchemaNames,
+        names: &'a SchemaNames<'a>,
         units: &'a DocumentUnits,
         style: ReferenceStyle,
     ) -> Self {
@@ -154,20 +178,32 @@ impl<'a> SchemaScope<'a> {
     pub(super) fn schema_reference(self, name: &hir::ScopedName) -> IdlcResult<RefOr<Schema>> {
         let reference = match self.units.resolve(name) {
             Some(schema) => self.style.external(schema),
-            None => self.style.local(&self.resolve(name)?),
+            None => self.style.local(&self.resolve(name)?.replace("::", ".")),
         };
         Ok(reference.into())
     }
 
+    /// Imported schemas remain external references, with no local declaration to inspect.
+    pub(super) fn declaration(
+        self,
+        name: &hir::ScopedName,
+    ) -> IdlcResult<Option<(String, Declaration<'a>)>> {
+        if self.units.resolve(name).is_some() {
+            return Ok(None);
+        }
+        let key = self.resolve(name)?;
+        Ok(self.names.0.get(&key).map(|value| (key, *value)))
+    }
+
     fn resolve(self, name: &hir::ScopedName) -> IdlcResult<String> {
-        resolve_canonical(self.module_path, name, |key| self.names.0.contains(key))
-            .map(|name| name.replace("::", "."))
-            .ok_or_else(|| {
+        resolve_canonical(self.module_path, name, |key| self.names.0.contains_key(key)).ok_or_else(
+            || {
                 IdlcError::rpc(format!(
                     "OpenAPI type '{}' does not resolve in scope '{}'",
                     name.name.join("::"),
                     self.module_path.join("::")
                 ))
-            })
+            },
+        )
     }
 }
