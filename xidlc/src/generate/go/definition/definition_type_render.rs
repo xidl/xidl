@@ -209,6 +209,7 @@ fn field_templates(
     for member in members {
         let is_optional = member.is_optional();
         let is_skipped = hir::is_skipped(&member.annotations);
+        let is_flattened = hir::has_annotation(&member.annotations, "flatten");
         for decl in &member.ident {
             let raw_name = declarator_name(decl);
             let field = go_field_name(raw_name);
@@ -222,6 +223,9 @@ fn field_templates(
             } else {
                 let mut tag =
                     effective_wire_name(raw_name, &member.annotations, container_annotations);
+                if is_flattened {
+                    tag.push_str(",flatten");
+                }
                 if is_optional {
                     tag.push_str(",omitempty");
                 }
