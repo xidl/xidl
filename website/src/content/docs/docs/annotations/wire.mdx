@@ -126,12 +126,11 @@ struct Reply {
 };
 ```
 
-In the generated Rust and TypeScript codecs, the wire object has `request_id`
-and `result`, without a `trace` wrapper. Rust uses Serde flattening; TypeScript
-emits codec metadata for the same wire shape. The ordinary Go model renderer
-does not currently consume this annotation.
-The generated language model can still have a `trace` property. Flattening is
-not a language-level inheritance declaration.
+Rust, TypeScript, Go and Go REST encode `request_id` and `result` in the same
+object. The generated models keep the `trace` field. Rust uses Serde flattening,
+TypeScript emits codec metadata, and both Go targets emit the `flatten` option
+in the `xjson` field tag. The XIDL Go codec promotes struct fields and collects
+unmatched keys in a flattened map with string keys.
 
 On a request parameter, `@flatten` is allowed only on the sole body parameter.
 A sole body parameter is already encoded as its value, so the marker does not

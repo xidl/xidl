@@ -9,6 +9,12 @@ struct ImportedExports {
 };
 
 module ledger {
+    struct Metadata {
+        @optional @flatten Detail detail;
+        @flatten map<string, string> labels;
+        @optional @skip @flatten Detail hidden;
+    };
+
     @http(409)
     exception Failure { @body Detail detail; };
 

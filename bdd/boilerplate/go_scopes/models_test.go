@@ -106,3 +106,37 @@ func TestImportedConstructedDeclarationsRemainUsable(t *testing.T) {
 		t.Fatalf("imported declaration identity changed: %+v", decoded)
 	}
 }
+
+func TestScopedFlattenedMembers(t *testing.T) {
+	for _, sample := range []struct {
+		wire   string
+		detail *LedgerDetail
+	}{
+		{`{"message":"ready","color":"red"}`, &LedgerDetail{Message: "ready"}},
+		{`{"color":"red"}`, nil},
+	} {
+		var decoded LedgerMetadata
+		if err := json.Unmarshal([]byte(sample.wire), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		want := LedgerMetadata{Detail: sample.detail, Labels: map[string]string{"color": "red"}}
+		if !reflect.DeepEqual(decoded, want) {
+			t.Fatalf("wrong promoted fields for %s: %+v", sample.wire, decoded)
+		}
+		decoded.Hidden = &LedgerDetail{Message: "internal"}
+		wire, err := json.Marshal(decoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got, expected map[string]string
+		if err := json.Unmarshal(wire, &got); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(sample.wire), &expected); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, expected) {
+			t.Fatalf("expected %s, got %s", sample.wire, wire)
+		}
+	}
+}
