@@ -4,7 +4,6 @@ use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodSchema};
 use super::names::{declarator_name, ts_prop_name};
 use super::type_expr::{ts_type_for_element, zod_schema_for_element};
 use super::type_target::TypeRefTarget;
-use crate::generate::utils::union_wire::UnionWire;
 use xidl_parser::hir;
 use xidl_parser::hir::has_annotation;
 
@@ -32,7 +31,10 @@ impl TsUnion<'_> {
                     )]
                 } else {
                     vec![
-                        Self::field("tag".into(), TsType::InlineEnum(UnionWire::tags(case))),
+                        Self::field(
+                            "tag".into(),
+                            TsType::InlineEnum(case.wire_labels().collect()),
+                        ),
                         Self::field("data".into(), payload),
                     ]
                 };
@@ -55,7 +57,10 @@ impl TsUnion<'_> {
                     )]
                 } else {
                     vec![
-                        Self::schema_field("tag".into(), ZodSchema::Enum(UnionWire::tags(case))),
+                        Self::schema_field(
+                            "tag".into(),
+                            ZodSchema::Enum(case.wire_labels().collect()),
+                        ),
                         Self::schema_field("data".into(), payload),
                     ]
                 };

@@ -7,7 +7,6 @@ use crate::generate::rust::util::{
 };
 use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderer};
 use crate::generate::utils::doc_lines_from_annotations;
-use crate::generate::utils::union_wire::UnionWire;
 use convert_case::{Case as ConvertCase, Casing};
 use serde_json::json;
 use xidl_parser::hir;
@@ -113,13 +112,13 @@ pub(crate) fn render_union_with_config(
             let serde_arms = case
                 .label
                 .iter()
-                .enumerate()
+                .zip(case.wire_labels())
                 .zip(&labels)
-                .map(|((label_index, wire), label)| {
+                .map(|((wire, tag), label)| {
                     let is_default = matches!(wire, hir::CaseLabel::Default);
                     json!({
                         "match_expr": label,
-                        "tag_literal": format!("{:?}", UnionWire::case_label(case, label_index, wire)),
+                        "tag_literal": format!("{tag:?}"),
                         "tag_expr": label,
                         "is_default": is_default,
                     })

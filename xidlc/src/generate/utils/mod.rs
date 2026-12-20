@@ -22,13 +22,6 @@ pub mod scope;
     feature = "gen-openapi"
 ))]
 pub(crate) mod stream;
-#[cfg(any(
-    feature = "gen-rust",
-    feature = "gen-typescript",
-    feature = "gen-go",
-    feature = "gen-openapi"
-))]
-pub(crate) mod union_wire;
 
 #[cfg(any(
     feature = "gen-rust",

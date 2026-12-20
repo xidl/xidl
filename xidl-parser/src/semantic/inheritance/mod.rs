@@ -6,9 +6,9 @@ mod bindings;
 mod tests;
 
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
-use crate::error::ParserResult;
 use crate::hir::{
-    Annotation, ConstrTypeDcl, Definition, Member, ScopedName, Specification, StructDcl, TypeDcl,
+    Annotation, ConstrTypeDcl, Declaration, DeclarationNames, Definition, ElementSpecTy, Member,
+    ScopedName, Specification, StructDcl, TypeDcl,
 };
 use crate::hir::{effective_wire_name, field_rename};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,90 +18,29 @@ pub(crate) struct StructInheritance;
 
 impl StructInheritance {
     /// Collects all struct inheritance violations across `spec` into `bag`.
-    pub(crate) fn collect_diagnostics(spec: &Specification, bag: &mut DiagnosticBag) {
+    pub(crate) fn collect_diagnostics(
+        spec: &Specification,
+        bag: &mut DiagnosticBag,
+    ) -> BTreeMap<String, Vec<Member>> {
         let structs = collect_structs(&spec.0);
-        let names = crate::hir::DeclarationNames::collect(&spec.0);
-        let _ = flatten(&structs, &names, bag);
+        let names = DeclarationNames::collect(&spec.0);
+        flatten(&structs, &names, bag)
     }
 }
 
-/// Validates struct inheritance and records inherited members on each struct.
-///
-/// A struct has at most one base struct, the base must name a complete struct,
-/// the chain must not cycle, and no field may repeat a field declared by an
-/// ancestor. Inherited members keep their wire names and resolved references so
-/// targets do not reinterpret the base struct's annotations or lexical scope.
-pub(crate) fn analyze(spec: &mut Specification) -> ParserResult<()> {
-    let structs = collect_structs(&spec.0);
-    let names = crate::hir::DeclarationNames::collect(&spec.0);
-    let mut bag = DiagnosticBag::new();
-    let inherited = flatten(&structs, &names, &mut bag);
-    bag.check_errors()?;
-    apply(&mut spec.0, &[], &inherited);
-    Ok(())
-}
-
-fn collect_structs(defs: &[Definition]) -> BTreeMap<String, StructDcl> {
+fn collect_structs(defs: &[Definition]) -> BTreeMap<String, &StructDcl> {
     let mut out = BTreeMap::new();
-    collect_defs(defs, &[], &mut out);
+    DeclarationNames::walk(defs, "", &mut |path, declaration| {
+        if let Declaration::Constructed(ConstrTypeDcl::StructDcl(def)) = declaration {
+            out.insert(path.to_owned(), def);
+        }
+    });
     out
 }
 
-fn collect_defs(defs: &[Definition], scope: &[String], out: &mut BTreeMap<String, StructDcl>) {
-    for def in defs {
-        match def {
-            Definition::ModuleDcl(module) => {
-                let mut nested = scope.to_vec();
-                nested.push(module.ident.clone());
-                collect_defs(&module.definition, &nested, out);
-            }
-            Definition::ConstrTypeDcl(constr) => collect_constr(constr, scope, out),
-            Definition::TypeDcl(TypeDcl::ConstrTypeDcl(constr)) => {
-                collect_constr(constr, scope, out)
-            }
-            Definition::TypeDcl(TypeDcl::TypedefDcl(alias)) => {
-                if let crate::hir::TypedefType::ConstrTypeDcl(constr) = &alias.ty {
-                    collect_constr(constr, scope, out);
-                }
-            }
-            Definition::InterfaceDcl(interface) => {
-                let crate::hir::InterfaceDclInner::InterfaceDef(def) = &interface.decl else {
-                    continue;
-                };
-                let mut nested = scope.to_vec();
-                nested.push(def.header.ident.clone());
-                let Some(body) = &def.interface_body else {
-                    continue;
-                };
-                for export in &body.0 {
-                    if let crate::hir::Export::TypeDcl(type_dcl) = export {
-                        match type_dcl {
-                            TypeDcl::ConstrTypeDcl(constr) => collect_constr(constr, &nested, out),
-                            TypeDcl::TypedefDcl(alias) => {
-                                if let crate::hir::TypedefType::ConstrTypeDcl(constr) = &alias.ty {
-                                    collect_constr(constr, &nested, out);
-                                }
-                            }
-                            TypeDcl::NativeDcl(_) => {}
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn collect_constr(constr: &ConstrTypeDcl, scope: &[String], out: &mut BTreeMap<String, StructDcl>) {
-    if let ConstrTypeDcl::StructDcl(def) = constr {
-        out.insert(canonical(scope, &def.ident), def.clone());
-    }
-}
-
-/// Returns the inherited members of every struct, ancestor first.
 fn flatten(
-    structs: &BTreeMap<String, StructDcl>,
-    names: &crate::hir::DeclarationNames,
+    structs: &BTreeMap<String, &StructDcl>,
+    names: &DeclarationNames,
     bag: &mut DiagnosticBag,
 ) -> BTreeMap<String, Vec<Member>> {
     let mut out = BTreeMap::new();
@@ -145,7 +84,7 @@ fn flatten(
         }
         let mut inherited = Vec::new();
         for ancestor in chain.iter().skip(1).rev() {
-            let def = &structs[ancestor];
+            let def = structs[ancestor];
             let binding = bindings::MemberBinding::new(names, scope_of(ancestor));
             for member in &def.member {
                 let mut member = member.clone();
@@ -153,7 +92,7 @@ fn flatten(
                 inherited.extend(wire_named_members(&member, &def.annotations));
             }
         }
-        validate_duplicates(key, &structs[key], &inherited, bag);
+        validate_duplicates(key, structs[key], &inherited, bag);
         out.insert(key.clone(), inherited);
     }
     out
@@ -162,7 +101,7 @@ fn flatten(
 fn parent_of(
     key: &str,
     def: &StructDcl,
-    structs: &BTreeMap<String, StructDcl>,
+    structs: &BTreeMap<String, &StructDcl>,
 ) -> Result<Option<String>, String> {
     let Some(parent) = def.parent.first() else {
         return Ok(None);
@@ -238,7 +177,11 @@ fn wire_named_members(member: &Member, container: &[Annotation]) -> Vec<Member> 
         .collect()
 }
 
-fn apply(defs: &mut [Definition], scope: &[String], inherited: &BTreeMap<String, Vec<Member>>) {
+pub(super) fn apply(
+    defs: &mut [Definition],
+    scope: &[String],
+    inherited: &BTreeMap<String, Vec<Member>>,
+) {
     for def in defs {
         match def {
             Definition::ModuleDcl(module) => {
@@ -292,18 +235,30 @@ fn apply_constr(
     scope: &[String],
     inherited: &BTreeMap<String, Vec<Member>>,
 ) {
-    if let ConstrTypeDcl::StructDcl(def) = constr {
-        def.inherited = inherited
-            .get(&canonical(scope, &def.ident))
-            .cloned()
-            .unwrap_or_default();
+    match constr {
+        ConstrTypeDcl::StructDcl(def) => {
+            def.inherited = inherited
+                .get(&canonical(scope, &def.ident))
+                .cloned()
+                .unwrap_or_default();
+        }
+        ConstrTypeDcl::UnionDef(def) => {
+            let mut nested = scope.to_vec();
+            nested.push(def.ident.clone());
+            for case in &mut def.case {
+                if let ElementSpecTy::ConstrTypeDcl(ty) = &mut case.element.ty {
+                    apply_constr(ty, &nested, inherited);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
 fn resolve(
     scope: &[String],
     name: &ScopedName,
-    structs: &BTreeMap<String, StructDcl>,
+    structs: &BTreeMap<String, &StructDcl>,
 ) -> Option<String> {
     name.resolve_in_scope(scope, |candidate| {
         let key = candidate.join("::");

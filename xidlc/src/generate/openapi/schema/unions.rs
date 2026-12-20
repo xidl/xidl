@@ -1,7 +1,6 @@
 //! Union response schemas use the same discriminator facts as generated codecs.
 
 use super::*;
-use crate::generate::utils::union_wire::UnionWire;
 
 impl SchemaScope<'_> {
     /// Projects case tags and payloads without introducing a target-specific layout.
@@ -22,7 +21,7 @@ impl SchemaScope<'_> {
             } else {
                 let tag = ObjectBuilder::new()
                     .schema_type(Type::String)
-                    .enum_values(Some(UnionWire::tags(case)));
+                    .enum_values(Some(case.wire_labels()));
                 ObjectBuilder::new()
                     .schema_type(Type::Object)
                     .property("tag", tag)

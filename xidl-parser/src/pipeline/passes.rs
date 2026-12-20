@@ -1,7 +1,7 @@
 //! Diagnostic passes executed by the parser compilation pipeline.
 
 use crate::annotations::AnnotationKind;
-use crate::diagnostic::{AstDiagnosticPass, DiagnosticBag, HirDiagnosticPass};
+use crate::diagnostic::{DiagnosticBag, HirDiagnosticPass};
 use crate::hir::Specification;
 use crate::jsonrpc_hir;
 use crate::lint::AnnotationLintPass;
@@ -16,7 +16,16 @@ pub(crate) struct SourceAstPasses;
 impl SourceAstPasses {
     /// Runs built-in AST validation passes into `bag`.
     pub(crate) fn run(ast: &typed_ast::Specification, bag: &mut DiagnosticBag) {
-        AnnotationLintPass::for_kind(AnnotationKind::Webhooks).run(ast, bag);
+        AnnotationLintPass::check(
+            &[
+                AnnotationKind::Webhooks,
+                AnnotationKind::Discriminator,
+                AnnotationKind::Final,
+                AnnotationKind::Extensibility,
+            ],
+            ast,
+            bag,
+        );
     }
 }
 

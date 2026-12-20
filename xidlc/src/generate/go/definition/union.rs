@@ -2,7 +2,6 @@
 
 use crate::error::IdlcResult;
 use crate::generate::go::GoRenderContext;
-use crate::generate::utils::union_wire::UnionWire;
 use serde::Serialize;
 use xidl_parser::hir;
 
@@ -48,7 +47,7 @@ impl UnionTemplate {
                     }
                     hir::ElementSpecTy::ConstrTypeDcl(ty) => constr_type_name(ty, &nested_scope),
                 },
-                tags: UnionWire::tags(case),
+                tags: case.wire_labels().collect(),
             })
             .collect();
         ctx.packages

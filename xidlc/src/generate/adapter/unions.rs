@@ -1,7 +1,7 @@
 //! Preserve projected union tags across planning, wire decoding and rendering.
 
 use super::{AdapterPlan, FieldCopy, Member, TypeShape, UnionLayout, UnionShape};
-use crate::generate::utils::{has_annotation, union_wire::UnionWire};
+use crate::generate::utils::has_annotation;
 use std::collections::BTreeSet;
 use xidl_parser::hir;
 
@@ -24,7 +24,7 @@ impl UnionShape {
                 definition
                     .case
                     .iter()
-                    .map(|case| (case_name(case), UnionWire::tags(case)))
+                    .map(|case| (case_name(case), case.wire_labels().collect()))
                     .collect(),
             )
         };

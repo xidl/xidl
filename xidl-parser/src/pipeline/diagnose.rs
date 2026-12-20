@@ -14,8 +14,7 @@ use crate::versioning::{VersionDef, VersioningRecord};
 use std::path::PathBuf;
 
 use super::passes::{
-    CollectionBoundsPass, HttpUnionPass, JsonRpcProtocolPass, RestProtocolPass,
-    StructInheritancePass, UnionCasePass,
+    CollectionBoundsPass, HttpUnionPass, JsonRpcProtocolPass, RestProtocolPass, UnionCasePass,
 };
 use super::versioned_include::VersionedIncludes;
 use super::{HirProjectionKind, Pipeline};
@@ -100,7 +99,7 @@ impl Pipeline {
 
         let current = Self::current_path(&options.path);
         let mut includes = VersionedIncludes::new(resolver, current);
-        let source_spec = match Specification::lower_raw(ast, &mut includes) {
+        let mut source_spec = match Specification::lower_raw(ast, &mut includes) {
             Ok(spec) => spec,
             Err(err) => {
                 bag.push(Diagnostic::error(
@@ -141,7 +140,7 @@ impl Pipeline {
             let version_parameter = record.parameter();
             for (version_id, version_def) in record.timeline().iter() {
                 match record.project_source(&source_spec, version_id) {
-                    Ok(projected) => {
+                    Ok(mut projected) => {
                         let ctx = ProjectedCheckContext {
                             options: &options,
                             version_parameter,
@@ -149,7 +148,7 @@ impl Pipeline {
                             run_http,
                             run_jsonrpc,
                         };
-                        Self::diagnose_projected(&projected, &ctx, &mut bag);
+                        Self::diagnose_projected(&mut projected, &ctx, &mut bag);
                     }
                     Err(err) => {
                         bag.push(
@@ -171,7 +170,7 @@ impl Pipeline {
                 run_http,
                 run_jsonrpc,
             };
-            Self::diagnose_projected(&source_spec, &ctx, &mut bag);
+            Self::diagnose_projected(&mut source_spec, &ctx, &mut bag);
         }
 
         bag.dedup();
@@ -179,12 +178,16 @@ impl Pipeline {
     }
 
     fn diagnose_projected(
-        spec: &Specification,
+        spec: &mut Specification,
         ctx: &ProjectedCheckContext<'_>,
         bag: &mut DiagnosticBag,
     ) {
         CollectionBoundsPass::new(ctx.options.integer_imports.clone()).run(spec, bag);
-        StructInheritancePass.run(spec, bag);
+        crate::semantic::Analysis::diagnose_projection(
+            spec,
+            ctx.version.map(|v| v.ident.as_str()),
+            bag,
+        );
         if ctx.run_http {
             let version_values = ctx
                 .version

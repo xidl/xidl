@@ -91,43 +91,66 @@ impl Literal {
     }
 }
 
+/// Renders expressions with the names, literals and unary syntax of a target.
+pub fn render_const_expr<FScoped, FLit, FUnary>(
+    expr: &ConstExpr,
+    scoped_name: &FScoped,
+    literal: &FLit,
+    unary: &FUnary,
+) -> String
+where
+    FScoped: Fn(&ScopedName) -> String,
+    FLit: Fn(&Literal) -> String,
+    FUnary: Fn(&UnaryOperator) -> &'static str,
+{
+    match expr {
+        ConstExpr::ScopedName(value) => scoped_name(value),
+        ConstExpr::Literal(value) => literal(value),
+        ConstExpr::UnaryExpr(op, value) => {
+            let op = unary(op);
+            format!(
+                "({op}{})",
+                render_const_expr(value, scoped_name, literal, unary)
+            )
+        }
+        ConstExpr::BinaryExpr(op, left, right) => {
+            let op = match op {
+                BinaryOperator::Or => "|",
+                BinaryOperator::Xor => "^",
+                BinaryOperator::And => "&",
+                BinaryOperator::LeftShift => "<<",
+                BinaryOperator::RightShift => ">>",
+                BinaryOperator::Add => "+",
+                BinaryOperator::Sub => "-",
+                BinaryOperator::Mult => "*",
+                BinaryOperator::Div => "/",
+                BinaryOperator::Mod => "%",
+            };
+            format!(
+                "({} {op} {})",
+                render_const_expr(left, scoped_name, literal, unary),
+                render_const_expr(right, scoped_name, literal, unary)
+            )
+        }
+    }
+}
+
 impl ConstExpr {
     /// Renders an annotation expression with a custom scoped-name renderer.
     pub(crate) fn render_with<F>(&self, render_scoped: &F) -> String
     where
         F: Fn(&ScopedName) -> String,
     {
-        match self {
-            Self::ScopedName(value) => render_scoped(value),
-            Self::Literal(value) => value.render_lexical(),
-            Self::UnaryExpr(operator, value) => {
-                let operator = match operator {
-                    UnaryOperator::Add => "+",
-                    UnaryOperator::Sub => "-",
-                    UnaryOperator::Not => "~",
-                };
-                format!("({operator}{})", value.render_with(render_scoped))
-            }
-            Self::BinaryExpr(operator, left, right) => {
-                let operator = match operator {
-                    BinaryOperator::Or => "|",
-                    BinaryOperator::Xor => "^",
-                    BinaryOperator::And => "&",
-                    BinaryOperator::LeftShift => "<<",
-                    BinaryOperator::RightShift => ">>",
-                    BinaryOperator::Add => "+",
-                    BinaryOperator::Sub => "-",
-                    BinaryOperator::Mult => "*",
-                    BinaryOperator::Div => "/",
-                    BinaryOperator::Mod => "%",
-                };
-                format!(
-                    "({} {operator} {})",
-                    left.render_with(render_scoped),
-                    right.render_with(render_scoped)
-                )
-            }
-        }
+        render_const_expr(
+            self,
+            render_scoped,
+            &Literal::render_lexical,
+            &|op| match op {
+                UnaryOperator::Add => "+",
+                UnaryOperator::Sub => "-",
+                UnaryOperator::Not => "~",
+            },
+        )
     }
 
     /// Renders an annotation expression with canonical HIR scoped names.

@@ -4,7 +4,6 @@ use super::super::construction::{ConstructionField, ConstructionValue};
 use super::*;
 use crate::generate::adapter::wire_layout::WireLayouts;
 use crate::generate::adapter::{TypeShape, TypeUse, VersionPlan};
-use crate::generate::utils::union_wire::UnionWire;
 use xidl_parser::hir;
 
 struct WireBuilder<'a> {
@@ -308,8 +307,7 @@ impl WireBuilder<'_> {
                         })
                         .ok_or_else(|| Layout::error(key, "union wire case has no public label"))?;
                     let name = self.renderer.union_case_name(shape, case)?;
-                    for (label_index, label) in case.label.iter().enumerate() {
-                        let tag = UnionWire::case_label(case, label_index, label);
+                    for tag in case.wire_labels() {
                         definition.fields.push(WireField {
                             name: name.clone(),
                             wire: tag,

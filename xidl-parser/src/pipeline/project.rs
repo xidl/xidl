@@ -40,8 +40,16 @@ impl Pipeline {
                 let mut projections = Vec::new();
                 for version in versions {
                     let spec = record.project_source(source, version)?;
-                    let spec = Self::finalize_projection(spec, request.integer_imports)?;
                     let definition = record.timeline().get(version).cloned();
+                    let spec = Self::finalize_projection(spec, request.integer_imports).map_err(
+                        |error| match &definition {
+                            Some(def) => crate::error::ParseError::Message(format!(
+                                "version '{}': {error}",
+                                def.ident
+                            )),
+                            None => error,
+                        },
+                    )?;
                     let values = definition
                         .iter()
                         .filter(|_| version_parameter.is_some())

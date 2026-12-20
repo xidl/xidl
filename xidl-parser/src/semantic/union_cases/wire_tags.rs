@@ -1,11 +1,48 @@
 //! Resolves wire discriminator tags for union cases switching on renamed enums.
 
 use crate::hir::{
-    CaseLabel, ConstExpr, ConstrTypeDcl, Definition, ElementSpecTy, EnumDcl, Export,
-    InterfaceDclInner, ScopedName, Specification, TypeDcl, TypeSpec, TypedefType, UnionDef,
-    effective_wire_name,
+    Case, CaseLabel, ConstExpr, ConstrTypeDcl, Definition, ElementSpecTy, EnumDcl, Export,
+    InterfaceDclInner, Literal, ScopedName, Specification, TypeDcl, TypeSpec, TypedefType,
+    UnaryOperator, UnionDef, effective_wire_name, render_const_expr,
 };
 use std::collections::{HashMap, HashSet};
+
+impl Case {
+    /// Returns the effective string tags in declaration order.
+    pub fn wire_labels(&self) -> impl ExactSizeIterator<Item = String> {
+        self.label.iter().enumerate().map(|(index, label)| {
+            self.wire_tag(index)
+                .map(str::to_owned)
+                .unwrap_or_else(|| Self::label(label))
+        })
+    }
+
+    /// The stable discriminator of a source case label.
+    fn label(label: &CaseLabel) -> String {
+        match label {
+            CaseLabel::Default => "default".into(),
+            CaseLabel::Value(value) => render_const_expr(
+                value,
+                &|name| name.name.last().cloned().unwrap_or_default(),
+                &Self::literal,
+                &|operator| match operator {
+                    UnaryOperator::Add => "",
+                    UnaryOperator::Sub => "-",
+                    UnaryOperator::Not => "!",
+                },
+            ),
+        }
+    }
+
+    fn literal(literal: &Literal) -> String {
+        match literal {
+            Literal::WideCharacterLiteral(value) | Literal::WideStringLiteral(value) => {
+                value.strip_prefix('L').unwrap_or(value).into()
+            }
+            _ => literal.render_lexical(),
+        }
+    }
+}
 
 /// Populates `Case::wire_tags` when an enum case label resolves to a renamed enumerator.
 #[derive(Default)]
