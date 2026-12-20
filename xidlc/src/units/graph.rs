@@ -50,6 +50,11 @@ impl UnitGraph {
         &self.units
     }
 
+    /// Whether another unit imports this unit, even if it is also a root.
+    pub(crate) fn is_imported(&self, unit: &Unit) -> bool {
+        self.interfaces.contains_key(unit.prefix())
+    }
+
     /// Generator import metadata, including declared member identities.
     pub fn import_property(&self, unit: &Unit) -> serde_json::Value {
         let mut property = unit.import_property();

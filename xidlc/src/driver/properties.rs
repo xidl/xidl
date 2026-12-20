@@ -4,11 +4,26 @@ use crate::error::IdlcResult;
 use crate::units::{IMPORT_PROPERTY, UNIT_PATH_PROPERTY, Unit, UnitGraph};
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY;
+use xidl_parser::versioning::{API_VERSION_PROPERTY, API_VERSIONS_PROPERTY};
 
 /// Assembles the metadata and import facts every generation mode shares.
 pub(super) struct GenerationProperties;
 
 impl GenerationProperties {
+    /// Root selectors cannot restrict the versions an importer may reference.
+    pub(super) fn for_unit(
+        graph: &UnitGraph,
+        unit: &Unit,
+        props: &ParserProperties,
+    ) -> ParserProperties {
+        let mut props = props.clone();
+        if graph.is_imported(unit) {
+            props.remove(API_VERSION_PROPERTY);
+            props.remove(API_VERSIONS_PROPERTY);
+        }
+        props
+    }
+
     /// Adds the compiler and target metadata to `props`.
     pub(super) fn metadata(lang: &str, source: &str, props: ParserProperties) -> ParserProperties {
         let mut metadata = ParserProperties::from([
