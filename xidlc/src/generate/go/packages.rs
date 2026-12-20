@@ -132,6 +132,11 @@ impl GoPackages {
         );
     }
 
+    /// Registers the shared JSON codec used by Go model declarations.
+    pub(super) fn require_codec(&self) {
+        self.require("json", "github.com/xidl/xidl/golang/xidl-go-codec");
+    }
+
     /// A reusable IDL primitive supplied by the Go runtime.
     pub(crate) fn runtime_type(&self, name: &str) -> String {
         self.require("xidlgo", "github.com/xidl/xidl/golang/xidl-go");

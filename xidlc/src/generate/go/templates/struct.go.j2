@@ -1,1 +1,1 @@
-type {{ name }} struct {{ "{" }}{{ "\n" }}{{ embed }}{{ fields }}}{{"\n" }}
+type {{ name }} struct {{ "{" }}{{ "\n" }}{% if is_final %}{{ "\t" }}_ json.ClosedObject{{ "\n" }}{% endif %}{% if parent %}{{ "\t" }}{{ parent }}{{ "\n" }}{% endif %}{{ fields }}}{{"\n" }}

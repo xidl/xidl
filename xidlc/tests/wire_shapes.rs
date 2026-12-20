@@ -8,10 +8,6 @@ fn unsupported_wire_behaviors_fail_before_rendering() {
         "rust-axum-adapters",
         #[cfg(feature = "gen-typescript-rest-adapters")]
         "typescript-rest-adapters",
-        #[cfg(feature = "gen-go")]
-        "go",
-        #[cfg(feature = "gen-go-rest")]
-        "go-rest",
         #[cfg(feature = "gen-openrpc")]
         "openrpc",
     ];

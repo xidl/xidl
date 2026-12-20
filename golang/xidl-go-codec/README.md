@@ -19,6 +19,28 @@ type Example struct {
 | `flatten`   | Promote child fields into the enclosing JSON object.       |
 | `-`         | Skip the field unconditionally.                            |
 
+## Closed objects
+
+Add a blank `ClosedObject` field to reject unknown keys with this codec. The Go
+generator adds it for `@final` and `@extensibility(FINAL)` structs.
+
+```go
+import json "github.com/xidl/xidl/golang/xidl-go-codec"
+
+type Pattern struct {
+    _     json.ClosedObject
+    Regex string `xjson:"regex"`
+}
+```
+
+Use keyed literals such as `Pattern{Regex: "^a"}`. The decoder accepts the exact
+wire name `regex` and rejects `Regex` and skipped fields. The standard library's
+`encoding/json` ignores the marker.
+
+The enclosing struct owns the rule. Embedding or flattening a closed struct
+promotes its fields without closing the enclosing struct. A nested object keeps
+its own rule. A closed object cannot have a catch-all field.
+
 ## Flatten
 
 The `flatten` option inlines a field's contents into the parent JSON object

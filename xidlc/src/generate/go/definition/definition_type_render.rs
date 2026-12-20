@@ -94,17 +94,7 @@ pub(super) fn render_constr_type(
     match constr {
         hir::ConstrTypeDcl::StructDcl(def) => render_struct(ctx, def, prefix),
         hir::ConstrTypeDcl::EnumDcl(def) => render_enum(ctx, def, prefix),
-        hir::ConstrTypeDcl::UnionDef(def) => {
-            if crate::generate::utils::has_annotation(&def.annotations, "http") {
-                render_simple_struct(
-                    ctx,
-                    &go_export_name(prefix, &def.ident),
-                    &[("Tag", "string", "tag"), ("Value", "any", ",flatten")],
-                )
-            } else {
-                super::union::UnionTemplate::render(ctx, def, prefix)
-            }
-        }
+        hir::ConstrTypeDcl::UnionDef(def) => super::union::UnionTemplate::render(ctx, def, prefix),
         hir::ConstrTypeDcl::BitsetDcl(def) => render_simple_struct(
             ctx,
             &go_export_name(prefix, &def.ident),
@@ -127,15 +117,19 @@ fn render_struct(
     def: &hir::StructDcl,
     prefix: &[String],
 ) -> IdlcResult<()> {
+    let is_final = def.is_final();
+    if is_final {
+        ctx.packages.require_codec();
+    }
     ctx.push_template(
         "struct.go.j2",
         &StructTemplate {
             name: go_export_name(prefix, &def.ident),
-            embed: def
+            is_final,
+            parent: def
                 .parent
                 .first()
-                .map(|parent| format!("\t{}\n", ctx.scope(prefix).reference(parent)))
-                .unwrap_or_default(),
+                .map(|parent| ctx.scope(prefix).reference(parent)),
             fields: render_field_block(
                 ctx,
                 field_templates(&def.member, &def.annotations, ctx.scope(prefix)),
@@ -175,17 +169,16 @@ fn render_enum(ctx: &mut GoRenderContext, def: &hir::EnumDcl, prefix: &[String])
     )
 }
 
-fn render_simple_struct(
+pub(super) fn render_simple_struct(
     ctx: &mut GoRenderContext,
     name: &str,
     fields: &[(&str, &str, &str)],
 ) -> IdlcResult<()> {
     ctx.push_template(
         "struct.go.j2",
-        &StructTemplate {
-            name: name.to_string(),
-            embed: String::new(),
-            fields: render_field_block(
+        &StructTemplate::plain(
+            name,
+            render_field_block(
                 ctx,
                 fields
                     .iter()
@@ -196,7 +189,7 @@ fn render_simple_struct(
                     })
                     .collect(),
             )?,
-        },
+        ),
     )
 }
 

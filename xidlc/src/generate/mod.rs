@@ -50,6 +50,8 @@ impl crate::jsonrpc::Plugin {
             | Self::Rust
             | Self::Axum
             | Self::RustJsonRpc
+            | Self::Go
+            | Self::GoRest
             | Self::Typescript
             | Self::TypescriptRest => {
                 &[WireRequirement::InternalTag, WireRequirement::ClosedObject]

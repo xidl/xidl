@@ -176,16 +176,11 @@ fn render_operation_types(
     ctx.push_template(
         "operation_types.go.j2",
         &OperationTypesTemplate {
-            request: StructTemplate {
-                name: request_name.clone(),
-                embed: String::new(),
-                fields: render_field_block(ctx, request_fields)?,
-            },
-            response: StructTemplate {
-                name: response_name.clone(),
-                embed: String::new(),
-                fields: render_field_block(ctx, response_fields)?,
-            },
+            request: StructTemplate::plain(&request_name, render_field_block(ctx, request_fields)?),
+            response: StructTemplate::plain(
+                &response_name,
+                render_field_block(ctx, response_fields)?,
+            ),
         },
     )?;
     Ok(MethodTemplate {

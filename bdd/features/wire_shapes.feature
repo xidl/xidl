@@ -16,3 +16,7 @@ Feature: Internally tagged unions and closed structs
   Scenario: TypeScript decodes the tagged samples
     When I generate TypeScript models for the tagged union
     Then TypeScript applies the tagged field and integer rules
+
+  Scenario: Go decodes the tagged samples
+    When I generate Go models for the tagged union
+    Then Go applies the tagged field and integer rules

@@ -8,6 +8,10 @@ import (
 	"sync"
 )
 
+// ClosedObject rejects unknown JSON keys when used as a blank field on a struct.
+// Its rule belongs only to that struct, even if the struct is embedded elsewhere.
+type ClosedObject struct{}
+
 type fieldOptions string
 
 func parseTag(tag string) (string, fieldOptions) {
@@ -58,6 +62,7 @@ type field struct {
 }
 
 type structFields struct {
+	closed      bool
 	list        []field
 	catchAll    *field
 	catchAllErr error
@@ -124,6 +129,7 @@ func typeFields(t reflect.Type) structFields {
 
 	fieldsByName := make(map[string]foundField)
 	var catchAlls []field
+	var closed bool
 
 	for len(queue) > 0 {
 		entry := queue[0]
@@ -133,6 +139,10 @@ func typeFields(t reflect.Type) structFields {
 
 		for i := 0; i < entry.typ.NumField(); i++ {
 			f := entry.typ.Field(i)
+			if depth == 0 && f.Name == "_" && f.Type == reflect.TypeFor[ClosedObject]() {
+				closed = true
+				continue
+			}
 
 			isUnexported := f.PkgPath != ""
 			if isUnexported {
@@ -240,6 +250,9 @@ func typeFields(t reflect.Type) structFields {
 		return len(idx1) < len(idx2)
 	})
 
+	if closed && len(catchAlls) > 0 {
+		return structFields{catchAllErr: fmt.Errorf("json: closed object %s cannot have a catch-all field", t)}
+	}
 	if len(catchAlls) > 1 {
 		return structFields{
 			list:        list,
@@ -270,6 +283,7 @@ func typeFields(t reflect.Type) structFields {
 	}
 
 	return structFields{
+		closed:   closed,
 		list:     list,
 		catchAll: ca,
 	}

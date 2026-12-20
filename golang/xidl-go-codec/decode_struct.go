@@ -51,6 +51,9 @@ func (d *decoder) valueStruct(v reflect.Value) error {
 		d.idx++
 
 		item, ok := fieldsByName[key]
+		if !ok && fields.closed {
+			return fmt.Errorf("json: unknown field %q in %s", key, v.Type())
+		}
 		if !ok {
 			lowerKey := strings.ToLower(key)
 			for _, candidate := range fields.list {

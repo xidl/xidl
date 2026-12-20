@@ -170,13 +170,20 @@ struct keeps its own rule. A closed struct cannot collect extra keys in
 a flattened map.
 
 OpenAPI, Rust, Rust Axum, Rust JSON-RPC,
-TypeScript and TypeScript REST support these annotations. Plain Rust models with closed structs require
-`xidl-rust`. The Axum and JSON-RPC runtimes re-export the same decoder.
+Go, Go REST, TypeScript and TypeScript REST support these annotations.
+Other wire generators report an unsupported shape before writing files.
+
+Plain Rust models with closed structs require `xidl-rust`. The Axum
+and JSON-RPC runtimes re-export the same decoder.
+
+In Go, use `xidl-go-codec` to decode closed structs. It matches wire names
+exactly and rejects skipped fields as unknown keys. Generated closed structs
+start with a blank `json.ClosedObject` field, so use keyed struct literals.
+
 In TypeScript, an internal tag must also be distinct from the case's model
 properties, including renamed members and the field holding a flattened object.
 The codec checks wire names before Zod parses the model. Direct Zod parsing
-checks model properties. Other wire generators currently report an unsupported
-shape before writing files.
+checks model properties.
 
 ## `@omitempty`
 

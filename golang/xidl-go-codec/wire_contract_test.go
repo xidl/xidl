@@ -62,3 +62,52 @@ func TestOctetsUseNumericArrays(t *testing.T) {
 		}
 	}
 }
+
+func TestClosedObjectChecksOnlyTheDeclaringOwner(t *testing.T) {
+	type Base struct {
+		_      ClosedObject
+		Note   *string `xjson:"wireNote,omitempty"`
+		Hidden string  `xjson:"-"`
+	}
+	type Open struct {
+		Base
+		Child Base `xjson:"child"`
+	}
+	type Closed struct {
+		_ ClosedObject
+		Base
+		Count int `xjson:"count"`
+	}
+	var open Open
+	if err := Unmarshal([]byte(`{"WIRENOTE":"open","extra":1,"child":{"wireNote":"nested"}}`), &open); err != nil {
+		t.Fatal(err)
+	}
+	if open.Note == nil || *open.Note != "open" || open.Child.Note == nil || *open.Child.Note != "nested" {
+		t.Fatalf("wrong inherited or nested fields: %+v", open)
+	}
+	if err := Unmarshal([]byte(`{"child":{"WIRENOTE":"typo"}}`), &open); err == nil {
+		t.Fatal("nested closed object accepted a misspelling")
+	}
+	var closed Closed
+	if err := Unmarshal([]byte(`{"wireNote":"ok","count":2}`), &closed); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"extra", "WIRENOTE", "Note", "Hidden"} {
+		if err := Unmarshal([]byte(`{"count":2,"`+key+`":"typo"}`), &closed); err == nil {
+			t.Errorf("accepted undeclared key %q", key)
+		}
+	}
+}
+
+func TestClosedObjectRejectsACatchAll(t *testing.T) {
+	var invalid struct {
+		_     ClosedObject
+		Extra map[string]string `xjson:",flatten"`
+	}
+	if _, err := Marshal(invalid); err == nil {
+		t.Error("encoded a closed object with a catch-all")
+	}
+	if err := Unmarshal([]byte(`{}`), &invalid); err == nil {
+		t.Error("decoded a closed object with a catch-all")
+	}
+}

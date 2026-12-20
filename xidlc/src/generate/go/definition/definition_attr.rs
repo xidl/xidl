@@ -56,10 +56,9 @@ fn get_attr(
     )?;
     ctx.push_template(
         "struct.go.j2",
-        &StructTemplate {
-            name: response_name.clone(),
-            embed: String::new(),
-            fields: render_field_block(
+        &StructTemplate::plain(
+            &response_name,
+            render_field_block(
                 ctx,
                 vec![FieldTemplate {
                     name: "Return".to_string(),
@@ -67,7 +66,7 @@ fn get_attr(
                     tag: "return".to_string(),
                 }],
             )?,
-        },
+        ),
     )?;
     Ok(MethodTemplate {
         name: format!("GetAttribute{}", go_capitalize(raw)),
@@ -94,10 +93,9 @@ fn set_attr(
     );
     ctx.push_template(
         "struct.go.j2",
-        &StructTemplate {
-            name: request_name.clone(),
-            embed: String::new(),
-            fields: render_field_block(
+        &StructTemplate::plain(
+            &request_name,
+            render_field_block(
                 ctx,
                 vec![FieldTemplate {
                     name: "Value".to_string(),
@@ -105,7 +103,7 @@ fn set_attr(
                     tag: "value".to_string(),
                 }],
             )?,
-        },
+        ),
     )?;
     ctx.push_template(
         "empty_struct.go.j2",

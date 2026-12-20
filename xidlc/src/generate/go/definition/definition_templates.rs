@@ -26,8 +26,20 @@ pub(super) struct FieldTemplate {
 #[derive(Serialize)]
 pub(super) struct StructTemplate {
     pub(super) name: String,
-    pub(super) embed: String,
+    pub(super) parent: Option<String>,
+    pub(super) is_final: bool,
     pub(super) fields: String,
+}
+
+impl StructTemplate {
+    pub(super) fn plain(name: &str, fields: String) -> Self {
+        Self {
+            name: name.to_owned(),
+            parent: None,
+            is_final: false,
+            fields,
+        }
+    }
 }
 
 #[derive(Serialize)]

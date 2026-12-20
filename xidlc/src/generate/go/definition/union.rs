@@ -4,6 +4,7 @@ use crate::error::IdlcResult;
 use crate::generate::go::GoRenderContext;
 use serde::Serialize;
 use xidl_parser::hir;
+use xidl_parser::semantic::wire_shape::UnionLayout;
 
 use super::definition_names::go_export_name;
 use super::definition_support::declarator_name;
@@ -20,6 +21,7 @@ struct UnionCase {
 pub(super) struct UnionTemplate {
     name: String,
     cases: Vec<UnionCase>,
+    discriminator: Option<String>,
 }
 
 impl UnionTemplate {
@@ -29,6 +31,18 @@ impl UnionTemplate {
         definition: &hir::UnionDef,
         prefix: &[String],
     ) -> IdlcResult<()> {
+        let name = go_export_name(prefix, &definition.ident);
+        let discriminator = match definition.wire_layout() {
+            UnionLayout::Http => {
+                return super::definition_type_render::render_simple_struct(
+                    ctx,
+                    &name,
+                    &[("Tag", "string", "tag"), ("Value", "any", ",flatten")],
+                );
+            }
+            UnionLayout::Adjacent => None,
+            UnionLayout::Internal { member } => Some(member),
+        };
         let mut nested_scope = prefix.to_vec();
         nested_scope.push(definition.ident.clone());
         for case in &definition.case {
@@ -50,13 +64,13 @@ impl UnionTemplate {
                 tags: case.wire_labels().collect(),
             })
             .collect();
-        ctx.packages
-            .require("json", "github.com/xidl/xidl/golang/xidl-go-codec");
+        ctx.packages.require_codec();
         ctx.packages.require("fmt", "fmt");
         ctx.push_template(
             "union.go.j2",
             &Self {
-                name: go_export_name(prefix, &definition.ident),
+                name,
+                discriminator,
                 cases,
             },
         )

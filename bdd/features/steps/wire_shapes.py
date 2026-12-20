@@ -162,6 +162,7 @@ def prepare_probe(directory, language):
             "{{TS_XIDL_TYPESCRIPT_CODEC_PATH}}",
             "typescript/xidl-typescript-codec",
         ),
+        "go": ("go.mod", "{{GOLANG_XIDL_GO_CODEC_PATH}}", "golang/xidl-go-codec"),
     }[language]
     package = directory / language
     shutil.copytree(ROOT / "bdd/boilerplate/wire_shapes" / language, package)
@@ -226,3 +227,21 @@ def compare_tagged_ts(context):
         expected,
     )
     assert verdicts == expected, f"TypeScript verdicts: {verdicts}"
+
+
+@when("I generate Go models for the tagged union")
+def generate_tagged_go(context):
+    context.temp_dir = tempfile.mkdtemp()
+    package = prepare_probe(Path(context.temp_dir), "go")
+    source = SHAPES / "probe.idl"
+    for target in ("go", "go-rest"):
+        generate(source, target, package / target)
+
+
+@then("Go applies the tagged field and integer rules")
+def compare_tagged_go(context):
+    expected = sample_verdicts(SHAPES / "samples")
+    verdicts = decode_samples(
+        Path(context.temp_dir) / "go", ["go", "run", "."], expected
+    )
+    assert verdicts == expected, f"Go verdicts: {verdicts}"
