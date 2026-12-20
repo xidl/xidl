@@ -272,3 +272,40 @@ fn shared_import_pruning_keeps_exact_nested_declarations() {
     .unwrap();
     assert_ne!(fingerprint().versions, original.versions);
 }
+
+#[test]
+fn versioned_dependency_projects_against_its_own_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let contract = dir.path().join("api.idl");
+    let fields = dir.path().join("fields.idl");
+    std::fs::write(
+        &contract,
+        r#"
+        @version enum V { v1 };
+        import "models.idl@v1";
+        struct Item { models::Owner owner; };
+    "#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("models.idl"),
+        r#"
+        @version enum V { v1 };
+        import "fields.idl";
+        @final struct Owner { @flatten fields::Info info; };
+    "#,
+    )
+    .unwrap();
+    let fingerprint = |source| {
+        std::fs::write(&fields, source).unwrap();
+        VersionLock::from_file(&contract)
+            .unwrap()
+            .document(|_| false)
+            .unwrap()
+            .versions
+    };
+    assert_ne!(
+        fingerprint("struct Info { string id; };"),
+        fingerprint("struct Info { long id; };")
+    );
+}

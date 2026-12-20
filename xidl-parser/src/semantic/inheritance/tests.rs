@@ -73,7 +73,9 @@ fn ancestor_references_bind_before_derived_scope_can_shadow_them() {
         serde_json::to_value(named(&["RootId"])).unwrap()
     );
     let before = serde_json::to_value(&spec).expect("initial semantic model");
-    crate::semantic::Analysis::structure(&mut spec).expect("repeat semantic analysis");
+    crate::semantic::Analysis::default()
+        .structure(&mut spec)
+        .expect("repeat semantic analysis");
     assert_eq!(serde_json::to_value(&spec).unwrap(), before);
 }
 

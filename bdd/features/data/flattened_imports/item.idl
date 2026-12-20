@@ -7,7 +7,15 @@ struct Order {
     @flatten labels::v1::Shape shape;
     @optional labels::v1::Shape nested;
 };
-struct RevisedOrder {
+@final struct RevisedOrder {
     int32 count;
     @flatten labels::v2::Shape shape;
+};
+
+@discriminator("kind")
+union Event switch (long) {
+    case 1: labels::v1::Shape shape;
+    case 2: labels::v2::Tagged tagged;
+    case 3: labels::v2::Limits limits;
+    case 4: labels::v1::Extras extras;
 };

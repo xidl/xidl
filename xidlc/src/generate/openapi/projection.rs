@@ -1,8 +1,9 @@
 //! Public adapter for consumers of effective HTTP wire documentation.
 
-use super::{OpenApiVersion, render_openapi_json, units::DocumentUnits};
+use super::{OpenApiVersion, render_openapi_json};
 use crate::error::IdlcResult;
 use serde_json::Value;
+use xidl_parser::semantic::wire_shape::WireImports;
 use xidl_parser::{hir::ParserProperties, rest_hir::RestHirDocument};
 
 /// Renders the existing HTTP schema/operation adapter without a file artifact.
@@ -19,7 +20,7 @@ impl OpenApiProjection {
         render_openapi_json(
             &document.spec,
             document,
-            &DocumentUnits::of(props)?,
+            &WireImports::from_properties(props)?,
             OpenApiVersion::Auto,
         )
     }

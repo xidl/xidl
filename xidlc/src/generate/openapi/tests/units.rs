@@ -1,6 +1,6 @@
 use super::super::scope::ReferenceStyle;
-use super::DocumentUnits;
 use xidl_parser::hir::ScopedName;
+use xidl_parser::semantic::wire_shape::WireImports;
 
 #[test]
 fn imported_document_versions_come_from_metadata_instead_of_module_name_heuristics() {
@@ -11,7 +11,7 @@ fn imported_document_versions_come_from_metadata_instead_of_module_name_heuristi
         ]
     }))
     .unwrap();
-    let units = DocumentUnits::of(&properties).unwrap();
+    let units = WireImports::from_properties(&properties).unwrap();
     for (segments, expected) in [
         (
             vec!["models", "v2", "Invoice"],

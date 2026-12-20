@@ -1,18 +1,19 @@
 use crate::error::{IdlcError, IdlcResult};
 use crate::fmt::format_idl_source;
 use crate::library::{LibraryLoader, ResolvedInputs};
-use crate::units::{Unit, UnitGraph};
+use crate::units::{IMPORT_PROPERTY, Unit, UnitGraph};
 use similar::TextDiff;
 use std::collections::BTreeMap;
 use std::path::Path;
 use xidl_parser::hir::printer::IdlPrinter;
 use xidl_parser::hir::{Definition, ParserProperties, Specification};
 use xidl_parser::pipeline::Pipeline;
-use xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY;
+use xidl_parser::semantic::{Analysis, INTEGER_IMPORTS_PROPERTY};
 use xidl_parser::versioning::{VersionId, VersioningRecord};
 
 /// One resolved contract shared by version diff and lock operations.
 pub(crate) struct LoadedContract {
+    analysis: Analysis,
     pub(crate) spec: Specification,
     pub(crate) record: VersioningRecord,
     pub(crate) imports: String,
@@ -53,6 +54,7 @@ impl LoadedContract {
             ));
         }
         Ok(Self {
+            analysis: graph.analysis(unit)?,
             spec,
             record,
             imports,
@@ -89,7 +91,9 @@ impl LoadedContract {
 
     /// Builds the declarations retained in a canonical projection.
     pub(crate) fn project(&self, version: VersionId) -> IdlcResult<Vec<Definition>> {
-        Ok(self.record.project_unwrapped(&self.spec, version)?)
+        Ok(self
+            .analysis
+            .project_unwrapped(&self.record, &self.spec, version)?)
     }
 
     /// Formats already-projected declarations with their import statements.
@@ -109,10 +113,13 @@ impl LoadedContract {
         unit: &Unit,
         resolver: &mut dyn xidl_parser::parser::IncludeResolver,
     ) -> IdlcResult<Specification> {
-        let props = ParserProperties::from([(
-            INTEGER_IMPORTS_PROPERTY.to_owned(),
-            serde_json::to_value(graph.integer_imports(unit))?,
-        )]);
+        let props = ParserProperties::from([
+            (IMPORT_PROPERTY.to_owned(), graph.import_property(unit)),
+            (
+                INTEGER_IMPORTS_PROPERTY.to_owned(),
+                serde_json::to_value(graph.integer_imports(unit))?,
+            ),
+        ]);
         Ok(Pipeline::lower_spec(
             unit.typed_ast().clone(),
             &props,

@@ -1,6 +1,7 @@
 //! JSON wire facts derived from one projected specification.
 
 mod error;
+mod imports;
 mod object;
 
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
@@ -9,6 +10,7 @@ use crate::hir::{
     UnionDef,
 };
 pub use error::ShapeError;
+pub use imports::{IMPORT_PROPERTY, ImportedDeclaration, WireImports};
 pub use object::{
     ObjectShape, RemainingKeys, ValueOrigin, WireDocument, WireExports, WireField, WireOrigin,
     WireValue,
@@ -130,13 +132,17 @@ impl<'a> WireShapes<'a> {
             Some((path.as_str(), requirement))
         })
     }
+}
 
-    pub(crate) fn collect_diagnostics(
-        spec: &'a Specification,
+impl super::Analysis {
+    pub(crate) fn check_wire_shapes(
+        &self,
+        spec: &Specification,
         version: Option<&str>,
         bag: &mut DiagnosticBag,
     ) {
-        let index = std::cell::OnceCell::new();
+        let index =
+            std::cell::LazyCell::new(|| WireShapes::new(spec).with_imports(self.wire.exports()));
         DeclarationNames::walk(&spec.0, "", &mut |path, declaration| {
             let Declaration::Constructed(ty) = declaration else {
                 return;
@@ -162,7 +168,7 @@ impl<'a> WireShapes<'a> {
                     {
                         report("conflicting extensibility annotations".into());
                     } else if def.is_final()
-                        && let Err(reason) = index.get_or_init(|| Self::new(spec)).object(path)
+                        && let Err(reason) = index.object(path)
                     {
                         report(reason.to_string());
                     }
@@ -175,7 +181,7 @@ impl<'a> WireShapes<'a> {
                         report("@discriminator cannot be combined with @http".into());
                         return;
                     }
-                    let shapes = index.get_or_init(|| Self::new(spec));
+                    let shapes = &*index;
                     if matches!(shapes.declarations.get(path), Some(None)) {
                         report("ambiguous union declaration".into());
                         return;

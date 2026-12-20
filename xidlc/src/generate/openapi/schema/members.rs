@@ -6,12 +6,12 @@ use super::{
 };
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::openapi::scope::{Declaration, ReferenceStyle, SchemaScope};
-use crate::generate::openapi::units::ImportedSchema;
 use crate::openapi::RefOr;
 use crate::openapi::schema::{AdditionalProperties, AllOf, Object, ObjectBuilder, Schema, Type};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use std::collections::BTreeSet;
 use xidl_parser::hir;
+use xidl_parser::semantic::wire_shape::ImportedDeclaration;
 use xidl_parser::semantic::wire_shape::{RemainingKeys, ValueOrigin, WireOrigin};
 
 /// A reference can stay intact unless its remaining-key rule belongs to the enclosing object.
@@ -20,33 +20,35 @@ enum Contribution {
     Object(Box<Object>),
 }
 
-impl ImportedSchema<'_> {
+impl ReferenceStyle {
     /// Reference field and value constraints in the exporting document. Only the
     /// presence and remaining-key rules belong to the new object boundary.
-    fn contribution(self, style: ReferenceStyle) -> Option<Contribution> {
-        let shape = self.shape?;
+    fn imported_contribution(&self, import: ImportedDeclaration<'_>) -> Option<Contribution> {
+        let shape = import.shape?;
         let reference = |origin: &WireOrigin, selector: &str| {
             let (unit, version) = origin
                 .document
                 .as_ref()
                 .map(|doc| (doc.unit.as_str(), doc.version.as_deref()))
-                .unwrap_or((self.unit, self.version));
-            let mut reference =
-                style.external_named(unit, version, &origin.path.replace("::", "."));
+                .unwrap_or((import.unit, import.version));
+            let mut reference = self.external_named(unit, version, &origin.path.replace("::", "."));
             reference.ref_location.push_str(selector);
             RefOr::<Schema>::from(reference)
         };
         let mut object = ObjectBuilder::new().schema_type(Type::Object).build();
         match &shape.remaining {
             RemainingKeys::Ignore => return None,
-            RemainingKeys::Reject => {}
+            RemainingKeys::Reject => {
+                object.unevaluated_properties =
+                    Some(Box::new(AdditionalProperties::FreeForm(false)));
+            }
             RemainingKeys::Collect(origin) => {
                 let value = match origin {
                     ValueOrigin::Map(owner) => reference(owner, "/additionalProperties"),
                     ValueOrigin::Struct(owner) => reference(owner, "/unevaluatedProperties"),
                     ValueOrigin::Any(owner) => reference(owner, ""),
                 };
-                if shape.fields.is_empty() {
+                if !matches!(origin, ValueOrigin::Struct(_)) {
                     return Some(Contribution::Values(Box::new(value)));
                 }
                 object.unevaluated_properties = Some(Box::new(value.into()));
@@ -209,7 +211,7 @@ impl SchemaScope<'_> {
         visiting: &mut BTreeSet<String>,
     ) -> IdlcResult<Option<Contribution>> {
         if let Some(import) = self.units.resolve(name) {
-            return Ok(import.contribution(self.style));
+            return Ok(self.style.imported_contribution(import));
         }
         let Some((key, declaration)) = self.declaration(name)? else {
             return Ok(None);

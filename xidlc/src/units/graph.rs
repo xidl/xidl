@@ -74,6 +74,19 @@ impl UnitGraph {
         property
     }
 
+    #[cfg(feature = "cli")]
+    pub(crate) fn analysis(
+        &self,
+        unit: &Unit,
+    ) -> xidl_parser::error::ParserResult<xidl_parser::semantic::Analysis> {
+        xidl_parser::semantic::Analysis::from_properties(&xidl_parser::hir::ParserProperties::from(
+            [(
+                super::IMPORT_PROPERTY.to_owned(),
+                self.import_property(unit),
+            )],
+        ))
+    }
+
     /// Supplies only the imported declaration contexts reachable from `unit`.
     pub fn integer_imports(&self, unit: &Unit) -> IntegerImports {
         let bindings = unit

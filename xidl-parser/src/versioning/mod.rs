@@ -99,6 +99,38 @@ pub struct VersioningRecord {
     parameter: Option<VersionParameter>,
 }
 
+impl crate::semantic::Analysis {
+    fn project(
+        &self,
+        record: &VersioningRecord,
+        spec: &Specification,
+        version: VersionId,
+    ) -> ParserResult<Specification> {
+        let mut projected = record.project_source(spec, version)?;
+        self.run(&mut projected, &crate::semantic::IntegerImports::default())?;
+        Ok(projected)
+    }
+
+    /// Projects one version using the wire declarations in the unit's import scope.
+    pub fn project_unwrapped(
+        &self,
+        record: &VersioningRecord,
+        spec: &Specification,
+        version: VersionId,
+    ) -> ParserResult<Vec<Definition>> {
+        let projected = self.project(record, spec, version)?;
+        let mut definitions = Vec::new();
+        for definition in projected.0 {
+            match definition {
+                Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) => {}
+                Definition::ModuleDcl(module) => definitions.extend(module.definition),
+                definition => definitions.push(definition),
+            }
+        }
+        Ok(definitions)
+    }
+}
+
 impl VersioningRecord {
     /// Validates every API versioning annotation of a specification.
     ///
@@ -199,12 +231,7 @@ impl VersioningRecord {
 
     /// Projects `version` into an ordinary specification.
     pub fn project(&self, spec: &Specification, version: VersionId) -> ParserResult<Specification> {
-        let mut projected = self.project_source(spec, version)?;
-        crate::semantic::Analysis::run(
-            &mut projected,
-            &crate::semantic::IntegerImports::default(),
-        )?;
-        Ok(projected)
+        crate::semantic::Analysis::default().project(self, spec, version)
     }
 
     /// Projects declarations for `version` without the artifact wrapper.
@@ -216,15 +243,7 @@ impl VersioningRecord {
         spec: &Specification,
         version: VersionId,
     ) -> ParserResult<Vec<Definition>> {
-        let mut definitions = Vec::new();
-        for definition in self.project(spec, version)?.0 {
-            match definition {
-                Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) => {}
-                Definition::ModuleDcl(module) => definitions.extend(module.definition),
-                definition => definitions.push(definition),
-            }
-        }
-        Ok(definitions)
+        crate::semantic::Analysis::default().project_unwrapped(self, spec, version)
     }
 
     /// Projects source declarations before evaluating constants or array sizes.
@@ -244,7 +263,8 @@ impl VersioningRecord {
         versions: &[VersionId],
     ) -> ParserResult<Specification> {
         let mut merged = self.merge_source(spec, versions)?;
-        crate::semantic::Analysis::run(&mut merged, &crate::semantic::IntegerImports::default())?;
+        crate::semantic::Analysis::default()
+            .run(&mut merged, &crate::semantic::IntegerImports::default())?;
         Ok(merged)
     }
 

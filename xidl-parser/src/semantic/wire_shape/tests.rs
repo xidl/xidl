@@ -169,3 +169,56 @@ fn lint_and_generation_reject_the_same_invalid_shapes() {
         assert!(err.to_string().contains(hint), "{source}: {err}");
     }
 }
+
+#[test]
+fn projected_imports_have_the_same_keys_in_lint_generation_and_version_maps() {
+    use crate::parser::parser_text;
+    use crate::semantic::Analysis;
+
+    let model = Pipeline::lower_spec_default(
+        parser_text(r#"struct Info { @rename("kind") string category; };"#).unwrap(),
+    )
+    .unwrap();
+    let exports = WireShapes::new(&model).exports(WireDocument {
+        unit: "models".into(),
+        version: None,
+    });
+    let mut options = options().with_version_map(false);
+    options.properties.insert(
+        IMPORT_PROPERTY.into(),
+        serde_json::json!([{"prefix": "models", "wire_shapes": exports}]),
+    );
+    let analysis = Analysis::from_properties(&options.properties).unwrap();
+    let source = r#"
+        @version enum V { v1, v2 };
+        @final struct Owner { @flatten models::Info info; };
+        @discriminator("tag") union Message switch(long) { case 1: models::Info info; };
+    "#;
+    let compiled =
+        Pipeline::compile_source(source, options.clone(), &mut FsIncludeResolver).unwrap();
+    assert_eq!(compiled.version_map.unwrap().steps.len(), 1);
+
+    for (source, reason) in [
+        (
+            source.replace("tag", "kind"),
+            "collides with @discriminator",
+        ),
+        (
+            source.replace("Owner {", "Owner { string kind;"),
+            "duplicate wire key 'kind'",
+        ),
+    ] {
+        let lint = analysis.diagnose_typed_ast(
+            parser_text(&source).unwrap(),
+            DiagnoseOptions::new("wire.idl"),
+            &mut FsIncludeResolver,
+        );
+        assert!(
+            lint.as_slice().iter().any(|d| d.message.contains(reason)),
+            "{lint:?}"
+        );
+        let error =
+            Pipeline::compile_source(&source, options.clone(), &mut FsIncludeResolver).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+}

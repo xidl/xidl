@@ -9,6 +9,7 @@ use crate::units::{Unit, UnitGraph};
 use std::collections::{BTreeMap, BTreeSet};
 use xidl_parser::hir::printer::IdlPrinter;
 use xidl_parser::hir::{Definition, ScopedName, Specification, VisitScopedNames};
+use xidl_parser::semantic::Analysis;
 use xidl_parser::versioning::VersioningRecord;
 
 type ImportReference = (String, String);
@@ -20,6 +21,7 @@ pub(super) struct ImportedUnits {
 }
 
 struct VersionedImport {
+    analysis: Analysis,
     path: String,
     bindings: BTreeSet<String>,
     retained: Vec<Option<String>>,
@@ -32,9 +34,11 @@ impl VersionedImport {
         match version {
             Some(version) => {
                 let id = self.record.resolve_version(version)?;
-                Ok(Specification(
-                    self.record.project_unwrapped(&self.spec, id)?,
-                ))
+                Ok(Specification(self.analysis.project_unwrapped(
+                    &self.record,
+                    &self.spec,
+                    id,
+                )?))
             }
             None => Ok(self.spec.clone()),
         }
@@ -93,6 +97,7 @@ impl ImportedUnits {
                 result.versioned.insert(
                     unit.prefix().to_owned(),
                     VersionedImport {
+                        analysis: graph.analysis(unit)?,
                         path,
                         bindings,
                         retained,

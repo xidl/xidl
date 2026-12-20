@@ -8,7 +8,6 @@ mod schema;
 mod scope;
 mod security;
 mod stream;
-mod units;
 
 pub use projection::OpenApiProjection;
 
@@ -25,7 +24,7 @@ use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::rest_hir::RestHirDocument;
 
-use units::DocumentUnits;
+use xidl_parser::semantic::wire_shape::WireImports;
 
 pub(crate) struct OpenApiCodegen;
 
@@ -54,7 +53,7 @@ impl crate::jsonrpc::Codegen for OpenApiCodegen {
         props: ParserProperties,
     ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
         let rest_hir = input_hir.try_into_rest_hir()?;
-        let units = DocumentUnits::of(&props)?;
+        let units = WireImports::from_properties(&props).map_err(IdlcError::from)?;
         let version = OpenApiVersion::from_props(&props)?;
         let openapi = render_openapi_json(&rest_hir.spec, &rest_hir, &units, version)?;
         let content = serde_json::to_string_pretty(&openapi)?;
@@ -112,7 +111,7 @@ impl OpenApiVersion {
 fn render_openapi_json(
     spec: &hir::Specification,
     rest_hir: &RestHirDocument,
-    units: &DocumentUnits,
+    units: &WireImports,
     version: OpenApiVersion,
 ) -> IdlcResult<Value> {
     let ctx = render_openapi(spec, rest_hir, units)?;
@@ -135,7 +134,7 @@ fn render_openapi_json(
 pub(crate) fn render_openapi(
     spec: &hir::Specification,
     rest_hir: &RestHirDocument,
-    units: &DocumentUnits,
+    units: &WireImports,
 ) -> IdlcResult<RenderedOpenApi> {
     let names = scope::SchemaNames::collect(spec);
     let ctx = context::OpenApiContext::new(rest_hir).collect(

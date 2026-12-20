@@ -16,16 +16,17 @@ fn five_version_business_map_preserves_direct_declaration_boundaries() {
     let specification = lower(SOURCE);
     let record = VersioningRecord::analyze(&specification).unwrap().unwrap();
     assert_eq!(record.timeline().iter().count(), 5);
-    let map = crate::pipeline::Pipeline::version_map_from_spec(
-        &specification,
-        &record,
-        crate::versioning::map::MapOptions {
-            contract: "relay_messaging.idl".to_string(),
-            include_http_operations: true,
-            integer_imports: Default::default(),
-        },
-    )
-    .unwrap();
+    let map = crate::semantic::Analysis::default()
+        .version_map_from_spec(
+            &specification,
+            &record,
+            crate::versioning::map::MapOptions {
+                contract: "relay_messaging.idl".to_string(),
+                include_http_operations: true,
+                integer_imports: Default::default(),
+            },
+        )
+        .unwrap();
     assert_eq!(map.format, 2);
     assert_eq!(map.steps.len(), 4);
     let replacement = &map.steps[0].operations["Relay::Messages.legacy_send"];

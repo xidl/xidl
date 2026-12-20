@@ -54,7 +54,7 @@ pub(crate) fn parameter_schema(
 pub(crate) fn schema_for_struct(members: &[hir::Member]) -> IdlcResult<RefOr<Schema>> {
     let spec = hir::Specification(Vec::new());
     let names = super::scope::SchemaNames::collect(&spec);
-    let units = super::units::DocumentUnits::default();
+    let units = xidl_parser::semantic::wire_shape::WireImports::default();
     SchemaScope::new(&names, &units, super::scope::ReferenceStyle::Components)
         .schema_for_members(members, &[])
 }

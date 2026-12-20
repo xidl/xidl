@@ -175,16 +175,17 @@ fn version_maps_evaluate_imported_array_sizes_after_selecting_each_version() {
         &exports("const unsigned long TWO = 2; const unsigned long THREE = 3;"),
         [],
     );
-    let map = crate::pipeline::Pipeline::version_map_from_spec(
-        &spec,
-        &record,
-        crate::versioning::map::MapOptions {
-            contract: "arrays.idl".to_string(),
-            include_http_operations: false,
-            integer_imports: imports,
-        },
-    )
-    .expect("per-version imported array contracts");
+    let map = crate::semantic::Analysis::default()
+        .version_map_from_spec(
+            &spec,
+            &record,
+            crate::versioning::map::MapOptions {
+                contract: "arrays.idl".to_string(),
+                include_http_operations: false,
+                integer_imports: imports,
+            },
+        )
+        .expect("per-version imported array contracts");
     assert!(map.steps[0].types.contains_key("cfg::Slots"));
     insta::assert_debug_snapshot!("imported_array_version_map", map);
 }

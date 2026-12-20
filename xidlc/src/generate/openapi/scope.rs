@@ -7,7 +7,7 @@ use crate::openapi::{OpenApiFilename, Ref, RefOr};
 use xidl_parser::hir;
 
 use super::naming::scoped_name;
-use super::units::{DocumentUnits, ImportedSchema};
+use xidl_parser::semantic::wire_shape::{ImportedDeclaration, WireImports};
 
 /// Only aliases and structs can contribute promoted fields through a reference.
 #[derive(Clone, Copy)]
@@ -110,7 +110,7 @@ impl ReferenceStyle {
     }
 
     /// Imported references use the target unit's version, independent of the caller's.
-    pub(super) fn external(&self, schema: ImportedSchema<'_>) -> Ref {
+    pub(super) fn external(&self, schema: ImportedDeclaration<'_>) -> Ref {
         self.external_named(schema.unit, schema.version, &schema.path.join("."))
     }
 
@@ -128,14 +128,14 @@ impl ReferenceStyle {
 pub(crate) struct SchemaScope<'a> {
     names: &'a SchemaNames<'a>,
     pub(crate) module_path: &'a [String],
-    pub(super) units: &'a DocumentUnits,
+    pub(super) units: &'a WireImports,
     pub(super) style: ReferenceStyle,
 }
 
 impl<'a> SchemaScope<'a> {
     pub(super) fn new(
         names: &'a SchemaNames<'a>,
-        units: &'a DocumentUnits,
+        units: &'a WireImports,
         style: ReferenceStyle,
     ) -> Self {
         Self {

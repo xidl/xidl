@@ -167,7 +167,9 @@ fn dimensions_use_declaration_scope_and_preserve_constant_declarations() {
         before.to_string().contains("BinaryExpr"),
         "constant RHS remains an expression"
     );
-    crate::semantic::Analysis::run(&mut spec, &Default::default()).expect("repeated analysis");
+    crate::semantic::Analysis::default()
+        .run(&mut spec, &Default::default())
+        .expect("repeated analysis");
     assert_eq!(before, serde_json::to_value(&spec).unwrap());
 }
 

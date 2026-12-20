@@ -29,7 +29,9 @@ impl Pipeline {
                     .collect::<Vec<_>>();
                 let values = version_values(&selected);
                 let spec = record.merge_source(source, &versions)?;
-                let spec = Self::finalize_projection(spec, request.integer_imports)?;
+                let spec = request
+                    .analysis
+                    .finalize_projection(spec, request.integer_imports)?;
                 Ok(vec![VersionedProjection {
                     versions: selected,
                     version: None,
@@ -41,15 +43,16 @@ impl Pipeline {
                 for version in versions {
                     let spec = record.project_source(source, version)?;
                     let definition = record.timeline().get(version).cloned();
-                    let spec = Self::finalize_projection(spec, request.integer_imports).map_err(
-                        |error| match &definition {
+                    let spec = request
+                        .analysis
+                        .finalize_projection(spec, request.integer_imports)
+                        .map_err(|error| match &definition {
                             Some(def) => crate::error::ParseError::Message(format!(
                                 "version '{}': {error}",
                                 def.ident
                             )),
                             None => error,
-                        },
-                    )?;
+                        })?;
                     let values = definition
                         .iter()
                         .filter(|_| version_parameter.is_some())
@@ -90,23 +93,6 @@ impl Pipeline {
         }
     }
 
-    pub(super) fn finalize_projection(
-        mut spec: Specification,
-        imports: &semantic::IntegerImports,
-    ) -> ParserResult<Specification> {
-        semantic::IntegerDeclarations::normalize(&mut spec, imports)?;
-        Self::finalize(spec, imports)
-    }
-
-    pub(super) fn finalize(
-        mut spec: Specification,
-        imports: &semantic::IntegerImports,
-    ) -> ParserResult<Specification> {
-        semantic::ContractBounds::normalize(&mut spec, imports)?;
-        semantic::Analysis::structure(&mut spec)?;
-        Ok(spec)
-    }
-
     pub(super) fn hir_projection_kind(properties: &ParserProperties) -> HirProjectionKind {
         match properties.get("hir_kind").and_then(Value::as_str) {
             Some(value) if value.eq_ignore_ascii_case("http") => HirProjectionKind::Http,
@@ -118,5 +104,25 @@ impl Pipeline {
             }
             _ => HirProjectionKind::Rpc,
         }
+    }
+}
+
+impl semantic::Analysis {
+    pub(super) fn finalize_projection(
+        &self,
+        mut spec: Specification,
+        imports: &semantic::IntegerImports,
+    ) -> ParserResult<Specification> {
+        semantic::IntegerDeclarations::normalize(&mut spec, imports)?;
+        self.finalize(spec, imports)
+    }
+
+    pub(super) fn finalize(
+        &self,
+        mut spec: Specification,
+        imports: &semantic::IntegerImports,
+    ) -> ParserResult<Specification> {
+        self.run(&mut spec, imports)?;
+        Ok(spec)
     }
 }

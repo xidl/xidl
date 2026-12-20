@@ -155,16 +155,17 @@ fn map_parameter_identities_follow_projected_bindings_instead_of_reparsing_names
     let record = crate::versioning::VersioningRecord::analyze(&specification)
         .unwrap()
         .unwrap();
-    let map = crate::pipeline::Pipeline::version_map_from_spec(
-        &specification,
-        &record,
-        crate::versioning::map::MapOptions {
-            contract: "bindings.idl".to_string(),
-            include_http_operations: true,
-            integer_imports: Default::default(),
-        },
-    )
-    .unwrap();
+    let map = crate::semantic::Analysis::default()
+        .version_map_from_spec(
+            &specification,
+            &record,
+            crate::versioning::map::MapOptions {
+                contract: "bindings.idl".to_string(),
+                include_http_operations: true,
+                integer_imports: Default::default(),
+            },
+        )
+        .unwrap();
     let from = map.steps[0].operations["I.send"].from.as_ref().unwrap();
     let parameters = &from["parameters"];
     assert_eq!(

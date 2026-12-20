@@ -8,7 +8,7 @@ use crate::hir::{Specification, VersionParameter};
 use crate::lint::AnnotationLintPass;
 use crate::parser::{IncludeResolver, parser_text_with_resolver};
 use crate::rest_hir::{self, ProjectOptions};
-use crate::semantic::IntegerImports;
+use crate::semantic::{Analysis, IntegerImports};
 use crate::typed_ast;
 use crate::versioning::{VersionDef, VersioningRecord};
 use std::path::PathBuf;
@@ -94,10 +94,22 @@ impl Pipeline {
         options: DiagnoseOptions,
         resolver: &mut dyn IncludeResolver,
     ) -> DiagnosticBag {
+        Analysis::default().diagnose_typed_ast(ast, options, resolver)
+    }
+}
+
+impl Analysis {
+    /// Runs full diagnostics with the unit's import bindings available to each projection.
+    pub fn diagnose_typed_ast(
+        &self,
+        ast: typed_ast::Specification,
+        options: DiagnoseOptions,
+        resolver: &mut dyn IncludeResolver,
+    ) -> DiagnosticBag {
         let mut bag = DiagnosticBag::new();
         AnnotationLintPass::all().run(&ast, &mut bag);
 
-        let current = Self::current_path(&options.path);
+        let current = Pipeline::current_path(&options.path);
         let mut includes = VersionedIncludes::new(resolver, current);
         let mut source_spec = match Specification::lower_raw(ast, &mut includes) {
             Ok(spec) => spec,
@@ -116,7 +128,7 @@ impl Pipeline {
         HttpUnionPass.run(&source_spec, &mut bag);
         let record = VersioningRecord::collect_diagnostics(&source_spec, &mut bag);
         if let Some(record) = &record
-            && let Err(err) = Self::validate_version_transport(record)
+            && let Err(err) = Pipeline::validate_version_transport(record)
         {
             bag.push(Diagnostic::error(
                 DiagnosticCode::VersioningError,
@@ -148,7 +160,7 @@ impl Pipeline {
                             run_http,
                             run_jsonrpc,
                         };
-                        Self::diagnose_projected(&mut projected, &ctx, &mut bag);
+                        self.diagnose_projected(&mut projected, &ctx, &mut bag);
                     }
                     Err(err) => {
                         bag.push(
@@ -170,7 +182,7 @@ impl Pipeline {
                 run_http,
                 run_jsonrpc,
             };
-            Self::diagnose_projected(&mut source_spec, &ctx, &mut bag);
+            self.diagnose_projected(&mut source_spec, &ctx, &mut bag);
         }
 
         bag.dedup();
@@ -178,16 +190,13 @@ impl Pipeline {
     }
 
     fn diagnose_projected(
+        &self,
         spec: &mut Specification,
         ctx: &ProjectedCheckContext<'_>,
         bag: &mut DiagnosticBag,
     ) {
         CollectionBoundsPass::new(ctx.options.integer_imports.clone()).run(spec, bag);
-        crate::semantic::Analysis::diagnose_projection(
-            spec,
-            ctx.version.map(|v| v.ident.as_str()),
-            bag,
-        );
+        self.diagnose_projection(spec, ctx.version.map(|v| v.ident.as_str()), bag);
         if ctx.run_http {
             let version_values = ctx
                 .version

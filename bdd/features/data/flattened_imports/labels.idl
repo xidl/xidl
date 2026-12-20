@@ -20,3 +20,4 @@ struct Limits { @optional string<4> code; };
     @added(V::v2) int32 revision;
     @flatten Limits limits;
 };
+struct Extras { @flatten map<string, int32> values; };

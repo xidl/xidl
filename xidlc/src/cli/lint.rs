@@ -6,7 +6,7 @@ use xidl_parser::diagnostic::{AstDiagnosticPass, DiagnosticBag, Severity};
 use xidl_parser::error::ParseError;
 use xidl_parser::lint::AnnotationLintPass;
 use xidl_parser::parser::FsIncludeResolver;
-use xidl_parser::pipeline::{DiagnoseOptions, HirProjectionKind, Pipeline};
+use xidl_parser::pipeline::{DiagnoseOptions, HirProjectionKind};
 
 use crate::diagnostic::DiagnosticDisplay;
 use crate::driver::{CompilationBuilder, LinterSession};
@@ -125,8 +125,11 @@ impl ArgsLint {
         if let Some(protocol) = self.protocol {
             options = options.with_protocol(protocol.into_kind());
         }
-        let bag =
-            Pipeline::diagnose_typed_ast(unit.typed_ast().clone(), options, &mut FsIncludeResolver);
+        let bag = graph.analysis(unit)?.diagnose_typed_ast(
+            unit.typed_ast().clone(),
+            options,
+            &mut FsIncludeResolver,
+        );
         Ok((unit.source().to_owned(), bag))
     }
 
@@ -144,8 +147,11 @@ impl ArgsLint {
             if let Some(protocol) = self.protocol {
                 options = options.with_protocol(protocol.into_kind());
             }
-            let diagnostics =
-                Pipeline::diagnose_typed_ast(unit.typed_ast().clone(), options, &mut *resolver);
+            let diagnostics = graph.analysis(unit)?.diagnose_typed_ast(
+                unit.typed_ast().clone(),
+                options,
+                &mut *resolver,
+            );
             let filename = unit.file().to_string_lossy();
             failed |= self.report(&filename, unit.source(), &diagnostics);
             invalid |= diagnostics.has_errors();

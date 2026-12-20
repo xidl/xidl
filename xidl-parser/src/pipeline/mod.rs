@@ -43,6 +43,7 @@ struct ProjectionRequest<'a> {
     layout: versioning::VersionLayout,
     selection: Option<&'a versioning::VersionSelection>,
     integer_imports: &'a semantic::IntegerImports,
+    analysis: &'a semantic::Analysis,
 }
 
 impl Pipeline {
@@ -104,13 +105,14 @@ impl Pipeline {
         let source_spec = Self::lower_source_with_bag(typed, &options.path, resolver, &mut bag)?;
         let layout = versioning::VersionLayout::from_properties(&options.properties)?;
         let selection = versioning::selection_from_properties(&options.properties)?;
+        let analysis = semantic::Analysis::from_properties(&options.properties)?;
         let integer_imports = semantic::IntegerImports::from_properties(&options.properties)?;
 
         let Some(record) = VersioningRecord::analyze(&source_spec)? else {
             if let Some(selection) = &selection {
                 return Err(versioning::unversioned_selection_error(selection));
             }
-            let spec = Self::finalize_projection(source_spec, &integer_imports)?;
+            let spec = analysis.finalize_projection(source_spec, &integer_imports)?;
             let hir = Self::project_hir(spec, &options.properties, None, Vec::new())?;
             return Ok(CompiledUnit {
                 projections: vec![VersionedProjection {
@@ -132,6 +134,7 @@ impl Pipeline {
                 layout,
                 selection: selection.as_ref(),
                 integer_imports: &integer_imports,
+                analysis: &analysis,
             },
         )?;
 
@@ -142,7 +145,7 @@ impl Pipeline {
                 .and_then(|name| name.to_str())
                 .map(str::to_owned)
                 .unwrap_or_else(|| options.path.to_string_lossy().into_owned());
-            Some(Self::version_map_from_spec(
+            Some(analysis.version_map_from_spec(
                 &source_spec,
                 &record,
                 MapOptions {
@@ -195,17 +198,19 @@ impl Pipeline {
             .and_then(|name| name.to_str())
             .map(str::to_owned)
             .unwrap_or_else(|| options.path.to_string_lossy().into_owned());
+        let analysis = semantic::Analysis::from_properties(&options.properties)?;
         let integer_imports = semantic::IntegerImports::from_properties(&options.properties)?;
-        Self::version_map_from_spec(
-            &source_spec,
-            &record,
-            MapOptions {
-                contract,
-                include_http_operations: options.include_http_operations,
-                integer_imports,
-            },
-        )
-        .map(Some)
+        analysis
+            .version_map_from_spec(
+                &source_spec,
+                &record,
+                MapOptions {
+                    contract,
+                    include_http_operations: options.include_http_operations,
+                    integer_imports,
+                },
+            )
+            .map(Some)
     }
 
     /// Lowers source declarations without evaluating integer constants or version projection.
@@ -231,7 +236,7 @@ impl Pipeline {
             Self::validate_version_transport(&record)?;
         }
         let imports = semantic::IntegerImports::from_properties(properties)?;
-        Self::finalize(spec, &imports)
+        semantic::Analysis::from_properties(properties)?.finalize(spec, &imports)
     }
 
     /// Lowers a typed AST using the default filesystem resolver.
@@ -247,7 +252,7 @@ impl Pipeline {
         if let Some(record) = VersioningRecord::analyze(&spec)? {
             Self::validate_version_transport(&record)?;
         }
-        Self::finalize(spec, &semantic::IntegerImports::default())
+        semantic::Analysis::default().finalize(spec, &semantic::IntegerImports::default())
     }
 
     fn lower_source_with_bag(
@@ -302,20 +307,18 @@ impl Pipeline {
         Ok(())
     }
 
+    fn current_path(path: &Path) -> Option<String> {
+        path.to_str().map(str::to_string)
+    }
+}
+
+impl semantic::Analysis {
     pub(crate) fn version_map_from_spec(
+        &self,
         spec: &Specification,
         record: &VersioningRecord,
         options: MapOptions,
     ) -> ParserResult<VersionMap> {
-        versioning::map::from_spec_with_operations(
-            spec,
-            record,
-            options,
-            version_map_http::collect_operations,
-        )
-    }
-
-    fn current_path(path: &Path) -> Option<String> {
-        path.to_str().map(str::to_string)
+        self.map_with_operations(spec, record, options, version_map_http::collect_operations)
     }
 }

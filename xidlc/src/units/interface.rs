@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use xidl_parser::hir;
 use xidl_parser::pipeline::Pipeline;
 use xidl_parser::semantic::IntegerExports;
-use xidl_parser::semantic::wire_shape::{RemainingKeys, WireDocument, WireExports, WireShapes};
+use xidl_parser::semantic::wire_shape::{WireDocument, WireExports, WireShapes};
 use xidl_parser::typed_ast;
 use xidl_parser::versioning::VersioningRecord;
 
@@ -30,13 +30,8 @@ impl UnitInterface {
     pub(super) fn enrich_import(&self, import: &mut serde_json::Map<String, serde_json::Value>) {
         import.insert("members".into(), self.members().iter().cloned().collect());
         import.insert("versions".into(), self.versions().into_iter().collect());
-        let shapes = self
-            .wire_shapes
-            .iter()
-            .filter(|(_, shape)| !matches!(shape.remaining, RemainingKeys::Ignore))
-            .collect::<BTreeMap<_, _>>();
-        if !shapes.is_empty() {
-            import.insert("wire_shapes".into(), serde_json::json!(shapes));
+        if !self.wire_shapes.is_empty() {
+            import.insert("wire_shapes".into(), serde_json::json!(self.wire_shapes));
         }
     }
 
@@ -62,7 +57,9 @@ impl UnitInterface {
                 let prefix = import.prefix();
                 Some((prefix, &interfaces.get(prefix)?.wire_shapes))
             });
-            WireShapes::new(spec).exports(document, imports)
+            WireShapes::new(spec)
+                .with_imports(imports)
+                .exports(document)
         };
         let record = VersioningRecord::analyze(&spec).map_err(|err| Self::error(path, err))?;
         let mut integer_exports = IntegerExports::default();

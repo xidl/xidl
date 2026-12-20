@@ -44,16 +44,17 @@ pub(super) fn version_map(
     record: &crate::versioning::VersioningRecord,
     contract: &str,
 ) -> crate::versioning::map::VersionMap {
-    crate::pipeline::Pipeline::version_map_from_spec(
-        spec,
-        record,
-        crate::versioning::map::MapOptions {
-            contract: contract.to_string(),
-            include_http_operations: true,
-            integer_imports: Default::default(),
-        },
-    )
-    .expect("version map should compute")
+    crate::semantic::Analysis::default()
+        .version_map_from_spec(
+            spec,
+            record,
+            crate::versioning::map::MapOptions {
+                contract: contract.to_string(),
+                include_http_operations: true,
+                integer_imports: Default::default(),
+            },
+        )
+        .expect("version map should compute")
 }
 
 /// Analyses IDL text that must declare a version timeline.

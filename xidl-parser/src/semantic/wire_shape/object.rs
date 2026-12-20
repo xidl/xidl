@@ -98,15 +98,19 @@ impl<'a> WireShapes<'a> {
         }
     }
 
+    /// Bind the direct imports visible to this projection.
+    pub fn with_imports(
+        mut self,
+        imports: impl IntoIterator<Item = (&'a str, &'a WireExports)>,
+    ) -> Self {
+        self.imports = imports.into_iter().collect();
+        self
+    }
+
     /// Records field owners before the interface is passed to downstream units.
     /// A re-export keeps the document that declared its fields and value types.
-    pub fn exports(
-        mut self,
-        document: WireDocument,
-        imports: impl IntoIterator<Item = (&'a str, &'a WireExports)>,
-    ) -> WireExports {
+    pub fn exports(mut self, document: WireDocument) -> WireExports {
         self.document = Some(document);
-        self.imports = imports.into_iter().collect();
         self.declarations
             .iter()
             .filter_map(|(name, declaration)| {
@@ -169,8 +173,23 @@ impl<'a> WireShapes<'a> {
     }
 
     fn shape(&self, resolved: Resolved<'a>) -> Result<ObjectShape<WireValue<'a>>, ShapeError> {
-        let Resolved::Struct(path, def) = resolved else {
-            return Err(ShapeError::MapPayload);
+        let (path, def) = match resolved {
+            Resolved::Struct(path, def) => (path, def),
+            Resolved::Map(..) => return Err(ShapeError::MapPayload),
+            Resolved::Imported(imported) => {
+                let remaining = match &imported.remaining {
+                    RemainingKeys::Ignore => RemainingKeys::Ignore,
+                    RemainingKeys::Reject => RemainingKeys::Reject,
+                    RemainingKeys::Collect(value @ ValueOrigin::Struct(_)) => {
+                        RemainingKeys::Collect(WireValue::Imported(value))
+                    }
+                    RemainingKeys::Collect(_) => return Err(ShapeError::MapPayload),
+                };
+                return Ok(ObjectShape {
+                    fields: imported.fields.clone(),
+                    remaining,
+                });
+            }
         };
         let mut shape = ObjectShape {
             fields: BTreeMap::new(),
