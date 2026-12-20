@@ -35,7 +35,14 @@ expression: document
             "$ref": "#/components/schemas/spatial.Bounds"
           },
           "coordinates": {
-            "$ref": "#/components/schemas/spatial.Coordinates"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/spatial.Coordinates"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "grid": {
             "$ref": "#/components/schemas/spatial.Grid"
@@ -44,7 +51,14 @@ expression: document
             "$ref": "#/components/schemas/spatial.ModePair"
           },
           "optional_pair": {
-            "$ref": "#/components/schemas/client.ImportedPair"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/client.ImportedPair"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pair": {
             "$ref": "#/components/schemas/client.ImportedPair"

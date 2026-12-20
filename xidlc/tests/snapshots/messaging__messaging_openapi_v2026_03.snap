@@ -124,7 +124,14 @@ expression: document
             "type": "string"
           },
           "legacy_thread": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "space_id": {
             "$ref": "#/components/schemas/v2026_03.Relay.SpaceId"
@@ -249,7 +256,14 @@ expression: document
             "type": "string"
           },
           "topic": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

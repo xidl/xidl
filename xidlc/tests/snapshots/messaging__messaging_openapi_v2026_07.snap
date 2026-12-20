@@ -159,7 +159,14 @@ expression: document
             "type": "integer"
           },
           "edited_at": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string"
@@ -190,7 +197,14 @@ expression: document
             "type": "array"
           },
           "next_cursor": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -335,7 +349,14 @@ expression: document
             "type": "integer"
           },
           "topic": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -352,7 +373,14 @@ expression: document
       "v2026_07.Relay.TextContent": {
         "properties": {
           "markdown": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "text": {
             "type": "string"
@@ -412,7 +440,14 @@ expression: document
       "v2026_07.Relay.UserRef": {
         "properties": {
           "avatar_url": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string"

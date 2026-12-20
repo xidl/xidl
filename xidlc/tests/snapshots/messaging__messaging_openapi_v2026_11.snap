@@ -50,7 +50,14 @@ expression: document
             "type": "string"
           },
           "sha256": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "size": {
             "format": "int64",
@@ -150,7 +157,14 @@ expression: document
             "type": "string"
           },
           "edited_at": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string"
@@ -180,7 +194,14 @@ expression: document
             "type": "array"
           },
           "next_cursor": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -369,7 +390,14 @@ expression: document
       "v2026_11.Relay.TextContent": {
         "properties": {
           "markdown": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "text": {
             "type": "string"
@@ -451,7 +479,14 @@ expression: document
       "v2026_11.Relay.UploadSummary": {
         "properties": {
           "attachment_id": {
-            "$ref": "#/components/schemas/v2026_11.Relay.AttachmentId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/v2026_11.Relay.AttachmentId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_bytes": {
             "format": "uint64",
@@ -472,7 +507,14 @@ expression: document
       "v2026_11.Relay.UserRef": {
         "properties": {
           "avatar_url": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string"
@@ -512,7 +554,14 @@ expression: document
       "v2026_11.Relay.WebhookDestinationInput": {
         "properties": {
           "description": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "events": {
             "items": {

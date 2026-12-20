@@ -269,7 +269,14 @@ expression: documents
               "type": "string"
             },
             "note": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [

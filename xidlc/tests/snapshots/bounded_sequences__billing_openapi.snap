@@ -41,7 +41,14 @@ expression: output
             "$ref": "#/components/schemas/billing.Regions"
           },
           "retry": {
-            "$ref": "#/components/schemas/billing.InvoiceIds"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/billing.InvoiceIds"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "windows": {
             "items": {

@@ -94,7 +94,14 @@ expression: documents
               "type": "string"
             },
             "payment_intent": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "total": {
               "format": "int32",
