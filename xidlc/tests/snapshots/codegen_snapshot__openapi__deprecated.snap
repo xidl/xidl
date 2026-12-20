@@ -39,7 +39,14 @@ openapi_deprecated.json
           "fallback": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/legacy.Channel"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/legacy.Channel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             ],
             "deprecated": true,

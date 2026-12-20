@@ -114,8 +114,15 @@ expression: output
             "$ref": "#/components/schemas/catalog.Availability"
           },
           "badge": {
-            "maxLength": 3,
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "initial": {
             "maxLength": 1,
@@ -139,7 +146,14 @@ expression: output
             "type": "string"
           },
           "memo": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "revision": {
             "format": "int64",

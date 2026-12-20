@@ -40,11 +40,15 @@ fn scalar_constraints_reach_components_and_rest_parameters() -> IdlcResult<()> {
     assert_eq!(fields["cursor"]["maximum"], u64::MAX - 1);
     assert_eq!(fields["cursor"]["default"], u64::MAX - 2);
     assert_eq!(
-        fields["offset"]["allOf"][0]["$ref"],
-        "#/components/schemas/demo.Count"
+        fields["offset"],
+        json!({
+            "anyOf": [
+                {"allOf": [{"$ref": "#/components/schemas/demo.Count"}, {"minimum": -10}]},
+                {"type": "null"}
+            ],
+            "default": -2
+        })
     );
-    assert_eq!(fields["offset"]["allOf"][1]["minimum"], -10);
-    assert_eq!(fields["offset"]["default"], -2);
     assert_eq!(schemas["demo.Count"]["minimum"], i32::MIN);
     assert_eq!(fields["color"]["default"], "green");
     assert_eq!(fields["enabled"]["default"], false);

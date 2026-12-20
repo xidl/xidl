@@ -74,7 +74,14 @@ openapi_http_exceptions.json
             "type": "integer"
           },
           "detail": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "message": {
             "type": "string"

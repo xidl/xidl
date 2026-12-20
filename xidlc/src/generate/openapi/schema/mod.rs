@@ -1,4 +1,5 @@
 mod constraints;
+mod members;
 mod unions;
 
 use super::scope::SchemaScope;
@@ -9,7 +10,7 @@ use crate::generate::utils::has_annotation;
 use crate::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{
-    AllOf, ArrayBuilder, KnownFormat, ObjectBuilder, OneOf, Schema, SchemaFormat, Type,
+    AllOf, ArrayBuilder, KnownFormat, ObjectBuilder, OneOf, Schema, SchemaFormat, SchemaType, Type,
 };
 use crate::openapi::{Content, Deprecated, RefOr, Required};
 use xidl_parser::hir;
@@ -51,10 +52,14 @@ pub(crate) fn parameter_schema(
 
 #[cfg(test)]
 pub(crate) fn schema_for_struct(members: &[hir::Member]) -> IdlcResult<RefOr<Schema>> {
-    let names = super::scope::SchemaNames::collect(&hir::Specification(Vec::new()));
+    let spec = hir::Specification(Vec::new());
+    let names = super::scope::SchemaNames::collect(&spec);
     let units = super::units::DocumentUnits::default();
-    SchemaScope::new(&names, &units, &super::scope::ReferenceStyle::Components)
-        .schema_for_struct_with_annotations(members, &[])
+    SchemaScope::new(&names, &units, &super::scope::ReferenceStyle::Components).schema_for_members(
+        members,
+        &[],
+        &[],
+    )
 }
 
 pub(crate) fn apply_schema_description(
@@ -74,7 +79,8 @@ pub(crate) fn apply_schema_description(
         RefOr::T(Schema::Array(array)) => array.description = Some(doc.to_string()),
         RefOr::T(Schema::OneOf(one_of)) => one_of.description = Some(doc.to_string()),
         RefOr::T(Schema::AllOf(all_of)) => all_of.description = Some(doc.to_string()),
-        _ => {}
+        RefOr::T(Schema::AnyOf(any_of)) => any_of.description = Some(doc.to_string()),
+        RefOr::Ref(_) => {}
     }
     schema
 }
@@ -130,7 +136,15 @@ pub(crate) fn apply_deprecation(
                     all_of.deprecated = Some(Deprecated::True);
                     all_of.description.get_or_insert(note);
                 }
-                _ => {}
+                Schema::AnyOf(any_of) => {
+                    // Keep the annotation on the property, not on one alternative.
+                    let mut wrapper = AllOf::new();
+                    wrapper.deprecated = Some(Deprecated::True);
+                    wrapper.description = any_of.description.take().or(Some(note));
+                    wrapper.default = any_of.default.take();
+                    wrapper.items.push(RefOr::T(schema));
+                    return RefOr::T(Schema::from(wrapper));
+                }
             }
             RefOr::T(schema)
         }
@@ -162,75 +176,6 @@ fn integer_schema(value: &hir::IntegerType) -> RefOr<Schema> {
 }
 
 impl SchemaScope<'_> {
-    pub(crate) fn schema_for_struct_with_annotations(
-        self,
-        members: &[hir::Member],
-        container_annotations: &[hir::Annotation],
-    ) -> IdlcResult<RefOr<Schema>> {
-        let mut object = ObjectBuilder::new().schema_type(Type::Object);
-        let mut flattened = Vec::new();
-        for member in members {
-            if hir::is_skipped(&member.annotations) {
-                continue;
-            }
-            let optional = member.is_optional();
-            let deprecated = schema_deprecation(&member.annotations)?;
-            let doc = apply_deprecation_note(doc_text(&member.annotations), deprecated.as_ref());
-            for decl in &member.ident {
-                let name = hir::effective_wire_name(
-                    &declarator_name(decl),
-                    &member.annotations,
-                    container_annotations,
-                );
-                let schema = apply_deprecation(
-                    apply_schema_description(
-                        self.schema_for_decl(&member.ty, decl)?
-                            .constrained(member.constraints.as_deref())?,
-                        doc.as_deref(),
-                    ),
-                    deprecated.as_ref(),
-                );
-                if has_annotation(&member.annotations, "flatten") {
-                    flattened.push(schema);
-                    continue;
-                }
-                object = object.property(name.clone(), schema);
-                if !optional {
-                    object = object.required(name);
-                }
-            }
-        }
-        let object = RefOr::T(Schema::from(object));
-        Ok(if flattened.is_empty() {
-            object
-        } else {
-            let mut combined = AllOf::new();
-            combined.items.push(object);
-            combined.items.extend(flattened);
-            RefOr::T(Schema::from(combined))
-        })
-    }
-
-    /// Combines a struct's own object schema with its base struct references.
-    ///
-    /// Struct inheritance is flattened on the wire, so the resulting schema is
-    /// the intersection of the base schema and the struct's own fields.
-    pub(crate) fn with_base_schemas(
-        self,
-        object: RefOr<Schema>,
-        parents: &[hir::ScopedName],
-    ) -> IdlcResult<RefOr<Schema>> {
-        if parents.is_empty() {
-            return Ok(object);
-        }
-        let mut combined = AllOf::new();
-        combined.items.push(object);
-        for parent in parents {
-            combined.items.push(self.schema_reference(parent)?);
-        }
-        Ok(RefOr::T(Schema::from(combined)))
-    }
-
     fn schema_for_element(
         self,
         ty: &hir::ElementSpecTy,
@@ -293,7 +238,9 @@ impl SchemaScope<'_> {
                 ObjectBuilder::new().schema_type(Type::Boolean),
             )),
             hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
-                RefOr::T(Schema::from(ObjectBuilder::new()))
+                ObjectBuilder::new()
+                    .schema_type(SchemaType::AnyValue)
+                    .into()
             }
             hir::TypeSpec::ScopedName(value) => self.schema_reference(value)?,
             hir::TypeSpec::SequenceType(seq) => {

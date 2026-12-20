@@ -330,9 +330,7 @@
             "description": "OK",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object"
-                }
+                "schema": {}
               }
             }
           },
@@ -356,9 +354,7 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object"
-              }
+              "schema": {}
             }
           }
         },
@@ -402,9 +398,7 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "items": {}
                 }
               }
             }
@@ -431,9 +425,7 @@
             "application/json": {
               "schema": {
                 "type": "array",
-                "items": {
-                  "type": "object"
-                }
+                "items": {}
               }
             }
           }
@@ -478,9 +470,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "object"
-                  }
+                  "additionalProperties": {}
                 }
               }
             }
@@ -507,9 +497,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": {
-                  "type": "object"
-                }
+                "additionalProperties": {}
               }
             }
           }
@@ -1489,9 +1477,7 @@
                   },
                   "c": {
                     "type": "array",
-                    "items": {
-                      "type": "object"
-                    }
+                    "items": {}
                   }
                 }
               }
@@ -1518,9 +1504,7 @@
                     },
                     "c": {
                       "type": "array",
-                      "items": {
-                        "type": "object"
-                      }
+                      "items": {}
                     }
                   }
                 }
@@ -1561,9 +1545,7 @@
             "application/json": {
               "schema": {
                 "type": "array",
-                "items": {
-                  "type": "object"
-                }
+                "items": {}
               }
             }
           }
@@ -1592,9 +1574,7 @@
                     },
                     "c": {
                       "type": "array",
-                      "items": {
-                        "type": "object"
-                      }
+                      "items": {}
                     }
                   }
                 }
@@ -1635,9 +1615,7 @@
             "application/json": {
               "schema": {
                 "type": "array",
-                "items": {
-                  "type": "object"
-                }
+                "items": {}
               }
             }
           }
@@ -1667,15 +1645,11 @@
                     },
                     "c": {
                       "type": "array",
-                      "items": {
-                        "type": "object"
-                      }
+                      "items": {}
                     },
                     "return": {
                       "type": "array",
-                      "items": {
-                        "type": "object"
-                      }
+                      "items": {}
                     }
                   }
                 }
@@ -1716,9 +1690,7 @@
             "application/json": {
               "schema": {
                 "type": "array",
-                "items": {
-                  "type": "object"
-                }
+                "items": {}
               }
             }
           }
@@ -1748,15 +1720,11 @@
                     },
                     "c": {
                       "type": "array",
-                      "items": {
-                        "type": "object"
-                      }
+                      "items": {}
                     },
                     "return": {
                       "type": "object",
-                      "additionalProperties": {
-                        "type": "object"
-                      }
+                      "additionalProperties": {}
                     }
                   }
                 }
@@ -1929,9 +1897,7 @@
             "description": "OK",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object"
-                }
+                "schema": {}
               }
             }
           },
@@ -1961,9 +1927,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "object"
-                  }
+                  "additionalProperties": {}
                 }
               }
             }
@@ -1994,9 +1958,7 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "items": {}
                 }
               }
             }
@@ -2434,9 +2396,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": {
-                  "type": "object"
-                }
+                "additionalProperties": {}
               }
             }
           }
@@ -3625,9 +3585,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": {
-                  "type": "object"
-                }
+                "additionalProperties": {}
               }
             }
           }
@@ -3639,9 +3597,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "object"
-                  }
+                  "additionalProperties": {}
                 }
               }
             }
@@ -4657,7 +4613,14 @@
         ],
         "properties": {
           "alias": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "labels": {
             "type": "object",
@@ -4727,9 +4690,7 @@
             "properties": {
               "data": {
                 "type": "array",
-                "items": {
-                  "type": "object"
-                }
+                "items": {}
               },
               "tag": {
                 "type": "string",

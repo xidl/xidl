@@ -944,6 +944,14 @@ builder! {
         #[serde(skip_serializing_if = "Option::is_none")]
         pub additional_properties: Option<Box<AdditionalProperties<Schema>>>,
 
+        /// Object schemas whose evaluated properties contribute to this object.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub all_of: Vec<RefOr<Schema>>,
+
+        /// Constraints on keys left over after properties and composition are evaluated.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub unevaluated_properties: Option<Box<RefOr<Schema>>>,
+
         /// Additional [`Schema`] to describe property names of an object such as a map. See more
         /// details <https://json-schema.org/draft/2020-12/draft-bhutton-json-schema-01#name-propertynames>
         #[serde(skip_serializing_if = "Option::is_none")]

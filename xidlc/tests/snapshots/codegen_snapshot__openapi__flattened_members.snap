@@ -1,0 +1,138 @@
+---
+source: xidlc/tests/codegen_snapshot.rs
+expression: output
+---
+===============
+openapi_flattened_members.json
+===============
+{
+  "components": {
+    "schemas": {
+      "Base": {
+        "properties": {
+          "id": {
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "Batch": {
+        "allOf": [
+          {
+            "allOf": [
+              {
+                "properties": {
+                  "count": {
+                    "format": "int32",
+                    "maximum": 2147483647,
+                    "minimum": -2147483648,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "count"
+                ],
+                "type": "object"
+              },
+              {
+                "$ref": "#/components/schemas/Base"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "size": {
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "type": "string"
+        }
+      },
+      "Entry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Base"
+          }
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "$ref": "#/components/schemas/nested.Value"
+        }
+      },
+      "Metadata": {
+        "properties": {
+          "revision": {
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {}
+      },
+      "Record": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Base"
+          }
+        ],
+        "properties": {
+          "count": {
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "type": "string"
+        }
+      },
+      "nested.Extras": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/nested.Value"
+        },
+        "type": "object"
+      },
+      "nested.Value": {
+        "properties": {
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "xidl",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {}
+}

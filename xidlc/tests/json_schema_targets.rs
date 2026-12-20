@@ -183,7 +183,9 @@ fn expected_schema(value: &mut Value, prefix: &str) {
                 .unwrap()
                 .iter_mut()
                 .for_each(|item| expected_schema(item, prefix)),
-            "additionalProperties" | "items" => expected_schema(child, prefix),
+            "additionalProperties" | "unevaluatedProperties" | "items" => {
+                expected_schema(child, prefix)
+            }
             _ => {}
         }
     }

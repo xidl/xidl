@@ -47,7 +47,14 @@ openapi_http_struct_inheritance.json
       "UserRef": {
         "properties": {
           "avatarUrl": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "userId": {
             "type": "string"

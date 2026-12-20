@@ -98,7 +98,14 @@ openapi_http_envelope.json
                 "type": "string"
               },
               "note": {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "wire_id": {
                 "type": "string"

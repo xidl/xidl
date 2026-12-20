@@ -80,13 +80,31 @@ xidl_build::Builder::new()
     .compile(&["doc.idl"])?;
 ```
 
-## Schema and decoder behavior
+## Optional fields and flattened maps
 
-The target shares declaration rendering with OpenAPI. A bounded string carries
-`maxLength`. Two cases currently differ from the generated decoders.
+JSON Schema and OpenAPI share the same declaration renderer. A named optional
+field may be omitted or set to `null`. For any other value, the original field
+constraints still apply. For example, `@optional string<3> note` accepts
+`null` and `"new"`, and rejects `"long"`. An optional array may be null without
+making its elements nullable.
 
-- An optional field may be absent. An explicit `null` can still fail schema
-  validation where the decoder accepts it.
-- A flattened map can apply its value constraints to declared fields as well
-  as extra keys. A declared integer alongside a flattened map of strings can
-  therefore fail validation even when the decoder accepts it.
+```idl
+struct Base { int32 id; };
+struct Record : Base {
+    int32 count;
+    @flatten map<string, string> tags;
+};
+```
+
+The flattened map consumes the keys left over after the schema evaluates the
+declared and inherited fields. The generated schema keeps the base reference
+in `allOf` and uses `unevaluatedProperties` for the remaining values. The object
+`{"id": 1, "count": 2, "color": "red"}` is valid. Changing `color` to an integer
+fails validation. Use a validator that supports Draft 2020-12 and evaluates
+`unevaluatedProperties`.
+
+An `any` value accepts all JSON types. A flattened map with a size bound
+checks the type of each extra value. The schema omits the size bound because
+`maxProperties` would count the named fields too.
+
+Imported types remain references. With `@flatten labels::Tags`, an imported map alias or a struct containing a catch-all can still revalidate named fields as extra keys.
