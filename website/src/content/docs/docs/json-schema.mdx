@@ -88,6 +88,10 @@ constraints still apply. For example, `@optional string<3> note` accepts
 `null` and `"new"`, and rejects `"long"`. An optional array may be null without
 making its elements nullable.
 
+String bounds count Unicode code points. For `string<2>`, the schema and the
+generated Rust and Zod decoders accept `"😀a"` and reject `"😀ab"`. A
+`@default` annotation leaves a required member required.
+
 ```idl
 struct Base { int32 id; };
 struct Record : Base {
@@ -108,3 +112,9 @@ checks the type of each extra value. The schema omits the size bound because
 `maxProperties` would count the named fields too.
 
 Imported types remain references. With `@flatten labels::Tags`, an imported map alias or a struct containing a catch-all can still revalidate named fields as extra keys.
+
+## Decoder differences
+
+- The schema and Zod accept `1.0` for an integer field. Rust rejects that JSON token.
+- JavaScript rounds the `int64` and `uint64` maxima up, so Zod rejects both. It rounds `-9223372036854775809` to the `int64` minimum, which Zod accepts.
+- The Go codec matched `NOTE` to the optional field `note`. JSON Schema matches property names exactly.

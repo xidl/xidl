@@ -1,0 +1,15 @@
+{
+  "dependencies": {
+    "xidl-typescript-codec": "file:{{TS_XIDL_TYPESCRIPT_CODEC_PATH}}",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4.0.0",
+    "typescript": "^6.0.0"
+  },
+  "name": "xidl-json-schema-conformance",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0"
+}

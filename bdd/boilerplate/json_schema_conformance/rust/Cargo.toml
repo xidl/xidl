@@ -1,0 +1,11 @@
+[package]
+name = "json-schema-conformance"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+xidl-rust = { path = "{{RUST_XIDL_RUST_PATH}}" }

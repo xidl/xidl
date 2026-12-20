@@ -1,0 +1,24 @@
+struct Base { int32 id; };
+struct Detail { @optional string<2> note; };
+struct Defaults { @default(3) int32 retries; };
+struct Node { int32 value; sequence<Node> children; };
+
+enum Kind { @rename("plain") Text, @rename("count") Count };
+union Payload switch (Kind) {
+    case Kind::Text: string body;
+    case Kind::Count: int32 total;
+};
+
+struct Probe : Base {
+    @flatten Detail detail;
+    @optional Defaults settings;
+    @optional int32 pair[2];
+    @optional map<string, int32> scores;
+    @optional int64 balance;
+    @optional uint64 quota;
+    @optional Kind kind;
+    @optional Payload payload;
+    @optional Node tree;
+    @optional any raw;
+    @flatten map<string, string> labels;
+};
