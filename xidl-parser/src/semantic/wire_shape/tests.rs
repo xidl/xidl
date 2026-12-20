@@ -54,8 +54,14 @@ fn object_boundaries_follow_lexical_aliases_inheritance_and_promotion() {
         ShapeError::MapPayload
     );
     let payload = shapes.object("Payload").unwrap();
+    assert_eq!(payload.fields["wire"].origin.path, "models::Detail");
+    assert_eq!(payload.fields["baseId"].origin.path, "models::Base");
+    assert!(matches!(
+        payload.fields["ordinary"].owner_rule,
+        RemainingKeys::Reject
+    ));
     assert_eq!(
-        payload.keys.into_iter().collect::<Vec<_>>(),
+        payload.fields.into_keys().collect::<Vec<_>>(),
         ["baseId", "ordinary", "wire"]
     );
     assert!(matches!(payload.remaining, RemainingKeys::Reject));
@@ -65,7 +71,7 @@ fn object_boundaries_follow_lexical_aliases_inheritance_and_promotion() {
     ));
     assert!(matches!(
         shapes.object("Extra").unwrap().remaining,
-        RemainingKeys::Collect(hir::TypeSpec::IntegerType(_))
+        RemainingKeys::Collect(WireValue::Local(hir::TypeSpec::IntegerType(_)))
     ));
     let diagnostics = Pipeline::diagnose_source(
         source,
@@ -94,7 +100,12 @@ fn final_only_closes_the_keys_present_in_each_version() {
         let (path, requirement) = shapes.requirements().next().unwrap();
         assert_eq!(requirement, WireRequirement::ClosedObject);
         assert_eq!(
-            shapes.object(path).unwrap().keys,
+            shapes
+                .object(path)
+                .unwrap()
+                .fields
+                .into_keys()
+                .collect::<BTreeSet<_>>(),
             BTreeSet::from([key.to_owned()])
         );
     }

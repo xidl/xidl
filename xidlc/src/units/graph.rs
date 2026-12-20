@@ -114,8 +114,7 @@ impl UnitGraph {
             .collect();
         for target in &self.units {
             if imported.contains(target.prefix()) {
-                let interface =
-                    UnitInterface::of(target.typed_ast().clone(), target.file(), &self.mounts)?;
+                let interface = UnitInterface::of(target, &self.mounts, &self.interfaces)?;
                 self.interfaces
                     .insert(target.prefix().to_owned(), interface);
             }

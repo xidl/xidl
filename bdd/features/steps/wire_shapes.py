@@ -79,3 +79,36 @@ def reject_shadowed_tag(context):
     assert result.returncode != 0, "OpenAPI accepted a tag collision"
     assert "'kind' that collides with @discriminator" in result.stderr, result.stderr
     assert not any(output.iterdir()), "OpenAPI emitted files for an invalid union"
+
+
+@when("I generate OpenAPI for flattened imports")
+def generate_imports(context):
+    context.temp_dir = tempfile.mkdtemp()
+    generate(DATA / "flattened_imports/item.idl", "openapi", context.temp_dir)
+
+
+@then("OpenAPI applies imported field and extra key rules at the enclosing object")
+def compare_imports(context):
+    item = {"count": 1, "id/part~x": 2, "revision": 3, "source/label~x": "id"}
+    order = {"count": 1, "id": "x"}
+    check_examples(
+        Path(context.temp_dir),
+        "item",
+        [
+            ("Product", {"count": 1, "color": "blue"}, True),
+            ("Product", {"count": 1, "color": 2}, False),
+            ("Item", {**item, "color": "blue"}, True),
+            ("Item", {**item, "color": 2}, False),
+            ("Item", {**item, "id/part~x": "wrong"}, False),
+            ("Item", {**item, "note": "longer"}, False),
+            ("Item", {**item, "source/label~x": "longer"}, False),
+            ("Item", {"count": 1, "id/part~x": 2, "source/label~x": "id"}, False),
+            ("Order", {**order, "nested": {"id": "y"}, "free": True}, True),
+            ("Order", {**order, "nested": {"id": "y", "free": True}}, False),
+            ("Order", {**order, "id": 2}, False),
+            ("Order", {**order, "code": "longer"}, False),
+            ("Order", {"count": 1}, False),
+            ("RevisedOrder", order, False),
+            ("RevisedOrder", {**order, "revision": 2}, True),
+        ],
+    )

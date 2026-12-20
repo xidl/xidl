@@ -9,7 +9,10 @@ use crate::hir::{
     UnionDef,
 };
 pub use error::ShapeError;
-pub use object::{ObjectShape, RemainingKeys};
+pub use object::{
+    ObjectShape, RemainingKeys, ValueOrigin, WireDocument, WireExports, WireField, WireOrigin,
+    WireValue,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Location of the discriminator in a union's wire representation.
@@ -75,6 +78,8 @@ pub enum WireRequirement {
 
 /// Lexical lookup for type aliases, case payloads and flattened members.
 pub struct WireShapes<'a> {
+    document: Option<WireDocument>,
+    imports: BTreeMap<&'a str, &'a WireExports>,
     // An ambiguous declaration shadows outer scopes but cannot prove a wire shape.
     declarations: BTreeMap<String, Option<Declaration<'a>>>,
 }
@@ -101,7 +106,11 @@ impl<'a> WireShapes<'a> {
                 })
                 .or_insert(Some(declaration));
         });
-        Self { declarations }
+        Self {
+            declarations,
+            document: None,
+            imports: BTreeMap::new(),
+        }
     }
 
     /// Enumerates the opted-in behaviors by fully qualified declaration name.
@@ -181,7 +190,7 @@ impl<'a> WireShapes<'a> {
                         }
                         match shapes.payload(path, &case.element) {
                             Err(reason) => report(format!("case '{name}': {reason}")),
-                            Ok(shape) if shape.keys.contains(&member) => report(format!(
+                            Ok(shape) if shape.fields.contains_key(&member) => report(format!(
                                 "case '{name}' has a wire key '{member}' that collides with @discriminator"
                             )),
                             Ok(_) => {}

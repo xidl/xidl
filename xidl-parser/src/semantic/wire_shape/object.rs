@@ -3,41 +3,143 @@ use crate::hir::{
     self, ConstrTypeDcl, Declaration, Declarator, ElementSpec, ElementSpecTy, StructDcl, TypeSpec,
     TypedefType,
 };
-use std::collections::BTreeSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Treatment of keys left over after consuming every declared and promoted key.
-#[derive(Debug)]
-pub enum RemainingKeys<'a> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum RemainingKeys<T> {
     /// Discard unknown keys.
     Ignore,
     /// Reject unknown keys.
     Reject,
     /// Decode remaining values into a flattened map.
-    Collect(&'a TypeSpec),
+    Collect(T),
 }
 
-/// One JSON object boundary after inheritance and field promotion.
-#[derive(Debug)]
-pub struct ObjectShape<'a> {
-    /// Distinct wire names, excluding skipped members.
-    pub keys: BTreeSet<String>,
-    /// How to handle all other keys at this boundary.
-    pub remaining: RemainingKeys<'a>,
+/// The unit and projection containing a declaration.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct WireDocument {
+    /// Import prefix of the declaring unit.
+    pub unit: String,
+    /// Canonical projection name, absent on an unversioned unit.
+    pub version: Option<String>,
 }
+
+/// Location of a type supplying a field or value constraint.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct WireOrigin {
+    /// Absent when inspecting a local type without an import binding.
+    pub document: Option<WireDocument>,
+    /// Qualified declaration name within the unit.
+    pub path: String,
+}
+
+/// Resolved source of a collector in the current projection.
+#[derive(Debug)]
+pub enum WireValue<'a> {
+    /// Value type in this projection.
+    Local(&'a TypeSpec),
+    /// An imported declaration owns the value type.
+    Imported(&'a ValueOrigin),
+}
+
+/// A declared field keeps its defining scope when promoted into another object.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WireField {
+    /// Qualified name of the struct that declares this field.
+    pub origin: WireOrigin,
+    /// The declaring object's extra-key rule, without its value type.
+    pub owner_rule: RemainingKeys<()>,
+    /// Whether the field may be omitted.
+    pub is_optional: bool,
+}
+
+/// A named declaration supplying the type of an imported catch-all value.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ValueOrigin {
+    /// The element type of a map alias.
+    Map(WireOrigin),
+    /// The catch-all on the complete struct.
+    Struct(WireOrigin),
+    /// An unrestricted value alias.
+    Any(WireOrigin),
+}
+
+/// One object boundary after inheritance and field promotion.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ObjectShape<T> {
+    /// Fields indexed by effective wire name, excluding skipped members.
+    pub fields: BTreeMap<String, WireField>,
+    /// Local analysis borrows the value type. Imports reference its declaration.
+    pub remaining: RemainingKeys<T>,
+}
+
+/// Promotable types keyed by their projected declaration names.
+pub type WireExports = BTreeMap<String, ObjectShape<ValueOrigin>>;
 
 enum Source<'a> {
     Type(&'a TypeSpec),
+    Parent(&'a hir::ScopedName),
     Named(Declaration<'a>),
 }
 
 enum Resolved<'a> {
     Struct(String, &'a StructDcl),
-    Map(&'a TypeSpec),
+    Map(ValueOrigin, &'a TypeSpec),
+    Imported(&'a ObjectShape<ValueOrigin>),
 }
 
 impl<'a> WireShapes<'a> {
+    fn origin(&self, path: &str) -> WireOrigin {
+        WireOrigin {
+            document: self.document.clone(),
+            path: path.to_owned(),
+        }
+    }
+
+    /// Records field owners before the interface is passed to downstream units.
+    /// A re-export keeps the document that declared its fields and value types.
+    pub fn exports(
+        mut self,
+        document: WireDocument,
+        imports: impl IntoIterator<Item = (&'a str, &'a WireExports)>,
+    ) -> WireExports {
+        self.document = Some(document);
+        self.imports = imports.into_iter().collect();
+        self.declarations
+            .iter()
+            .filter_map(|(name, declaration)| {
+                let resolved = self.resolve(name, Source::Named((*declaration)?)).ok()?;
+                let export = match resolved {
+                    Resolved::Imported(shape) => shape.clone(),
+                    Resolved::Map(origin, _) => ObjectShape {
+                        fields: BTreeMap::new(),
+                        remaining: RemainingKeys::Collect(origin),
+                    },
+                    Resolved::Struct(ref origin, _) => {
+                        let owner = self.origin(origin);
+                        let object = self.shape(resolved).ok()?;
+                        let remaining = match object.remaining {
+                            RemainingKeys::Ignore => RemainingKeys::Ignore,
+                            RemainingKeys::Reject => RemainingKeys::Reject,
+                            RemainingKeys::Collect(_) => {
+                                RemainingKeys::Collect(ValueOrigin::Struct(owner))
+                            }
+                        };
+                        ObjectShape {
+                            fields: object.fields,
+                            remaining,
+                        }
+                    }
+                };
+                Some((name.clone(), export))
+            })
+            .collect()
+    }
+
     /// Resolves a complete named struct (or alias) in this projection.
-    pub fn object(&self, path: &str) -> Result<ObjectShape<'a>, ShapeError> {
+    pub fn object(&self, path: &str) -> Result<ObjectShape<WireValue<'a>>, ShapeError> {
         let declaration = self
             .declarations
             .get(path)
@@ -52,7 +154,7 @@ impl<'a> WireShapes<'a> {
         &self,
         union: &str,
         element: &'a ElementSpec,
-    ) -> Result<ObjectShape<'a>, ShapeError> {
+    ) -> Result<ObjectShape<WireValue<'a>>, ShapeError> {
         if matches!(element.value, Declarator::ArrayDeclarator(_)) {
             return Err(ShapeError::ArrayPayload);
         }
@@ -66,26 +168,39 @@ impl<'a> WireShapes<'a> {
         self.shape(resolved)
     }
 
-    fn shape(&self, resolved: Resolved<'a>) -> Result<ObjectShape<'a>, ShapeError> {
+    fn shape(&self, resolved: Resolved<'a>) -> Result<ObjectShape<WireValue<'a>>, ShapeError> {
         let Resolved::Struct(path, def) = resolved else {
             return Err(ShapeError::MapPayload);
         };
         let mut shape = ObjectShape {
-            keys: BTreeSet::new(),
+            fields: BTreeMap::new(),
             remaining: if def.is_final() {
                 RemainingKeys::Reject
             } else {
                 RemainingKeys::Ignore
             },
         };
-        // A flattened struct contributes its fields, not a second object boundary.
+        // Remember each owner's policy while walking the same promotion graph.
+        let mut owner_rules = BTreeMap::new();
         let mut pending = vec![(path, def, BTreeSet::new())];
         while let Some((path, def, mut ancestors)) = pending.pop() {
             if !ancestors.insert(path.clone()) {
                 return Err(ShapeError::CyclicPromotion(path));
             }
+            if def.is_final() {
+                owner_rules.insert(path.clone(), RemainingKeys::Reject);
+            }
+            // Inherited copies no longer identify the declaring struct.
+            for parent in &def.parent {
+                let Resolved::Struct(base, def) = self.resolve(&path, Source::Parent(parent))?
+                else {
+                    return Err(ShapeError::ExpectedStruct);
+                };
+                pending.push((base, def, ancestors.clone()));
+            }
             for field in def
-                .members()
+                .member
+                .iter()
                 .filter(|field| !hir::is_skipped(&field.annotations))
             {
                 for decl in &field.ident {
@@ -95,7 +210,12 @@ impl<'a> WireShapes<'a> {
                             &field.annotations,
                             &def.annotations,
                         );
-                        if !shape.keys.insert(key.clone()) {
+                        let entry = WireField {
+                            origin: self.origin(&path),
+                            owner_rule: RemainingKeys::Ignore,
+                            is_optional: field.is_optional(),
+                        };
+                        if shape.fields.insert(key.clone(), entry).is_some() {
                             return Err(ShapeError::DuplicateKey { path, key });
                         }
                         continue;
@@ -104,30 +224,56 @@ impl<'a> WireShapes<'a> {
                     if matches!(decl, Declarator::ArrayDeclarator(_)) {
                         return Err(ShapeError::PromotedArray(format!("{path}::{name}")));
                     }
-                    match self
-                        .resolve(&path, Source::Type(&field.ty))
-                        .map_err(|source| ShapeError::InvalidPromotion {
-                            field: format!("{path}::{name}"),
-                            source: Box::new(source),
-                        })? {
-                        Resolved::Struct(child, def) => {
-                            pending.push((child, def, ancestors.clone()))
+                    let collector =
+                        match self
+                            .resolve(&path, Source::Type(&field.ty))
+                            .map_err(|source| ShapeError::InvalidPromotion {
+                                field: format!("{path}::{name}"),
+                                source: Box::new(source),
+                            })? {
+                            Resolved::Struct(child, def) => {
+                                pending.push((child, def, ancestors.clone()));
+                                continue;
+                            }
+                            Resolved::Map(_, value) => WireValue::Local(value),
+                            Resolved::Imported(imported) => {
+                                for (key, field) in &imported.fields {
+                                    if shape.fields.insert(key.clone(), field.clone()).is_some() {
+                                        return Err(ShapeError::DuplicateKey {
+                                            path,
+                                            key: key.clone(),
+                                        });
+                                    }
+                                }
+                                let RemainingKeys::Collect(value) = &imported.remaining else {
+                                    continue;
+                                };
+                                WireValue::Imported(value)
+                            }
+                        };
+                    match shape.remaining {
+                        RemainingKeys::Ignore => {
+                            // A collector also consumes the leftovers of every enclosing promotion.
+                            for ancestor in &ancestors {
+                                owner_rules.insert(ancestor.clone(), RemainingKeys::Collect(()));
+                            }
+                            shape.remaining = RemainingKeys::Collect(collector);
                         }
-                        Resolved::Map(value) => match shape.remaining {
-                            RemainingKeys::Ignore => {
-                                shape.remaining = RemainingKeys::Collect(value)
-                            }
-                            RemainingKeys::Reject => {
-                                return Err(ShapeError::FinalCatchAll(format!("{path}::{name}")));
-                            }
-                            RemainingKeys::Collect(_) => {
-                                return Err(ShapeError::MultipleCatchAll(format!(
-                                    "{path}::{name}"
-                                )));
-                            }
-                        },
+                        RemainingKeys::Reject => {
+                            return Err(ShapeError::FinalCatchAll(format!("{path}::{name}")));
+                        }
+                        RemainingKeys::Collect(_) => {
+                            return Err(ShapeError::MultipleCatchAll(format!("{path}::{name}")));
+                        }
                     }
                 }
+            }
+        }
+        for field in shape.fields.values_mut() {
+            if field.origin.document == self.document
+                && let Some(rule) = owner_rules.get(&field.origin.path)
+            {
+                field.owner_rule = rule.clone();
             }
         }
         Ok(shape)
@@ -141,7 +287,16 @@ impl<'a> WireShapes<'a> {
         let mut aliases = BTreeSet::new();
         loop {
             source = match source {
-                Source::Type(TypeSpec::ScopedName(name)) => {
+                Source::Type(TypeSpec::ScopedName(name)) | Source::Parent(name) => {
+                    if !name.is_root
+                        && let Some((unit, parts)) = name.name.split_first()
+                        && let Some(import) = self.imports.get(unit.as_str())
+                    {
+                        return import
+                            .get(&parts.join("::"))
+                            .map(Resolved::Imported)
+                            .ok_or_else(|| ShapeError::UnresolvedStruct(name.idl_name()));
+                    }
                     let mut scope = path.split("::").map(str::to_owned).collect::<Vec<_>>();
                     scope.pop();
                     let (key, declaration) = name
@@ -154,10 +309,15 @@ impl<'a> WireShapes<'a> {
                         declaration.ok_or_else(|| ShapeError::AmbiguousType(path.to_owned()))?,
                     )
                 }
-                Source::Type(TypeSpec::MapType(map)) => return Ok(Resolved::Map(&map.value)),
+                Source::Type(TypeSpec::MapType(map)) => {
+                    return Ok(Resolved::Map(
+                        ValueOrigin::Map(self.origin(path)),
+                        &map.value,
+                    ));
+                }
                 Source::Type(
                     ty @ (TypeSpec::AnyType | TypeSpec::ObjectType | TypeSpec::ValueBaseType),
-                ) => return Ok(Resolved::Map(ty)),
+                ) => return Ok(Resolved::Map(ValueOrigin::Any(self.origin(path)), ty)),
                 Source::Type(_) => {
                     return Err(ShapeError::ExpectedStruct);
                 }
@@ -170,10 +330,17 @@ impl<'a> WireShapes<'a> {
                     }
                     Source::Type(ty)
                 }
-                Source::Named(
-                    Declaration::Alias(TypedefType::ConstrTypeDcl(ty), _)
-                    | Declaration::Constructed(ty),
-                ) => {
+                Source::Named(Declaration::Alias(TypedefType::ConstrTypeDcl(ty), _)) => {
+                    let ConstrTypeDcl::StructDcl(def) = ty else {
+                        return Err(ShapeError::IncompleteStruct(path.to_owned()));
+                    };
+                    let origin = path.rsplit_once("::").map_or_else(
+                        || def.ident.clone(),
+                        |(scope, _)| format!("{scope}::{}", def.ident),
+                    );
+                    return Ok(Resolved::Struct(origin, def));
+                }
+                Source::Named(Declaration::Constructed(ty)) => {
                     let ConstrTypeDcl::StructDcl(def) = ty else {
                         return Err(ShapeError::IncompleteStruct(path.to_owned()));
                     };

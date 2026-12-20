@@ -38,7 +38,7 @@ gen-typescript-rest = ["gen-typescript"]
 gen-typescript-rest-adapters = ["gen-typescript"]
 gen-go = []
 gen-go-rest = ["gen-go"]
-gen-openapi = ["dep:http"]
+gen-openapi = ["dep:http", "dep:percent-encoding"]
 gen-openrpc = []
 cli = [
   "dep:clap",

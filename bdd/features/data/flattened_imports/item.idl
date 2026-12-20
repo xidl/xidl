@@ -1,0 +1,13 @@
+import "labels.idl";
+
+struct Product { int32 count; @flatten labels::v2::Metadata extra; };
+struct Item { int32 count; @flatten labels::v2::Tagged tag; };
+struct Order {
+    int32 count;
+    @flatten labels::v1::Shape shape;
+    @optional labels::v1::Shape nested;
+};
+struct RevisedOrder {
+    int32 count;
+    @flatten labels::v2::Shape shape;
+};

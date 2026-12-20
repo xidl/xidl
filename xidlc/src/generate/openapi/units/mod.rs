@@ -2,8 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::error::IdlcResult;
 use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
+use xidl_parser::semantic::wire_shape::{ObjectShape, ValueOrigin, WireExports};
 
 #[cfg(test)]
 mod tests;
@@ -13,6 +15,15 @@ pub(super) struct ImportedSchema<'a> {
     pub(super) unit: &'a str,
     pub(super) version: Option<&'a str>,
     pub(super) path: &'a [String],
+    pub(super) shape: Option<&'a ObjectShape<ValueOrigin>>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct ImportedUnit {
+    #[serde(default)]
+    versions: BTreeSet<String>,
+    #[serde(default)]
+    wire_shapes: WireExports,
 }
 
 /// Prefixes of the units a document imports.
@@ -21,49 +32,40 @@ pub(super) struct ImportedSchema<'a> {
 /// `$ref` to that document instead of a `$ref` inside the current one.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct DocumentUnits {
-    prefixes: BTreeMap<String, BTreeSet<String>>,
+    prefixes: BTreeMap<String, ImportedUnit>,
 }
 
 impl DocumentUnits {
     /// Reads the prefixes of the units `properties` imports.
-    pub(crate) fn of(properties: &ParserProperties) -> Self {
-        let prefixes = properties
+    pub(crate) fn of(properties: &ParserProperties) -> IdlcResult<Self> {
+        let mut prefixes = BTreeMap::new();
+        if let Some(imports) = properties
             .get(crate::units::IMPORT_PROPERTY)
             .and_then(serde_json::Value::as_array)
-            .map(|imports| {
-                imports
-                    .iter()
-                    .filter_map(|import| {
-                        let prefix = import.get("prefix")?.as_str()?.to_owned();
-                        let versions = import
-                            .get("versions")
-                            .and_then(serde_json::Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(serde_json::Value::as_str)
-                            .map(str::to_owned)
-                            .collect();
-                        Some((prefix, versions))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Self { prefixes }
+        {
+            for import in imports {
+                if let Some(prefix) = import.get("prefix").and_then(serde_json::Value::as_str) {
+                    prefixes.insert(prefix.to_owned(), serde_json::from_value(import.clone())?);
+                }
+            }
+        }
+        Ok(Self { prefixes })
     }
 
     /// A version selects the document and remains part of the schema path.
-    pub(super) fn resolve<'a>(&self, name: &'a hir::ScopedName) -> Option<ImportedSchema<'a>> {
+    pub(super) fn resolve<'a>(&'a self, name: &'a hir::ScopedName) -> Option<ImportedSchema<'a>> {
         let (unit, path) = name.name.split_first()?;
         if name.is_root {
             return None;
         }
-        let versions = self.prefixes.get(unit)?;
+        let interface = self.prefixes.get(unit)?;
         let head = path.first()?;
-        let version = versions.contains(head).then_some(head.as_str());
+        let version = interface.versions.contains(head).then_some(head.as_str());
         Some(ImportedSchema {
             unit,
             version,
             path,
+            shape: interface.wire_shapes.get(&path.join("::")),
         })
     }
 }

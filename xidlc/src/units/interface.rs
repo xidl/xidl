@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use xidl_parser::hir;
 use xidl_parser::pipeline::Pipeline;
 use xidl_parser::semantic::IntegerExports;
+use xidl_parser::semantic::wire_shape::{RemainingKeys, WireDocument, WireExports, WireShapes};
 use xidl_parser::typed_ast;
 use xidl_parser::versioning::VersioningRecord;
 
@@ -21,6 +22,7 @@ pub struct UnitInterface {
     unversioned: Option<hir::DeclarationNames>,
     members: BTreeSet<String>,
     integer_exports: IntegerExports,
+    wire_shapes: WireExports,
 }
 
 impl UnitInterface {
@@ -28,20 +30,40 @@ impl UnitInterface {
     pub(super) fn enrich_import(&self, import: &mut serde_json::Map<String, serde_json::Value>) {
         import.insert("members".into(), self.members().iter().cloned().collect());
         import.insert("versions".into(), self.versions().into_iter().collect());
+        let shapes = self
+            .wire_shapes
+            .iter()
+            .filter(|(_, shape)| !matches!(shape.remaining, RemainingKeys::Ignore))
+            .collect::<BTreeMap<_, _>>();
+        if !shapes.is_empty() {
+            import.insert("wire_shapes".into(), serde_json::json!(shapes));
+        }
     }
 
-    /// Reads the interface parsed into `typed_ast`.
+    /// Reads one dependency after its own imports have been indexed.
     ///
     /// # Errors
     ///
     /// Returns [`ImportError::Parse`] when the unit cannot be read as IDL, so a
     /// broken dependency is reported against the file that holds it.
     pub(super) fn of(
-        typed_ast: typed_ast::Specification,
-        path: &Path,
+        unit: &super::spec::Unit,
         mounts: &BTreeMap<String, PathBuf>,
+        interfaces: &BTreeMap<String, Self>,
     ) -> Result<Self, ImportError> {
-        let spec = Self::lower(typed_ast, path, mounts)?;
+        let path = unit.file();
+        let spec = Self::lower(unit.typed_ast().clone(), path, mounts)?;
+        let exports = |spec: &hir::Specification, version| {
+            let document = WireDocument {
+                unit: unit.prefix().to_owned(),
+                version,
+            };
+            let imports = unit.imports().iter().filter_map(|import| {
+                let prefix = import.prefix();
+                Some((prefix, &interfaces.get(prefix)?.wire_shapes))
+            });
+            WireShapes::new(spec).exports(document, imports)
+        };
         let record = VersioningRecord::analyze(&spec).map_err(|err| Self::error(path, err))?;
         let mut integer_exports = IntegerExports::default();
         let mut members = BTreeSet::new();
@@ -54,8 +76,10 @@ impl UnitInterface {
                 unversioned: Some(hir::DeclarationNames::collect(&spec.0)),
                 members,
                 integer_exports,
+                wire_shapes: exports(&spec, None),
             });
         };
+        let mut wire_shapes = BTreeMap::new();
         let mut per_version = BTreeMap::new();
         let mut aliases = BTreeMap::new();
         for (id, definition) in record.timeline().iter() {
@@ -63,6 +87,7 @@ impl UnitInterface {
                 .project_source(&spec, id)
                 .map_err(|err| Self::error(path, err))?;
             integer_exports.record(&projected, Some(definition));
+            wire_shapes.extend(exports(&projected, Some(definition.ident.clone())));
             Self::collect_members(&projected, &mut members);
             per_version.insert(
                 definition.ident.clone(),
@@ -76,6 +101,7 @@ impl UnitInterface {
             unversioned: None,
             members,
             integer_exports,
+            wire_shapes,
         })
     }
 

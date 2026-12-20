@@ -1,0 +1,2 @@
+typedef map<string, string> Tags;
+struct Hints { @optional string<4> note; };

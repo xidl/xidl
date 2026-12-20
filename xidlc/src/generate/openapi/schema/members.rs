@@ -5,16 +5,71 @@ use super::{
     has_annotation, schema_deprecation,
 };
 use crate::error::{IdlcError, IdlcResult};
-use crate::generate::openapi::scope::{Declaration, SchemaScope};
+use crate::generate::openapi::scope::{Declaration, ReferenceStyle, SchemaScope};
+use crate::generate::openapi::units::ImportedSchema;
 use crate::openapi::RefOr;
 use crate::openapi::schema::{AdditionalProperties, AllOf, Object, ObjectBuilder, Schema, Type};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use std::collections::BTreeSet;
 use xidl_parser::hir;
+use xidl_parser::semantic::wire_shape::{RemainingKeys, ValueOrigin, WireOrigin};
 
 /// A reference can stay intact unless its remaining-key rule belongs to the enclosing object.
 enum Contribution {
     Values(Box<RefOr<Schema>>),
     Object(Box<Object>),
+}
+
+impl ImportedSchema<'_> {
+    /// Reference field and value constraints in the exporting document. Only the
+    /// presence and remaining-key rules belong to the new object boundary.
+    fn contribution(self, style: ReferenceStyle) -> Option<Contribution> {
+        let shape = self.shape?;
+        let reference = |origin: &WireOrigin, selector: &str| {
+            let (unit, version) = origin
+                .document
+                .as_ref()
+                .map(|doc| (doc.unit.as_str(), doc.version.as_deref()))
+                .unwrap_or((self.unit, self.version));
+            let mut reference =
+                style.external_named(unit, version, &origin.path.replace("::", "."));
+            reference.ref_location.push_str(selector);
+            RefOr::<Schema>::from(reference)
+        };
+        let mut object = ObjectBuilder::new().schema_type(Type::Object).build();
+        match &shape.remaining {
+            RemainingKeys::Ignore => return None,
+            RemainingKeys::Reject => {}
+            RemainingKeys::Collect(origin) => {
+                let value = match origin {
+                    ValueOrigin::Map(owner) => reference(owner, "/additionalProperties"),
+                    ValueOrigin::Struct(owner) => reference(owner, "/unevaluatedProperties"),
+                    ValueOrigin::Any(owner) => reference(owner, ""),
+                };
+                if shape.fields.is_empty() {
+                    return Some(Contribution::Values(Box::new(value)));
+                }
+                object.unevaluated_properties = Some(Box::new(value.into()));
+            }
+        }
+        let mut whole = BTreeSet::new();
+        for (name, field) in &shape.fields {
+            if !Object::keeps_properties_at_root(&field.owner_rule) {
+                if whole.insert(&field.origin) {
+                    object.all_of.push(reference(&field.origin, ""));
+                }
+                continue;
+            }
+            let token = name.replace('~', "~0").replace('/', "~1");
+            let encoded = utf8_percent_encode(&token, NON_ALPHANUMERIC);
+            let property = reference(&field.origin, &format!("/properties/{encoded}"));
+            object.properties.insert(name.clone(), property);
+            if !field.is_optional {
+                object.required.push(name.clone());
+            }
+        }
+        Some(Contribution::Object(Box::new(object)))
+    }
 }
 
 impl SchemaScope<'_> {
@@ -27,6 +82,7 @@ impl SchemaScope<'_> {
             .map(Object::composed)
     }
 
+    /// Renders a member list without a containing struct's own closure.
     pub(in crate::generate::openapi) fn schema_for_members(
         self,
         members: &[hir::Member],
@@ -152,6 +208,9 @@ impl SchemaScope<'_> {
         name: &hir::ScopedName,
         visiting: &mut BTreeSet<String>,
     ) -> IdlcResult<Option<Contribution>> {
+        if let Some(import) = self.units.resolve(name) {
+            return Ok(import.contribution(self.style));
+        }
         let Some((key, declaration)) = self.declaration(name)? else {
             return Ok(None);
         };
@@ -213,8 +272,19 @@ impl Object {
         Ok(())
     }
 
+    // A remaining-key rule must see siblings and allOf at the same level.
+    // Only these owners guarantee property pointers even when composed.
+    fn keeps_properties_at_root<T>(rule: &RemainingKeys<T>) -> bool {
+        matches!(rule, RemainingKeys::Reject | RemainingKeys::Collect(_))
+    }
+
     fn composed(mut self) -> RefOr<Schema> {
-        if self.all_of.is_empty() || self.unevaluated_properties.is_some() {
+        let rule = match self.unevaluated_properties.as_deref() {
+            None => RemainingKeys::Ignore,
+            Some(AdditionalProperties::FreeForm(false)) => RemainingKeys::Reject,
+            Some(value) => RemainingKeys::Collect(value),
+        };
+        if self.all_of.is_empty() || Self::keeps_properties_at_root(&rule) {
             return self.into();
         }
         let mut combined = AllOf::new();

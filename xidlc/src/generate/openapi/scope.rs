@@ -109,12 +109,15 @@ impl ReferenceStyle {
         }
     }
 
-    /// Qualifies a schema reference with the imported document's filename.
-    pub(super) fn external(self, schema: ImportedSchema<'_>) -> Ref {
-        let document = match self {
-            Self::Components => OpenApiFilename::render(schema.unit, schema.version),
-        };
-        let mut reference = self.local(&schema.path.join("."));
+    /// Imported references use the target unit's version, independent of the caller's.
+    pub(super) fn external(&self, schema: ImportedSchema<'_>) -> Ref {
+        self.external_named(schema.unit, schema.version, &schema.path.join("."))
+    }
+
+    /// Selects the declaring type within an imported document.
+    pub(super) fn external_named(&self, unit: &str, version: Option<&str>, path: &str) -> Ref {
+        let document = OpenApiFilename::render(unit, version);
+        let mut reference = self.local(path);
         reference.ref_location.insert_str(0, &document);
         reference
     }
@@ -125,8 +128,8 @@ impl ReferenceStyle {
 pub(crate) struct SchemaScope<'a> {
     names: &'a SchemaNames<'a>,
     pub(crate) module_path: &'a [String],
-    units: &'a DocumentUnits,
-    style: ReferenceStyle,
+    pub(super) units: &'a DocumentUnits,
+    pub(super) style: ReferenceStyle,
 }
 
 impl<'a> SchemaScope<'a> {
@@ -183,14 +186,11 @@ impl<'a> SchemaScope<'a> {
         Ok(reference.into())
     }
 
-    /// Imported schemas remain external references, with no local declaration to inspect.
+    /// Resolves a local declaration after import lookup.
     pub(super) fn declaration(
         self,
         name: &hir::ScopedName,
     ) -> IdlcResult<Option<(String, Declaration<'a>)>> {
-        if self.units.resolve(name).is_some() {
-            return Ok(None);
-        }
         let key = self.resolve(name)?;
         Ok(self.names.0.get(&key).map(|value| (key, *value)))
     }
