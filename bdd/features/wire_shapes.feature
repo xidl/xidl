@@ -8,3 +8,7 @@ Feature: Internally tagged unions and closed structs
   Scenario: Flattening an imported type preserves its field constraints
     When I generate OpenAPI for flattened imports
     Then OpenAPI applies imported field and extra key rules at the enclosing object
+
+  Scenario: Rust decodes the tagged samples
+    When I generate Rust models for the tagged union
+    Then Rust applies the tagged field and integer rules

@@ -141,8 +141,7 @@ impl super::Analysis {
         version: Option<&str>,
         bag: &mut DiagnosticBag,
     ) {
-        let index =
-            std::cell::LazyCell::new(|| WireShapes::new(spec).with_imports(self.wire.exports()));
+        let index = std::cell::LazyCell::new(|| self.wire.shapes(spec));
         DeclarationNames::walk(&spec.0, "", &mut |path, declaration| {
             let Declaration::Constructed(ty) = declaration else {
                 return;

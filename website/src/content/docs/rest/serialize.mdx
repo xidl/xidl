@@ -30,12 +30,12 @@ Rust Axum, Go REST, TypeScript REST and OpenAPI share these JSON shapes:
 | Integer | A JSON number within the declared IDL range |
 | Absent `@optional` member | An omitted property |
 
-OpenAPI also supports [internally tagged unions and closed structs](/docs/annotations/wire/#internally-tagged-unions-and-closed-structs).
+Rust Axum and OpenAPI also support [internally tagged unions and closed structs](/docs/annotations/wire/#internally-tagged-unions-and-closed-structs).
 With `@discriminator("kind")`, the tag and the case fields share one object,
 for example `{"kind":"pattern","regex":"^a"}`. A struct marked `@final` or
 `@extensibility(FINAL)` rejects unknown keys after accounting for the tag,
-inherited fields and flattened fields. REST generators currently reject
-these declarations.
+inherited fields and flattened fields. Go REST and TypeScript REST currently
+reject these declarations.
 
 In the default union layout, both labels below select the same payload type while retaining the
 label received on the wire:

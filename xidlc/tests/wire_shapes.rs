@@ -4,12 +4,6 @@ use xidlc::generate_from_source;
 #[test]
 fn unsupported_wire_behaviors_fail_before_rendering() {
     let targets: &[&str] = &[
-        #[cfg(feature = "gen-rust")]
-        "rust",
-        #[cfg(feature = "gen-rust-jsonrpc")]
-        "rust-jsonrpc",
-        #[cfg(feature = "gen-rust-axum")]
-        "rust-axum",
         #[cfg(feature = "gen-rust-axum-adapters")]
         "rust-axum-adapters",
         #[cfg(feature = "gen-typescript")]
@@ -126,7 +120,7 @@ fn openapi_closes_only_the_projected_case_fields() {
     }
 }
 
-#[cfg(feature = "gen-rust")]
+#[cfg(feature = "gen-openrpc")]
 #[test]
 fn unsupported_later_unit_leaves_an_empty_output_directory() {
     use std::fs;
@@ -139,7 +133,7 @@ fn unsupported_later_unit_leaves_an_empty_output_directory() {
     fs::write(&first, "struct First { string id; };").unwrap();
     fs::write(&last, "@final struct Last { string name; };").unwrap();
     let error = Driver::run(ArgsGenerate {
-        lang: "rust".into(),
+        lang: "openrpc".into(),
         out_dir: output.to_string_lossy().into(),
         files: vec![first, last],
         client: false,

@@ -33,6 +33,7 @@ pub fn generate(
     let filename = format!("{file_name}.rs");
 
     let mut renderer = RustAxumRenderer::new()?;
+    renderer.models.bind_wire_shapes(&spec, &props)?;
     renderer.extend(&props, rest_hir.clone());
 
     let refs = spec.0.iter().collect::<Vec<_>>();

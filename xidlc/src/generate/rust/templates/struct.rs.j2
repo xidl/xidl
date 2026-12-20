@@ -1,16 +1,4 @@
-{%- for line in doc %}
-    /// {{ line }}
-{%- endfor %}
-{% for attr in rust_attrs %}
-    #[{{ attr }}]
-{% endfor %}
-{%- if derive and derive | length > 0 %}
-    #[derive({{ derive | join(", ") }})]
-{%- endif %}
-{% if opt.enable_default_derive is undefined or opt.enable_default_derive %}
-    #[derive(Default)]
-{% endif %}
-pub struct {{ ident }} {
+{% macro fields() %}
     {% if parent %}
         {% if enable_serde_attrs %}
             #[serde(flatten)]
@@ -40,8 +28,41 @@ pub struct {{ ident }} {
         {% endif %}
         pub {{ member.name }}: {{ member.ty }},
     {%- endfor %}
+{% endmacro -%}
+{%- for line in doc %}
+    /// {{ line }}
+{%- endfor %}
+{% for attr in rust_attrs %}
+    #[{{ attr }}]
+{% endfor %}
+{%- if derive and derive | length > 0 %}
+    #[derive({{ derive | join(", ") }})]
+{%- endif %}
+{% if opt.enable_default_derive is undefined or opt.enable_default_derive %}
+    #[derive(Default)]
+{% endif %}
+pub struct {{ ident }} {
+{{ fields() }}
 }
 
 {% if deprecated %}#[allow(deprecated)]
 {% endif %}impl {{ ident }} {
 }
+{% if closed_fields is defined and closed_fields is not none %}
+{% if deprecated %}#[allow(deprecated)]
+{% endif %}impl<'de> ::serde::Deserialize<'de> for {{ ident }} {
+    fn deserialize<__XidlDeserializer: ::serde::Deserializer<'de>>(
+        deserializer: __XidlDeserializer,
+    ) -> ::core::result::Result<Self, __XidlDeserializer::Error> {
+        #[derive(::serde::Deserialize)]
+        struct __XidlFields {
+            {{ fields() }}
+        }
+        let input: __XidlFields = {{ model_runtime }}::deserialize_closed(deserializer, &[{{ closed_fields | join(", ") }}])?;
+        Ok(Self {
+            {% if parent %}base: input.base,{% endif %}
+            {% for member in members %}{{ member.name }}: input.{{ member.name }},{% endfor %}
+        })
+    }
+}
+{% endif %}

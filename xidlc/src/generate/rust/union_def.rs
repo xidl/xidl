@@ -10,6 +10,7 @@ use crate::generate::utils::doc_lines_from_annotations;
 use convert_case::{Case as ConvertCase, Casing};
 use serde_json::json;
 use xidl_parser::hir;
+use xidl_parser::semantic::wire_shape::UnionLayout;
 
 impl RustRender for hir::UnionForwardDcl {
     fn render(&self, _renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
@@ -74,9 +75,11 @@ pub(crate) fn render_union_with_config(
     renderer: &RustRenderer,
     module_path: &[String],
 ) -> IdlcResult<RustRenderOutput> {
-    if crate::generate::utils::has_annotation(&def.annotations, "http") {
-        return render_http_union(def, renderer);
-    }
+    let tag_member = match def.wire_layout() {
+        UnionLayout::Http => return render_http_union(def, renderer),
+        UnionLayout::Adjacent => None,
+        UnionLayout::Internal { member } => Some(format!("{member:?}")),
+    };
     let allow_deprecated = def
         .case
         .iter()
@@ -152,6 +155,7 @@ pub(crate) fn render_union_with_config(
         json!({
             "ident": crate::generate::rust::util::rust_ident(&def.ident),
             "switch_ty": rust_switch_type(&def.switch_type_spec),
+            "tag_member": tag_member,
             "cases": cases,
             "default_case": default_case,
             "has_serde_serialize": derive.has_serde_serialize,

@@ -1,5 +1,4 @@
 use crate::error::IdlcResult;
-use crate::generate::rust::RustRender;
 use crate::generate::rust_axum::interface::render_interface_with_path;
 use crate::generate::rust_axum::transport::TypeRegistry;
 use crate::generate::rust_axum::{RustAxumRenderOutput, RustAxumRenderer};
@@ -123,7 +122,10 @@ impl<'a> MergedAxumSpecBuilder<'a> {
         let mut def = def.clone();
         super::scope::TypeScope::new(&self.registry, module_path, &self.axum_renderer.models)
             .lower_definition(&mut def);
-        let output = def.render(&self.axum_renderer.models)?;
+        let output = self
+            .axum_renderer
+            .models
+            .render_in_module(&def, module_path)?;
         Ok(RustAxumRenderOutput {
             source: output.source,
         })

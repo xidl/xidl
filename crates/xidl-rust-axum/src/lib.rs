@@ -17,6 +17,7 @@
 mod error;
 /// Error and result types used throughout the runtime.
 pub use error::{Error, ErrorBody, Result};
+pub use xidl_rust::deserialize_closed;
 /// Containers and strings preserving IDL bounds during construction and decoding.
 pub use xidl_rust::{BoundExceeded, BoundedMap, BoundedString, BoundedVec};
 

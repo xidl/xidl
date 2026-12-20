@@ -1,4 +1,4 @@
-use crate::error::IdlcResult;
+use crate::error::{IdlcError, IdlcResult};
 use crate::generate::rust::util::{
     declarator_name, is_skipped_from_annotations, rust_deprecated_attr,
     rust_derive_info_with_extra, rust_passthrough_attrs_from_annotations, rust_scoped_name,
@@ -70,7 +70,27 @@ pub(crate) fn render_struct_with_config(
             })
         })
         .collect::<IdlcResult<Vec<_>>>()?;
-    let derive = rust_derive_info_with_extra(&def.annotations, &def.annotations);
+    let mut derive = rust_derive_info_with_extra(&def.annotations, &def.annotations);
+    let closed_fields = if def.is_final() {
+        let path = module_path
+            .iter()
+            .chain([&def.ident])
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("::");
+        let fields = renderer.closed_fields.get(&path).ok_or_else(|| {
+            IdlcError::rpc(format!("rust: missing projected wire keys for '{path}'"))
+        })?;
+        derive.all.retain(|item| item != "::serde::Deserialize");
+        Some(
+            fields
+                .iter()
+                .map(|field| format!("{field:?}"))
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        None
+    };
     // Mechanical references live inside the type's own declaration and
     // impls: field types, `#[default]` variants and derive expansions all
     // resolve to deprecated items, so the whole struct silences the lint
@@ -87,6 +107,8 @@ pub(crate) fn render_struct_with_config(
             "parent": parent,
             "members": members,
             "derive": derive.all,
+            "closed_fields": closed_fields,
+            "model_runtime": renderer.bounded_runtime,
             "enable_serde_attrs": derive.enable_serde_attrs(),
             "rust_attrs": rust_attrs,
             "deprecated": allow_deprecated,

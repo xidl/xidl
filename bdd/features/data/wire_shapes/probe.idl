@@ -11,15 +11,18 @@ struct Count {
     @flatten map<string, int32> extras;
 };
 struct Other : Base { Bounds limits; };
+struct Extremes { uint64 high; int64 low; };
 enum Kind {
     @rename("pattern") Text,
     @rename("match") Alias,
-    @rename("count") Number
+    @rename("count") Number,
+    @rename("wide") Wide
 };
 @discriminator("kind")
 union Probe switch (Kind) {
     case Kind::Text:
     case Kind::Alias: PatternRule pattern_rule;
     case Kind::Number: Count count_rule;
+    case Kind::Wide: Extremes extremes;
     default: Other other_rule;
 };

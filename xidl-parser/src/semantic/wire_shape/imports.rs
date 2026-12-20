@@ -1,7 +1,7 @@
 //! Declaration metadata from the direct imports of one compilation unit.
-use super::{ObjectShape, ValueOrigin, WireExports};
+use super::{ObjectShape, ValueOrigin, WireExports, WireShapes};
 use crate::error::{ParseError, ParserResult};
-use crate::hir::{ParserProperties, ScopedName};
+use crate::hir::{ParserProperties, ScopedName, Specification};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,10 +52,13 @@ impl WireImports {
         Ok(Self { prefixes })
     }
 
-    pub(super) fn exports(&self) -> impl Iterator<Item = (&str, &WireExports)> {
-        self.prefixes
-            .iter()
-            .map(|(prefix, unit)| (prefix.as_str(), &unit.wire_shapes))
+    /// Resolves the projected declarations using the current unit's imports.
+    pub fn shapes<'a>(&'a self, spec: &'a Specification) -> WireShapes<'a> {
+        WireShapes::new(spec).with_imports(
+            self.prefixes
+                .iter()
+                .map(|(prefix, unit)| (prefix.as_str(), &unit.wire_shapes)),
+        )
     }
 
     /// A version selects the document and remains part of the schema path.

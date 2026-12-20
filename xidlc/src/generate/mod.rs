@@ -46,7 +46,10 @@ impl crate::jsonrpc::Plugin {
             | Self::RestHir
             | Self::JsonRpcHir
             | Self::VersionMap
-            | Self::Openapi => &[WireRequirement::InternalTag, WireRequirement::ClosedObject],
+            | Self::Openapi
+            | Self::Rust
+            | Self::Axum
+            | Self::RustJsonRpc => &[WireRequirement::InternalTag, WireRequirement::ClosedObject],
             _ => &[],
         }
     }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::filter::is_upper_case;
@@ -6,6 +6,8 @@ use crate::generate::utils::rust_format_filter;
 use include_dir::{Dir, include_dir};
 use minijinja::{Environment, Error, ErrorKind};
 use serde::Serialize;
+use xidl_parser::hir::{ParserProperties, Specification};
+use xidl_parser::semantic::wire_shape::{WireImports, WireRequirement};
 
 static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/src/generate/rust/templates");
 
@@ -49,6 +51,7 @@ pub trait RustRender {
 pub struct RustRenderer {
     env: Environment<'static>,
     imports: Vec<String>,
+    pub(super) closed_fields: BTreeMap<String, Vec<String>>,
     pub(super) runtime: Option<&'static str>,
     pub(super) bounded_runtime: &'static str,
 }
@@ -72,9 +75,31 @@ impl RustRenderer {
         Ok(Self {
             env,
             imports,
+            closed_fields: BTreeMap::new(),
             runtime: None,
             bounded_runtime,
         })
+    }
+
+    /// Collect names before a transport renderer rewrites scoped model references.
+    pub(crate) fn bind_wire_shapes(
+        &mut self,
+        spec: &Specification,
+        properties: &ParserProperties,
+    ) -> IdlcResult<()> {
+        let imports = WireImports::from_properties(properties)?;
+        let shapes = imports.shapes(spec);
+        self.closed_fields = shapes
+            .requirements()
+            .filter(|(_, requirement)| *requirement == WireRequirement::ClosedObject)
+            .map(|(path, _)| {
+                let shape = shapes
+                    .object(path)
+                    .map_err(|error| IdlcError::rpc(format!("rust: {path}: {error}")))?;
+                Ok((path.to_owned(), shape.fields.into_keys().collect()))
+            })
+            .collect::<IdlcResult<_>>()?;
+        Ok(())
     }
 
     /// Reference prefixes of the units this file imports, when it imports any.

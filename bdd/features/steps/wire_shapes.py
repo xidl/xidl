@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -131,3 +132,56 @@ def compare_imports(context):
             ("Event", {"kind": "4", "extra": "wrong"}, False),
         ],
     )
+
+
+def decode_samples(directory, command, samples):
+    result = subprocess.run(
+        [*command, *samples],
+        cwd=directory,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=180,
+    )
+    outcomes = {}
+    for line in result.stdout.splitlines():
+        verdict, path = line.split(" ", 1)
+        assert verdict in {"accept", "reject"} and Path(path) not in outcomes, line
+        outcomes[Path(path)] = verdict == "accept"
+    assert outcomes.keys() == set(samples), (
+        f"unexpected decoder output: {result.stdout}"
+    )
+    return outcomes
+
+
+@when("I generate Rust models for the tagged union")
+def generate_tagged_rust(context):
+    context.temp_dir = tempfile.mkdtemp()
+    package = Path(context.temp_dir) / "rust"
+    shutil.copytree(ROOT / "bdd/boilerplate/wire_shapes/rust", package)
+    manifest = package / "Cargo.toml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            "{{RUST_XIDL_RUST_PATH}}", (ROOT / "crates/xidl-rust").as_posix()
+        )
+    )
+    source = SHAPES / "probe.idl"
+    generate(source, "rust", package / "src")
+
+
+@then("Rust applies the tagged field and integer rules")
+def compare_tagged_rust(context):
+    expected = sample_verdicts(SHAPES / "samples")
+    verdicts = decode_samples(
+        Path(context.temp_dir) / "rust",
+        [
+            "cargo",
+            "run",
+            "--quiet",
+            "--target-dir",
+            ROOT / "bdd/.temp/rust_target",
+            "--",
+        ],
+        expected,
+    )
+    assert verdicts == expected, f"Rust verdicts: {verdicts}"

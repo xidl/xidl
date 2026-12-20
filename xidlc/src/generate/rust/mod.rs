@@ -33,7 +33,8 @@ pub fn generate_with_properties(
         .unwrap_or("output");
     let filename = format!("{stem}.rs");
 
-    let renderer = RustRenderer::new(properties.clone())?;
+    let mut renderer = RustRenderer::new(properties.clone())?;
+    renderer.bind_wire_shapes(spec, properties)?;
     let output = spec.render(&renderer)?;
     let imports = renderer.referenced_imports(&output.source);
     let source = renderer.render_spec(&output.source, &imports)?;
