@@ -6,23 +6,11 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use xidlc::driver::Generator;
 use xidlc::library::{GitPackageFetcher, LibraryLoader, MOUNT_PROPERTY, PackageStore};
-
-/// Creates an empty fixture directory unique to this test.
-fn temp_dir() -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("xidlc-manifest-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&path).expect("create fixture dir");
-    path
-}
 
 /// Writes `content` to `path`, creating parent directories.
 fn write(path: &Path, content: &str) {
@@ -65,7 +53,8 @@ fn init_dependency_repo(dir: &Path, files: &[(&str, &str)]) {
 
 #[test]
 fn manifest_expands_inputs_and_mounts_a_dependency() {
-    let root = temp_dir();
+    let fixture = tempfile::tempdir().expect("create fixture dir");
+    let root = fixture.path();
     let packages = root.join("cache");
     let dependency = root.join("timestamp");
     let project = root.join("project");
@@ -126,12 +115,13 @@ fn manifest_expands_inputs_and_mounts_a_dependency() {
             "the mounted dependency should reach the generated HIR: {content}"
         );
     }
-    fs::remove_dir_all(root).expect("remove fixture");
+    fixture.close().expect("remove fixture");
 }
 
 #[test]
 fn manifest_mounts_a_path_dependency_without_git() {
-    let root = temp_dir();
+    let fixture = tempfile::tempdir().expect("create fixture dir");
+    let root = fixture.path();
     let dependency = root.join("timestamp");
     let project = root.join("project");
     let packages = root.join("cache");
@@ -180,12 +170,13 @@ fn manifest_mounts_a_path_dependency_without_git() {
     let content = artifacts.first().expect("hir artifact").content();
 
     assert!(content.contains("Stamp"), "{content}");
-    fs::remove_dir_all(root).expect("remove fixture");
+    fixture.close().expect("remove fixture");
 }
 
 #[test]
 fn manifest_requires_the_declared_compiler_range() {
-    let root = temp_dir();
+    let fixture = tempfile::tempdir().expect("create fixture dir");
+    let root = fixture.path();
     let project = root.join("project");
     write(
         &project.join("xidl.toml"),
@@ -206,5 +197,5 @@ fn manifest_requires_the_declared_compiler_range() {
         .check_compiler()
         .expect_err("the running compiler is out of range");
     assert!(err.to_string().contains(">=99.0.0"), "{err}");
-    fs::remove_dir_all(root).expect("remove fixture");
+    fixture.close().expect("remove fixture");
 }
