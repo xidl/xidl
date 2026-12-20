@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use futures_util::{stream, StreamExt};
+use futures_util::{stream, StreamExt, TryStreamExt};
 use xidl_rust_axum::stream::{boxed_sse, StreamError, StreamOutcome};
 
 pub mod gen {
@@ -73,6 +73,8 @@ impl gen::Ledger for Ledger {
         while let Some(value) = input.next().await {
             let row = value?.row;
             if row.quantity < 0 || !ids.insert(row.id.clone()) {
+                // Let the client finish its upload before sending the conflict.
+                input.try_for_each(|_| async { Ok(()) }).await?;
                 return Err(gen::LedgerImportRowsError::Conflict(conflict(
                     &row.id,
                     "duplicate or negative quantity",
