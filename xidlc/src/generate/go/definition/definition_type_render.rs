@@ -216,17 +216,16 @@ fn field_templates(
             if is_optional {
                 ty = pointer_type(&ty);
             }
-            let wire_name = if is_skipped {
+            let tag = if is_skipped {
+                // The codec excludes only the exact "-" tag, with no options.
                 "-".to_string()
             } else {
-                effective_wire_name(raw_name, &member.annotations, container_annotations)
-            };
-            // An absent optional member stays absent on the wire: the codec
-            // omits nil pointers instead of writing null.
-            let tag = if is_optional {
-                format!("{wire_name},omitempty")
-            } else {
-                wire_name
+                let mut tag =
+                    effective_wire_name(raw_name, &member.annotations, container_annotations);
+                if is_optional {
+                    tag.push_str(",omitempty");
+                }
+                tag
             };
             fields.push(FieldTemplate {
                 name: field,

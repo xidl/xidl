@@ -13,4 +13,5 @@ type SkipStruct struct {
 	A int32 `xjson:"a"`
 	B int32 `xjson:"-"`
 	C int32 `xjson:"c"`
+	Hidden *string `xjson:"-"`
 }

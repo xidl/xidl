@@ -3,4 +3,5 @@ struct SkipStruct {
     @skip
     long b;
     long c;
+    @optional @skip string hidden;
 };
