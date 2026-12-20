@@ -1,7 +1,9 @@
 use xidl_parser::hir;
+use xidl_parser::semantic::wire_shape::UnionLayout;
 
 use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodCoercion, ZodSchema};
-use super::names::{declarator_name, ts_ident, ts_prop_name, ts_scoped_name, zod_schema_ref};
+use super::names::{ts_ident, ts_scoped_name, zod_schema_ref};
+use super::struct_fields::InlineField;
 use super::type_target::TypeRefTarget;
 
 pub(crate) fn ts_type_for_decl(
@@ -14,45 +16,36 @@ pub(crate) fn ts_type_for_decl(
 }
 
 pub(crate) fn ts_type_for_element(
-    ty: &hir::ElementSpecTy,
-    decl: &hir::Declarator,
+    element: &hir::ElementSpec,
+    layout: &UnionLayout,
     module_path: &[String],
     target: TypeRefTarget,
 ) -> TsType {
-    let base = match ty {
+    let base = match &element.ty {
         hir::ElementSpecTy::TypeSpec(spec) => ts_type_for_type_spec(spec, module_path, target),
         hir::ElementSpecTy::ConstrTypeDcl(constr) => {
-            ts_type_for_constr_inline(constr, module_path, target)
+            ts_type_for_constr_inline(constr, module_path, target, Some(layout))
         }
     };
-    apply_array_ts(base, decl)
+    apply_array_ts(base, &element.value)
 }
 
 pub(crate) fn ts_type_for_constr_inline(
     constr: &hir::ConstrTypeDcl,
     module_path: &[String],
     target: TypeRefTarget,
+    layout: Option<&UnionLayout>,
 ) -> TsType {
     match constr {
         hir::ConstrTypeDcl::StructDcl(def) => {
-            let mut fields = Vec::new();
-            for member in def.members() {
-                let optional = member.is_optional();
-                for decl in &member.ident {
-                    let name = hir::effective_wire_name(
-                        declarator_name(decl),
-                        &member.annotations,
-                        &def.annotations,
-                    );
-                    let ty = ts_type_for_decl(&member.ty, decl, module_path, target);
-                    fields.push(FieldTypeContext {
-                        prop: ts_prop_name(&name),
-                        ty,
-                        optional,
-                        doc: Vec::new(),
-                    });
-                }
-            }
+            let fields = InlineField::project(def, layout)
+                .map(|field| FieldTypeContext {
+                    prop: field.prop,
+                    ty: ts_type_for_decl(&field.member.ty, field.decl, module_path, target),
+                    optional: field.member.is_optional(),
+                    doc: Vec::new(),
+                })
+                .collect();
             TsType::InlineStruct(fields)
         }
         hir::ConstrTypeDcl::EnumDcl(def) => TsType::InlineEnum(
@@ -97,47 +90,45 @@ pub(crate) fn zod_schema_for_decl(
 }
 
 pub(crate) fn zod_schema_for_element(
-    ty: &hir::ElementSpecTy,
-    decl: &hir::Declarator,
+    element: &hir::ElementSpec,
+    layout: &UnionLayout,
     module_path: &[String],
 ) -> ZodSchema {
-    let base = match ty {
+    let base = match &element.ty {
         hir::ElementSpecTy::TypeSpec(spec) => zod_schema_for_type_spec(spec, module_path),
         hir::ElementSpecTy::ConstrTypeDcl(constr) => {
-            zod_schema_for_constr_inline(constr, module_path)
+            zod_schema_for_constr_inline(constr, module_path, Some(layout))
         }
     };
-    apply_array_zod(base, decl)
+    apply_array_zod(base, &element.value)
 }
 
 pub(crate) fn zod_schema_for_constr_inline(
     constr: &hir::ConstrTypeDcl,
     module_path: &[String],
+    layout: Option<&UnionLayout>,
 ) -> ZodSchema {
     match constr {
         hir::ConstrTypeDcl::StructDcl(def) => {
-            let mut fields = Vec::new();
-            for member in def.members() {
-                let optional = member.is_optional();
-                for decl in &member.ident {
-                    let name = hir::effective_wire_name(
-                        declarator_name(decl),
-                        &member.annotations,
-                        &def.annotations,
-                    );
-                    let schema = zod_schema_for_decl(&member.ty, decl, module_path);
-                    fields.push(FieldZodContext {
-                        prop: ts_prop_name(&name),
-                        schema,
-                        optional,
-                        xjson_meta: None,
-                    });
-                }
+            let fields = InlineField::project(def, layout)
+                .map(|field| FieldZodContext {
+                    prop: field.prop,
+                    schema: zod_schema_for_decl(&field.member.ty, field.decl, module_path),
+                    optional: field.member.is_optional(),
+                    xjson_meta: field.meta,
+                })
+                .collect();
+            ZodSchema::Object {
+                fields,
+                is_final: def.is_final(),
             }
-            ZodSchema::Object(fields)
         }
         hir::ConstrTypeDcl::EnumDcl(def) => inline_enum_zod(def),
-        hir::ConstrTypeDcl::UnionDef(def) => inline_union_zod(def, module_path),
+        hir::ConstrTypeDcl::UnionDef(def) => super::union::TsUnion {
+            definition: def,
+            module_path,
+        }
+        .schema(),
         hir::ConstrTypeDcl::BitsetDcl(_) | hir::ConstrTypeDcl::BitmaskDcl(_) => {
             ZodSchema::Primitive("number().int()".into())
         }
@@ -157,19 +148,6 @@ fn inline_enum_zod(def: &hir::EnumDcl) -> ZodSchema {
         ZodSchema::Never
     } else {
         ZodSchema::Enum(values)
-    }
-}
-
-fn inline_union_zod(def: &hir::UnionDef, module_path: &[String]) -> ZodSchema {
-    let variants = super::union::TsUnion {
-        definition: def,
-        module_path,
-    }
-    .schemas();
-    match variants.len() {
-        0 => ZodSchema::Never,
-        1 => variants.into_iter().next().unwrap_or(ZodSchema::Never),
-        _ => ZodSchema::Union(variants),
     }
 }
 

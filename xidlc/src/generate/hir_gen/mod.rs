@@ -83,7 +83,7 @@ impl HirGen {
         let compiled =
             Pipeline::compile_typed_ast(typed, options, &mut *resolver).map_err(diagnostics)?;
 
-        Plugin::from(target_lang.as_str()).validate_wire_shapes(&compiled.projections)?;
+        Plugin::from(target_lang.as_str()).validate_wire_shapes(&compiled.projections, &props)?;
         if let Some(version_map) = compiled.version_map {
             props.insert(
                 "version_map".to_string(),

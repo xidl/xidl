@@ -71,6 +71,9 @@ pub enum ValueOrigin {
 pub struct ObjectShape<T> {
     /// Fields indexed by effective wire name, excluding skipped members.
     pub fields: BTreeMap<String, WireField>,
+    /// Direct or inherited members whose name changes or disappears on the wire.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub non_wire_members: BTreeSet<String>,
     /// Local analysis borrows the value type. Imports reference its declaration.
     pub remaining: RemainingKeys<T>,
 }
@@ -119,6 +122,7 @@ impl<'a> WireShapes<'a> {
                     Resolved::Imported(shape) => shape.clone(),
                     Resolved::Map(origin, _) => ObjectShape {
                         fields: BTreeMap::new(),
+                        non_wire_members: BTreeSet::new(),
                         remaining: RemainingKeys::Collect(origin),
                     },
                     Resolved::Struct(ref origin, _) => {
@@ -133,6 +137,7 @@ impl<'a> WireShapes<'a> {
                         };
                         ObjectShape {
                             fields: object.fields,
+                            non_wire_members: object.non_wire_members,
                             remaining,
                         }
                     }
@@ -187,12 +192,14 @@ impl<'a> WireShapes<'a> {
                 };
                 return Ok(ObjectShape {
                     fields: imported.fields.clone(),
+                    non_wire_members: imported.non_wire_members.clone(),
                     remaining,
                 });
             }
         };
         let mut shape = ObjectShape {
             fields: BTreeMap::new(),
+            non_wire_members: BTreeSet::new(),
             remaining: if def.is_final() {
                 RemainingKeys::Reject
             } else {
@@ -201,8 +208,10 @@ impl<'a> WireShapes<'a> {
         };
         // Remember each owner's policy while walking the same promotion graph.
         let mut owner_rules = BTreeMap::new();
-        let mut pending = vec![(path, def, BTreeSet::new())];
-        while let Some((path, def, mut ancestors)) = pending.pop() {
+        // A base contributes model properties too. A promoted struct contributes
+        // only wire fields and keeps its model properties under its wrapper.
+        let mut pending = vec![(path, def, BTreeSet::new(), true)];
+        while let Some((path, def, mut ancestors, in_owner)) = pending.pop() {
             if !ancestors.insert(path.clone()) {
                 return Err(ShapeError::CyclicPromotion(path));
             }
@@ -215,7 +224,7 @@ impl<'a> WireShapes<'a> {
                 else {
                     return Err(ShapeError::ExpectedStruct);
                 };
-                pending.push((base, def, ancestors.clone()));
+                pending.push((base, def, ancestors.clone(), in_owner));
             }
             for field in def
                 .member
@@ -229,6 +238,9 @@ impl<'a> WireShapes<'a> {
                             &field.annotations,
                             &def.annotations,
                         );
+                        if in_owner && key != decl.name() {
+                            shape.non_wire_members.insert(decl.name().to_owned());
+                        }
                         let entry = WireField {
                             origin: self.origin(&path),
                             owner_rule: RemainingKeys::Ignore,
@@ -240,6 +252,9 @@ impl<'a> WireShapes<'a> {
                         continue;
                     }
                     let name = decl.name();
+                    if in_owner {
+                        shape.non_wire_members.insert(name.to_owned());
+                    }
                     if matches!(decl, Declarator::ArrayDeclarator(_)) {
                         return Err(ShapeError::PromotedArray(format!("{path}::{name}")));
                     }
@@ -251,7 +266,7 @@ impl<'a> WireShapes<'a> {
                                 source: Box::new(source),
                             })? {
                             Resolved::Struct(child, def) => {
-                                pending.push((child, def, ancestors.clone()));
+                                pending.push((child, def, ancestors.clone(), false));
                                 continue;
                             }
                             Resolved::Map(_, value) => WireValue::Local(value),

@@ -6,10 +6,6 @@ fn unsupported_wire_behaviors_fail_before_rendering() {
     let targets: &[&str] = &[
         #[cfg(feature = "gen-rust-axum-adapters")]
         "rust-axum-adapters",
-        #[cfg(feature = "gen-typescript")]
-        "typescript",
-        #[cfg(feature = "gen-typescript-rest")]
-        "typescript-rest",
         #[cfg(feature = "gen-typescript-rest-adapters")]
         "typescript-rest-adapters",
         #[cfg(feature = "gen-go")]
@@ -120,7 +116,14 @@ fn openapi_closes_only_the_projected_case_fields() {
     }
 }
 
-#[cfg(feature = "gen-openrpc")]
+#[cfg(feature = "gen-typescript")]
+const TYPESCRIPT_TARGETS: &[&str] = &[
+    "typescript",
+    #[cfg(feature = "gen-typescript-rest")]
+    "typescript-rest",
+];
+
+#[cfg(any(feature = "gen-openrpc", feature = "gen-typescript"))]
 #[test]
 fn unsupported_later_unit_leaves_an_empty_output_directory() {
     use std::fs;
@@ -129,22 +132,79 @@ fn unsupported_later_unit_leaves_an_empty_output_directory() {
     let root = tempfile::tempdir().unwrap();
     let first = root.path().join("first.idl");
     let last = root.path().join("last.idl");
-    let output = root.path().join("out");
-    fs::write(&first, "struct First { string id; };").unwrap();
-    fs::write(&last, "@final struct Last { string name; };").unwrap();
-    let error = Driver::run(ArgsGenerate {
-        lang: "openrpc".into(),
-        out_dir: output.to_string_lossy().into(),
-        files: vec![first, last],
-        client: false,
-        server: false,
-        mock: false,
-        dry_run: false,
-        api_version: None,
-        api_versions: None,
-        openapi_version: None,
-    })
-    .unwrap_err();
-    assert!(error.to_string().contains("Last"), "{error}");
-    assert_eq!(fs::read_dir(output).expect("output directory").count(), 0);
+    let reject = |target: &str, reason: &str| {
+        let output = root.path().join(target);
+        let error = Driver::run(ArgsGenerate {
+            lang: target.into(),
+            out_dir: output.to_string_lossy().into(),
+            files: vec![first.clone(), last.clone()],
+            client: target != "openrpc",
+            server: false,
+            mock: false,
+            dry_run: false,
+            api_version: None,
+            api_versions: None,
+            openapi_version: None,
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+        assert_eq!(fs::read_dir(output).expect("output directory").count(), 0);
+    };
+    #[cfg(feature = "gen-openrpc")]
+    {
+        fs::write(&first, "struct First { string id; };").unwrap();
+        fs::write(&last, "@final struct Last { string name; };").unwrap();
+        reject("openrpc", "Last");
+    }
+    #[cfg(feature = "gen-typescript")]
+    {
+        fs::write(
+            &first,
+            r#"struct Base { @rename("value") string label; };
+               struct Item : Base { int32 id; };
+               typedef Item Alias;"#,
+        )
+        .unwrap();
+        fs::write(
+            &last,
+            r#"import "first.idl";
+               @discriminator("label") union Rule switch(long) { case 1: first::Alias item; };"#,
+        )
+        .unwrap();
+        for target in TYPESCRIPT_TARGETS {
+            reject(target, "TypeScript property 'label'");
+        }
+    }
+}
+
+#[cfg(feature = "gen-typescript")]
+#[test]
+fn typescript_rejects_tags_that_cannot_be_represented_on_the_model() {
+    for &target in TYPESCRIPT_TARGETS {
+        for (member, payload, reason) in [
+            (
+                "kind",
+                r#"@rename("value") string kind;"#,
+                "TypeScript property",
+            ),
+            ("kind", "@flatten Detail kind;", "TypeScript property"),
+            ("constructor", "string value;", "Object.prototype"),
+            ("__proto__", "string value;", "Object.prototype"),
+        ] {
+            let source = format!(
+                r#"struct Detail {{ string label; }};
+                   struct Item {{ {payload} }};
+                   typedef Item Alias;
+                   @discriminator("{member}")
+                   union Rule switch(long) {{ case 1: Alias item; }};"#
+            );
+            let error = generate_from_source(target, &source, HashMap::new())
+                .err()
+                .expect("unrepresentable discriminator")
+                .to_string();
+            for hint in [target, "Rule", member, reason] {
+                assert!(error.contains(hint), "{source}: {error}");
+            }
+        }
+    }
 }

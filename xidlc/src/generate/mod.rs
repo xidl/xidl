@@ -36,7 +36,7 @@ pub(crate) mod versioning;
 pub use xidl_parser::hir::render_const_expr;
 
 use xidl_parser::pipeline::{ProjectedHir, VersionedProjection};
-use xidl_parser::semantic::wire_shape::{WireRequirement, WireShapes};
+use xidl_parser::semantic::wire_shape::{WireImports, WireRequirement};
 
 impl crate::jsonrpc::Plugin {
     fn wire_support(&self) -> &'static [WireRequirement] {
@@ -49,7 +49,11 @@ impl crate::jsonrpc::Plugin {
             | Self::Openapi
             | Self::Rust
             | Self::Axum
-            | Self::RustJsonRpc => &[WireRequirement::InternalTag, WireRequirement::ClosedObject],
+            | Self::RustJsonRpc
+            | Self::Typescript
+            | Self::TypescriptRest => {
+                &[WireRequirement::InternalTag, WireRequirement::ClosedObject]
+            }
             _ => &[],
         }
     }
@@ -57,19 +61,35 @@ impl crate::jsonrpc::Plugin {
     pub(crate) fn validate_wire_shapes(
         &self,
         projections: &[VersionedProjection],
+        props: &xidl_parser::hir::ParserProperties,
     ) -> crate::error::IdlcResult<()> {
         let supported = self.wire_support();
+        let imports = if matches!(self, Self::Typescript | Self::TypescriptRest) {
+            WireImports::from_properties(props)?
+        } else {
+            WireImports::default()
+        };
         for projection in projections {
             let spec = match &projection.hir {
                 ProjectedHir::Rpc(spec) => spec,
                 ProjectedHir::Http(doc) => &doc.spec,
                 ProjectedHir::JsonRpc(doc) => &doc.spec,
             };
-            let shapes = WireShapes::new(spec);
-            if let Some((path, requirement)) = shapes
-                .requirements()
-                .find(|(_, requirement)| !supported.contains(requirement))
-            {
+            let shapes = imports.shapes(spec);
+            for (path, requirement) in shapes.requirements() {
+                if supported.contains(&requirement) {
+                    #[cfg(feature = "gen-typescript")]
+                    if requirement == WireRequirement::InternalTag
+                        && matches!(self, Self::Typescript | Self::TypescriptRest)
+                    {
+                        typescript::TypescriptCodegen::validate_tag(
+                            self.canonical_name(),
+                            path,
+                            &shapes,
+                        )?;
+                    }
+                    continue;
+                }
                 let annotation = match requirement {
                     WireRequirement::ClosedObject => "@final (or @extensibility(FINAL))",
                     WireRequirement::InternalTag => "@discriminator",

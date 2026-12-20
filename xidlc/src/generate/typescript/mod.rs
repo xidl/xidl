@@ -2,6 +2,7 @@ pub(crate) mod definition;
 mod render;
 mod renderer;
 mod spec;
+mod wire;
 
 use crate::error::IdlcResult;
 use crate::jsonrpc::Artifact;

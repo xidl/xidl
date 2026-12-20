@@ -1,9 +1,9 @@
 pub(crate) mod annotations;
 pub(crate) mod contexts;
+mod file_bindings;
 mod module_render;
 pub(crate) mod names;
 mod output;
-mod root_imports;
 mod struct_fields;
 pub(crate) mod type_expr;
 mod type_render;

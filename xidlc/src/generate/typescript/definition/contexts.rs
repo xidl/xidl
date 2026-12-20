@@ -24,6 +24,7 @@ pub(crate) struct TypesFileContext {
     pub(crate) root_import: bool,
     pub(crate) file_stem: String,
     pub(crate) has_bounded_string: bool,
+    pub(crate) has_internal_tag: bool,
 }
 
 #[derive(Serialize)]
@@ -40,9 +41,16 @@ pub(crate) enum TsType {
     ScopedName(String),
     Sequence(Box<TsType>),
     Map(Box<TsType>),
-    Template { ident: String, args: Vec<TsType> },
+    Template {
+        ident: String,
+        args: Vec<TsType>,
+    },
     InlineStruct(Vec<FieldTypeContext>),
     InlineEnum(Vec<String>),
+    Tagged {
+        member: String,
+        case: Box<TaggedCase<TsType>>,
+    },
     Union(Vec<TsType>),
     Any,
     Void,
@@ -51,6 +59,12 @@ pub(crate) enum TsType {
 }
 
 /// Whether a schema position may coerce text into the declared type.
+#[derive(Serialize, Clone)]
+pub(crate) struct TaggedCase<T> {
+    pub(crate) labels: Vec<String>,
+    pub(crate) payload: T,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum ZodCoercion {
     Strict,
@@ -102,7 +116,14 @@ pub(crate) enum ZodSchema {
         value: Box<ZodSchema>,
         maximum: Option<i64>,
     },
-    Object(Vec<FieldZodContext>),
+    Object {
+        fields: Vec<FieldZodContext>,
+        is_final: bool,
+    },
+    DiscriminatedUnion {
+        member: String,
+        cases: Vec<TaggedCase<ZodSchema>>,
+    },
     Enum(Vec<String>),
     Union(Vec<ZodSchema>),
     Custom(TsType),
@@ -145,7 +166,10 @@ impl ZodSchema {
             Self::Record { key, value, .. } => {
                 key.as_deref().is_some_and(Self::uses_bounded_string) || value.uses_bounded_string()
             }
-            Self::Object(fields) => fields
+            Self::DiscriminatedUnion { cases, .. } => {
+                cases.iter().any(|case| case.payload.uses_bounded_string())
+            }
+            Self::Object { fields, .. } => fields
                 .iter()
                 .any(|field| field.schema.uses_bounded_string()),
             Self::Union(variants) => variants.iter().any(Self::uses_bounded_string),
@@ -200,6 +224,7 @@ pub(crate) struct StructTypeContext {
 
 #[derive(Serialize)]
 pub(crate) struct StructZodContext {
+    pub(crate) is_final: bool,
     pub(crate) ident: String,
     pub(crate) schema_name: String,
     pub(crate) fields: Vec<FieldZodContext>,
@@ -230,16 +255,6 @@ pub(crate) struct UnionTypeContext {
 }
 
 #[derive(Serialize)]
-pub(crate) struct UnionZodContext {
-    pub(crate) ident: String,
-    pub(crate) schema_name: String,
-    pub(crate) variants: Vec<ZodSchema>,
-    pub(crate) recursive: bool,
-    pub(crate) type_path: String,
-    pub(crate) file_stem: String,
-}
-
-#[derive(Serialize)]
 pub(crate) struct TypedefTypeContext {
     pub(crate) name: String,
     pub(crate) type_expr: TsType,
@@ -247,8 +262,7 @@ pub(crate) struct TypedefTypeContext {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TypedefZodContext {
-    pub(crate) name: String,
+pub(crate) struct NamedSchemaContext {
     pub(crate) schema_name: String,
     pub(crate) schema_expr: ZodSchema,
     pub(crate) recursive: bool,

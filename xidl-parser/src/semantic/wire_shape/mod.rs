@@ -115,6 +115,14 @@ impl<'a> WireShapes<'a> {
         }
     }
 
+    /// Finds the resolved union declaration at a projected path.
+    pub fn union(&self, path: &str) -> Option<&'a UnionDef> {
+        match self.declarations.get(path)?.as_ref()? {
+            Declaration::Constructed(ConstrTypeDcl::UnionDef(def)) => Some(def),
+            _ => None,
+        }
+    }
+
     /// Enumerates the opted-in behaviors by fully qualified declaration name.
     pub fn requirements(&self) -> impl Iterator<Item = (&str, WireRequirement)> {
         self.declarations.iter().filter_map(|(path, declaration)| {

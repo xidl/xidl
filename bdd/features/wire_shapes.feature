@@ -12,3 +12,7 @@ Feature: Internally tagged unions and closed structs
   Scenario: Rust decodes the tagged samples
     When I generate Rust models for the tagged union
     Then Rust applies the tagged field and integer rules
+
+  Scenario: TypeScript decodes the tagged samples
+    When I generate TypeScript models for the tagged union
+    Then TypeScript applies the tagged field and integer rules

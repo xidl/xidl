@@ -36,6 +36,8 @@ The important outputs are:
 - `api.server.ts` when server generation is enabled.
 - Shared TypeScript model, interface, and Zod schema files used by both sides.
 
+Both TypeScript targets reject [discriminator keys](/docs/annotations/wire/#internally-tagged-unions-and-closed-structs) inherited from JavaScript `Object.prototype`, such as `constructor` and `__proto__`, because Zod cannot reliably select those cases.
+
 ## Install the Runtime
 
 ```bash

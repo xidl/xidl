@@ -22,6 +22,10 @@ export function isObjectSchema(schema: any): boolean {
   return defTypeOf(schema) === 'object' && shapeOf(schema) !== undefined;
 }
 
+export function isStrictObject(schema: XidlSchema): boolean {
+  return defTypeOf(defOf(schema)?.catchall) === 'never';
+}
+
 export function isArraySchema(schema: any): boolean {
   return defTypeOf(schema) === 'array';
 }
@@ -33,6 +37,12 @@ export function unwrapSchema(schema: XidlSchema): any {
 
     if (typeof current?.unwrap === 'function') {
       current = current.unwrap();
+    } else if (
+      defTypeOf(current) === 'pipe' &&
+      defTypeOf(defOf(current).in) === 'optional'
+    ) {
+      // Generated optional fields normalize null to undefined after decoding.
+      current = defOf(current).in;
     } else if (defOf(current)?.innerType) {
       current = defOf(current).innerType;
     } else {

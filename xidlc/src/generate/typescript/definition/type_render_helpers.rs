@@ -3,7 +3,7 @@ use crate::generate::typescript::definition::contexts::TsRenderCtx;
 use crate::generate::utils::doc_lines_from_annotations;
 use xidl_parser::hir;
 
-use super::contexts::{TsType, TypedefTypeContext, TypedefZodContext, ZodSchema};
+use super::contexts::{NamedSchemaContext, TsType, TypedefTypeContext, ZodSchema};
 use super::names::ts_ident;
 use super::output::TsRenderOutput;
 
@@ -22,10 +22,9 @@ pub(crate) fn render_native(
         },
     )?);
     out.zod.push(ctx.renderer.render_template(
-        "typedef.zod.ts.j2",
-        &TypedefZodContext {
-            schema_name: name.clone(),
-            name,
+        "schema.zod.ts.j2",
+        &NamedSchemaContext {
+            schema_name: name,
             schema_expr: ZodSchema::Any,
             recursive: false,
             type_path: String::new(),
@@ -47,10 +46,9 @@ pub(crate) fn render_bit_number(ident: &str, ctx: &TsRenderCtx<'_>) -> IdlcResul
             },
         )?],
         zod: vec![ctx.renderer.render_template(
-            "typedef.zod.ts.j2",
-            &TypedefZodContext {
-                schema_name: name.clone(),
-                name,
+            "schema.zod.ts.j2",
+            &NamedSchemaContext {
+                schema_name: name,
                 schema_expr: ZodSchema::Primitive("number().int()".into()),
                 recursive: false,
                 type_path: String::new(),

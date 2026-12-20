@@ -154,17 +154,28 @@ def decode_samples(directory, command, samples):
     return outcomes
 
 
+def prepare_probe(directory, language):
+    manifest, placeholder, dependency = {
+        "rust": ("Cargo.toml", "{{RUST_XIDL_RUST_PATH}}", "crates/xidl-rust"),
+        "ts": (
+            "package.json",
+            "{{TS_XIDL_TYPESCRIPT_CODEC_PATH}}",
+            "typescript/xidl-typescript-codec",
+        ),
+    }[language]
+    package = directory / language
+    shutil.copytree(ROOT / "bdd/boilerplate/wire_shapes" / language, package)
+    path = package / manifest
+    path.write_text(
+        path.read_text().replace(placeholder, (ROOT / dependency).as_posix())
+    )
+    return package
+
+
 @when("I generate Rust models for the tagged union")
 def generate_tagged_rust(context):
     context.temp_dir = tempfile.mkdtemp()
-    package = Path(context.temp_dir) / "rust"
-    shutil.copytree(ROOT / "bdd/boilerplate/wire_shapes/rust", package)
-    manifest = package / "Cargo.toml"
-    manifest.write_text(
-        manifest.read_text().replace(
-            "{{RUST_XIDL_RUST_PATH}}", (ROOT / "crates/xidl-rust").as_posix()
-        )
-    )
+    package = prepare_probe(Path(context.temp_dir), "rust")
     source = SHAPES / "probe.idl"
     generate(source, "rust", package / "src")
 
@@ -185,3 +196,33 @@ def compare_tagged_rust(context):
         expected,
     )
     assert verdicts == expected, f"Rust verdicts: {verdicts}"
+
+
+@when("I generate TypeScript models for the tagged union")
+def generate_tagged_ts(context):
+    context.temp_dir = tempfile.mkdtemp()
+    package = prepare_probe(Path(context.temp_dir), "ts")
+    source = SHAPES / "probe.idl"
+    generate(source, "typescript", package)
+    subprocess.run(
+        ["npm", "install", "--ignore-scripts"], cwd=package, check=True, timeout=120
+    )
+    subprocess.run(
+        ["node", "node_modules/typescript/bin/tsc", "--noEmit"],
+        cwd=package,
+        check=True,
+        timeout=120,
+    )
+
+
+@then("TypeScript applies the tagged field and integer rules")
+def compare_tagged_ts(context):
+    expected = sample_verdicts(SHAPES / "samples")
+    # JSON.parse rounds uint64::MAX to 2**64. The adjacent representable value remains valid.
+    expected[SHAPES / "samples/valid/extremes.json"] = False
+    verdicts = decode_samples(
+        Path(context.temp_dir) / "ts",
+        ["node", "--import", "tsx", "decode.ts"],
+        expected,
+    )
+    assert verdicts == expected, f"TypeScript verdicts: {verdicts}"

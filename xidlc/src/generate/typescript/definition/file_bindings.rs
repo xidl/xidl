@@ -1,20 +1,22 @@
-//! File-level namespace bindings for absolute IDL references.
+//! File-level bindings needed by the TypeScript model and its Zod schemas.
 
 use xidl_parser::hir;
+use xidl_parser::semantic::wire_shape::UnionLayout;
 
-/// Root namespace bindings needed by the rendered model files.
+/// Root namespace imports and helpers for one generated unit.
 #[derive(Default)]
-pub(super) struct RootImports {
-    pub(super) types: bool,
-    pub(super) zod: bool,
+pub(super) struct FileBindings {
+    pub(super) types_root: bool,
+    pub(super) zod_root: bool,
+    pub(super) has_internal_tag: bool,
 }
 
-impl RootImports {
+impl FileBindings {
     /// Inspects only declarations emitted by the model renderer.
     pub(super) fn collect(spec: &hir::Specification) -> Self {
-        let mut imports = Self::default();
-        imports.definitions(&spec.0);
-        imports
+        let mut bindings = Self::default();
+        bindings.definitions(&spec.0);
+        bindings
     }
 
     fn definitions(&mut self, definitions: &[hir::Definition]) {
@@ -44,16 +46,18 @@ impl RootImports {
         match constr {
             hir::ConstrTypeDcl::StructDcl(value) => {
                 self.members(&value.member);
-                self.types |= value.parent.iter().any(|name| name.is_root);
+                self.types_root |= value.parent.iter().any(|name| name.is_root);
                 let inherited = value
                     .inherited
                     .iter()
                     .filter(|member| !hir::is_skipped(&member.annotations))
                     .any(|member| Self::ty(&member.ty));
-                self.zod |= inherited;
-                self.types |= inline && inherited;
+                self.zod_root |= inherited;
+                self.types_root |= inline && inherited;
             }
             hir::ConstrTypeDcl::UnionDef(value) => {
+                self.has_internal_tag |=
+                    matches!(value.wire_layout(), UnionLayout::Internal { .. });
                 for case in &value.case {
                     match &case.element.ty {
                         hir::ElementSpecTy::TypeSpec(ty) => self.reference(Self::ty(ty)),
@@ -75,8 +79,8 @@ impl RootImports {
     }
 
     fn reference(&mut self, rooted: bool) {
-        self.types |= rooted;
-        self.zod |= rooted;
+        self.types_root |= rooted;
+        self.zod_root |= rooted;
     }
 
     fn ty(ty: &hir::TypeSpec) -> bool {

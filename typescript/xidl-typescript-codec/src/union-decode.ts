@@ -1,3 +1,5 @@
+import { getMeta } from './metadata.js';
+import { defOf, defTypeOf, shapeOf, unwrapSchema } from './schema-structure.js';
 import type { XidlSchema } from './types.js';
 
 type ValidationError = { issues: readonly unknown[] };
@@ -7,63 +9,65 @@ type UnionOption = XidlSchema & {
   ): { success: true } | { success: false; error: ValidationError };
 };
 
-export type WireDecode = (value: unknown, schema: XidlSchema) => unknown;
-export type UnionDecoder = (
-  value: unknown,
-  options: readonly UnionOption[],
-  decode: WireDecode,
-) => unknown;
-
-/** A successful wire decode or a rejection returned by a union schema. */
+/** A successful wire decode or an expected validation failure. */
 export type WireDecodeResult =
   | { ok: true; value: unknown }
   | { ok: false; issues: readonly unknown[] };
 
-class UnionRejection {
+/** Only failures created by the codec may be reported as invalid input. */
+export class WireRejection {
   constructor(readonly error: ValidationError) {}
 }
 
-function selectUnion(
+// A tagged union must never execute another case's conversions or hide the
+// selected case's validation error. Other unions still try options in order.
+export function unionOptions(
   value: unknown,
-  options: readonly UnionOption[],
-  decode: WireDecode,
-  continueAfter: (error: unknown) => unknown,
-): unknown {
-  let failure: unknown;
+  schema: XidlSchema,
+): readonly UnionOption[] {
+  const { discriminator, options } = defOf(schema);
+  if (!discriminator || !value || typeof value !== 'object') return options;
+  const tag = Object.hasOwn(value, discriminator)
+    ? Reflect.get(value, discriminator)
+    : undefined;
   for (const option of options) {
+    const field = shapeOf(unwrapSchema(option))?.[discriminator];
+    const kind = defTypeOf(field);
+    if ((kind !== 'enum' && kind !== 'literal') || getMeta(field)?.name)
+      return options;
+    if (field.safeParse(tag).success) return [option];
+  }
+  return [];
+}
+
+export function deserializeUnion(
+  value: unknown,
+  schema: UnionOption,
+  decode: (input: unknown, schema: XidlSchema) => unknown,
+): unknown {
+  let failure: WireRejection | undefined;
+  for (const option of unionOptions(value, schema)) {
     try {
       const candidate = decode(value, option);
       const parsed = option.safeParse(candidate);
       if (parsed.success) return candidate;
-      failure = new UnionRejection(parsed.error);
+      failure = new WireRejection(parsed.error);
     } catch (error) {
-      failure = continueAfter(error);
+      if (!(error instanceof WireRejection)) throw error;
+      failure = error;
     }
   }
-  throw failure;
+  if (failure) throw failure;
+  // No option owns this tag. Let Zod produce the discriminator issue.
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new WireRejection(parsed.error);
+  return value;
 }
 
-export const deserializeUnion: UnionDecoder = (value, options, decode) => {
+export function unwrapWireDecode(decode: () => unknown): unknown {
   try {
-    return selectUnion(value, options, decode, error => error);
+    return decode();
   } catch (error) {
-    throw error instanceof UnionRejection ? error.error : error;
-  }
-};
-
-export const decodeRequestUnion: UnionDecoder = (value, options, decode) =>
-  selectUnion(value, options, decode, error => {
-    if (error instanceof UnionRejection) return error;
-    throw error;
-  });
-
-export function captureWireDecode(decode: () => unknown): WireDecodeResult {
-  try {
-    return { ok: true, value: decode() };
-  } catch (error) {
-    if (error instanceof UnionRejection) {
-      return { issues: error.error.issues, ok: false };
-    }
-    throw error;
+    throw error instanceof WireRejection ? error.error : error;
   }
 }

@@ -4,9 +4,9 @@ use xidl_parser::hir;
 
 use super::annotations::ts_doc_lines;
 use super::contexts::{ModuleContext, TsRenderCtx, TypesFileContext};
+use super::file_bindings::FileBindings;
 use super::names::{indent_block, ts_ident};
 use super::output::TsRenderOutput;
-use super::root_imports::RootImports;
 use super::type_render::{render_constr_type, render_exception, render_type_dcl};
 
 pub(crate) fn render_typescript(
@@ -41,7 +41,7 @@ impl TsGenerator {
         };
         let blocks = render_module_body(&spec.0, &[], &ctx)?;
         let imports = renderer.imported_units();
-        let roots = RootImports::collect(spec);
+        let bindings = FileBindings::collect(spec);
         let has_bounded_string = blocks
             .zod
             .iter()
@@ -52,9 +52,10 @@ impl TsGenerator {
                 blocks: blocks.types,
                 imports: imports.clone(),
                 import_suffix: String::new(),
-                root_import: roots.types,
+                root_import: bindings.types_root,
                 file_stem: self.file_stem.clone(),
                 has_bounded_string: false,
+                has_internal_tag: false,
             },
         )?;
         let zod = renderer.render_template(
@@ -63,9 +64,10 @@ impl TsGenerator {
                 blocks: blocks.zod,
                 imports,
                 import_suffix: ".zod".to_string(),
-                root_import: roots.zod,
+                root_import: bindings.zod_root,
                 file_stem: self.file_stem.clone(),
                 has_bounded_string,
+                has_internal_tag: bindings.has_internal_tag,
             },
         )?;
         Ok(TypescriptRenderOutput { types, zod })

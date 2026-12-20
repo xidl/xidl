@@ -5,8 +5,8 @@ use crate::generate::typescript::definition::contexts::TsRenderCtx;
 use xidl_parser::hir;
 
 use super::contexts::{
-    EnumTypeContext, EnumZodContext, FieldTypeContext, FieldZodContext, StructTypeContext,
-    StructZodContext, TypedefTypeContext, TypedefZodContext, UnionTypeContext, UnionZodContext,
+    EnumTypeContext, EnumZodContext, FieldTypeContext, FieldZodContext, NamedSchemaContext,
+    StructTypeContext, StructZodContext, TypedefTypeContext, UnionTypeContext,
 };
 use super::names::{declarator_name, ts_ident};
 use super::output::TsRenderOutput;
@@ -82,7 +82,8 @@ fn render_typedefs(
                 ts_type_for_decl(spec, decl, module_path, TypeRefTarget::Types)
             }
             hir::TypedefType::ConstrTypeDcl(constr) => {
-                let base = ts_type_for_constr_inline(constr, module_path, TypeRefTarget::Types);
+                let base =
+                    ts_type_for_constr_inline(constr, module_path, TypeRefTarget::Types, None);
                 apply_array_ts(base, decl)
             }
         };
@@ -97,15 +98,14 @@ fn render_typedefs(
         let schema_expr = match &typedef.ty {
             hir::TypedefType::TypeSpec(spec) => zod_schema_for_decl(spec, decl, module_path),
             hir::TypedefType::ConstrTypeDcl(constr) => {
-                let base = zod_schema_for_constr_inline(constr, module_path);
+                let base = zod_schema_for_constr_inline(constr, module_path, None);
                 apply_array_zod(base, decl)
             }
         };
         out.zod.push(ctx.renderer.render_template(
-            "typedef.zod.ts.j2",
-            &TypedefZodContext {
-                schema_name: name.clone(), // Template will add 'Schema' suffix
-                name,
+            "schema.zod.ts.j2",
+            &NamedSchemaContext {
+                schema_name: name,
                 schema_expr,
                 recursive: is_recursive(ctx, module_path, declarator_name(decl)),
                 type_path: type_path(module_path, declarator_name(decl)),
@@ -164,6 +164,7 @@ fn render_struct(
     let zod = ctx.renderer.render_template(
         "struct.zod.ts.j2",
         &StructZodContext {
+            is_final: def.is_final(),
             schema_name: ident.clone(), // Template will add 'Schema' suffix
             ident,
             fields: wire_fields
@@ -242,7 +243,7 @@ fn render_union(
         module_path,
     };
     let variants = projection.types(TypeRefTarget::Types);
-    let schema_variants = projection.schemas();
+    let schema_expr = projection.schema();
     Ok(TsRenderOutput {
         types: vec![ctx.renderer.render_template(
             "union.d.ts.j2",
@@ -253,12 +254,11 @@ fn render_union(
             },
         )?],
         zod: vec![ctx.renderer.render_template(
-            "union.zod.ts.j2",
-            &UnionZodContext {
-                schema_name: ident.clone(), // Template will add 'Schema' suffix
-                ident,
-                variants: schema_variants,
+            "schema.zod.ts.j2",
+            &NamedSchemaContext {
+                schema_name: ident,
                 recursive: is_recursive(ctx, module_path, &def.ident),
+                schema_expr,
                 type_path: type_path(module_path, &def.ident),
                 file_stem: ctx.file_stem.to_string(),
             },

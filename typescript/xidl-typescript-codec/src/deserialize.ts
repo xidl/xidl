@@ -1,156 +1,127 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: JSON deserialization must handle arbitrary wire structures.
+import { z } from 'zod';
 import { getMeta } from './metadata.js';
 import { setJsonProperty, transformRecordValues } from './object-utils.js';
 import {
-  defOf,
   defTypeOf,
   elementOf,
   isArraySchema,
   isObjectSchema,
+  isStrictObject,
   shapeOf,
   unwrapSchema,
 } from './schema-structure.js';
 import type { XidlSchema } from './types.js';
 import {
-  captureWireDecode,
-  decodeRequestUnion,
   deserializeUnion,
-  type UnionDecoder,
-  type WireDecode,
+  unwrapWireDecode,
   type WireDecodeResult,
+  WireRejection,
 } from './union-decode.js';
 
-function decodeZodObject(
-  jsonObj: any,
-  schema: XidlSchema,
-  decode: WireDecode,
-): any {
-  if (jsonObj === null || typeof jsonObj !== 'object') {
-    return jsonObj;
-  }
+function decodeZodObject(input: unknown, schema: XidlSchema): unknown {
+  if (input === null || typeof input !== 'object' || Array.isArray(input))
+    return input;
+  const jsonObj = input as Record<string, unknown>;
 
-  const result: Record<string, any> = {};
-  const matchedKeys = new Set<string>();
-  const catchAllFields: { key: string; fieldSchema: XidlSchema }[] = [];
-
-  const shape = shapeOf(schema) ?? {};
-  for (const key in shape) {
-    const fieldSchema = shape[key] as XidlSchema;
-    const meta = getMeta(fieldSchema) || {};
-    if (meta.ignore) continue;
-
-    const unwrapped = unwrapSchema(fieldSchema);
-    if (meta.flatten) {
-      if (isObjectSchema(unwrapped)) {
-        setJsonProperty(
-          result,
-          key,
-          decodeZodObject(jsonObj, unwrapped, decode),
-        );
-        for (const matchedKey of getExpectedJsonKeys(unwrapped)) {
-          matchedKeys.add(matchedKey);
+  // Promoted fields share one wire object. Defer its collector until every
+  // declared key (including siblings and the discriminator) has been visited.
+  const matched = new Set<string>();
+  let collect: ((extra: Record<string, unknown>) => void) | undefined;
+  function visit(object: XidlSchema): Record<string, unknown> {
+    const result: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(shapeOf(object) ?? {})) {
+      const meta = getMeta(field);
+      if (meta?.ignore) continue;
+      if (meta?.flatten) {
+        const inner = unwrapSchema(field);
+        if (isObjectSchema(inner)) {
+          setJsonProperty(result, key, visit(inner));
+        } else {
+          if (collect) {
+            throw new Error(
+              'At most one catch-all flatten field is allowed per object.',
+            );
+          }
+          collect = extra =>
+            setJsonProperty(result, key, decodeValue(extra, field));
         }
-      } else {
-        catchAllFields.push({ fieldSchema, key });
+        continue;
       }
-    } else {
-      const inKey = meta.name || key;
-      const value = Object.hasOwn(jsonObj, inKey) ? jsonObj[inKey] : undefined;
-      if (value !== undefined) {
-        setJsonProperty(result, key, decode(value, fieldSchema));
-        matchedKeys.add(inKey);
-      }
-    }
-  }
-
-  if (catchAllFields.length > 1) {
-    throw new Error(
-      'At most one catch-all flatten field is allowed per object.',
-    );
-  }
-
-  if (catchAllFields.length === 1) {
-    const { key, fieldSchema } = catchAllFields[0] as {
-      key: string;
-      fieldSchema: XidlSchema;
-    };
-    const catchAllObj: Record<string, any> = {};
-    for (const [wireKey, value] of Object.entries(jsonObj)) {
-      if (!matchedKeys.has(wireKey)) {
-        setJsonProperty(catchAllObj, wireKey, value);
+      const wireKey = meta?.name || key;
+      if (Object.hasOwn(jsonObj, wireKey)) {
+        matched.add(wireKey);
+        const value = jsonObj[wireKey];
+        if (value !== undefined)
+          setJsonProperty(result, key, decodeValue(value, field));
       }
     }
-    setJsonProperty(result, key, decode(catchAllObj, fieldSchema));
+    return result;
   }
 
+  const result = visit(schema);
+  if (collect || isStrictObject(schema)) {
+    const keys = Object.keys(jsonObj).filter(key => !matched.has(key));
+    if (collect) {
+      collect(Object.fromEntries(keys.map(key => [key, jsonObj[key]])));
+    } else if (keys.length) {
+      throw new WireRejection(
+        new z.ZodError([
+          {
+            code: 'unrecognized_keys',
+            keys,
+            message: `Unrecognized wire keys: ${keys.join(', ')}`,
+            path: [],
+          },
+        ]),
+      );
+    }
+  }
   return result;
 }
 
-function decodeValue(
-  value: any,
-  schema: XidlSchema,
-  decode: WireDecode,
-  decodeUnion: UnionDecoder,
-): any {
+function decodeValue(value: unknown, schema: XidlSchema): unknown {
   if (value === null || value === undefined) return value;
   const unwrapped = unwrapSchema(schema);
 
   if (isObjectSchema(unwrapped)) {
-    return decodeZodObject(value, unwrapped, decode);
+    return decodeZodObject(value, unwrapped);
   }
   if (isArraySchema(unwrapped)) {
     if (!Array.isArray(value)) return value;
     const elementSchema = elementOf(unwrapped) as XidlSchema;
-    return value.map(item => decode(item, elementSchema));
+    return value.map(item => decodeValue(item, elementSchema));
   }
   if (defTypeOf(unwrapped) === 'record') {
-    return transformRecordValues(value, unwrapped, decode);
+    return transformRecordValues(value, unwrapped, decodeValue);
   }
   if (defTypeOf(unwrapped) === 'union') {
-    return decodeUnion(value, defOf(unwrapped).options, decode);
+    return deserializeUnion(value, unwrapped, decodeValue);
   }
-
   return value;
 }
 
 /** Deserialize JSON into a Zod object using attached {@link XidlJsonMeta}. */
 export function deserializeZodObject(jsonObj: any, schema: XidlSchema): any {
-  return decodeZodObject(jsonObj, schema, deserialize);
+  return unwrapWireDecode(() => decodeZodObject(jsonObj, schema));
 }
 
 /** Deserialize a value using attached {@link XidlJsonMeta}. */
 export function deserialize(value: any, schema: XidlSchema): any {
-  return decodeValue(value, schema, deserialize, deserializeUnion);
+  return unwrapWireDecode(() => decodeValue(value, schema));
 }
 
-/** Decode a wire value, reporting union validation rejections and propagating exceptions. */
+/** Report expected wire rejections while propagating programmer exceptions. */
 export function tryDeserialize(
   value: unknown,
   schema: XidlSchema,
 ): WireDecodeResult {
-  const decode: WireDecode = (input, inputSchema) =>
-    decodeValue(input, inputSchema, decode, decodeRequestUnion);
-  return captureWireDecode(() => decode(value, schema));
-}
-
-function getExpectedJsonKeys(schema: XidlSchema): Set<string> {
-  const keys = new Set<string>();
-  const shape = shapeOf(schema) ?? {};
-  for (const key in shape) {
-    const fieldSchema = shape[key] as XidlSchema;
-    const meta = getMeta(fieldSchema) || {};
-    if (meta.ignore) continue;
-
-    const unwrapped = unwrapSchema(fieldSchema);
-    if (meta.flatten) {
-      if (isObjectSchema(unwrapped)) {
-        for (const nestedKey of getExpectedJsonKeys(unwrapped)) {
-          keys.add(nestedKey);
-        }
-      }
-    } else {
-      keys.add(meta.name || key);
+  try {
+    return { ok: true, value: decodeValue(value, schema) };
+  } catch (error) {
+    if (error instanceof WireRejection) {
+      return { issues: error.error.issues, ok: false };
     }
+    throw error;
   }
-  return keys;
 }

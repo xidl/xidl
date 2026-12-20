@@ -169,10 +169,14 @@ The enclosing struct decides whether to accept additional keys. A nested
 struct keeps its own rule. A closed struct cannot collect extra keys in
 a flattened map.
 
-OpenAPI, Rust, Rust Axum and Rust JSON-RPC
-support these annotations. Plain Rust models with closed structs require
+OpenAPI, Rust, Rust Axum, Rust JSON-RPC,
+TypeScript and TypeScript REST support these annotations. Plain Rust models with closed structs require
 `xidl-rust`. The Axum and JSON-RPC runtimes re-export the same decoder.
-Other wire generators currently report an unsupported shape before writing files.
+In TypeScript, an internal tag must also be distinct from the case's model
+properties, including renamed members and the field holding a flattened object.
+The codec checks wire names before Zod parses the model. Direct Zod parsing
+checks model properties. Other wire generators currently report an unsupported
+shape before writing files.
 
 ## `@omitempty`
 
