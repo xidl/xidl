@@ -40,6 +40,7 @@ func (*ledger) ExportRows(ctx context.Context, req *LedgerExportRowsRequest, str
 func (*ledger) ImportRows(ctx context.Context, input *xidlgohttp.ClientStreamReader[LedgerImportRowsRequest]) (*LedgerImportRowsResponse, error) {
 	ids := map[string]bool{}
 	total := int32(0)
+	var rejected error
 	for {
 		value, err := input.Read()
 		if errors.Is(err, io.EOF) {
@@ -48,12 +49,19 @@ func (*ledger) ImportRows(ctx context.Context, input *xidlgohttp.ClientStreamRea
 		if err != nil {
 			return nil, xidlgohttp.NewHttpError(400, err.Error())
 		}
+		if rejected != nil {
+			continue
+		}
 		row := value.Row
 		if ids[row.Id] || row.Quantity < 0 {
-			return nil, conflict(row.Id, "duplicate or negative quantity")
+			rejected = conflict(row.Id, "duplicate or negative quantity")
+			continue
 		}
 		ids[row.Id] = true
 		total += row.Quantity
+	}
+	if rejected != nil {
+		return nil, rejected
 	}
 	return &LedgerImportRowsResponse{Return: ImportResult{Accepted: int32(len(ids)), Total: total}}, nil
 }

@@ -22,15 +22,19 @@ const service: Ledger = {
   async import_rows(stream: AsyncIterable<LedgerImportRowsRequest>) {
     const ids = new Set<string>();
     let total = 0;
+    let conflict: Conflict | undefined;
     for await (const { row } of stream) {
+      if (conflict) continue;
       if (row.quantity < 0 || ids.has(row.id)) {
-        throw new Conflict({
+        conflict = new Conflict({
           detail: { job: row.id, reason: 'duplicate or negative quantity' },
         });
+        continue;
       }
       ids.add(row.id);
       total += row.quantity;
     }
+    if (conflict) throw conflict;
     return { accepted: ids.size, total };
   },
 };
