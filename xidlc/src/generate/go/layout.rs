@@ -90,16 +90,15 @@ impl GoFile {
             )));
         }
         let directory = layout.directory(unit);
-        let raw = directory
-            .as_deref()
-            .and_then(|dir| dir.rsplit('/').next())
-            .or(explicit)
-            .unwrap_or(fallback);
+        let stem = unit.strip_suffix(".idl").unwrap_or(unit);
+        let (raw, manifest_root) = match directory.as_deref() {
+            // Validate the original stem before using its normalized directory name.
+            Some(dir) if !unit.contains('/') => (stem, Some(dir)),
+            Some(dir) => (dir.rsplit('/').next().unwrap_or(dir), None),
+            None => (explicit.unwrap_or(fallback), None),
+        };
         let package = Self::checked_package_name(raw, input)?;
-        let mut stem = unit.strip_suffix(".idl").unwrap_or(unit).to_owned();
-        if let Some(dir) = directory
-            && !unit.contains('/')
-        {
+        let stem = if let Some(dir) = manifest_root {
             if let Some(name) = explicit {
                 let explicit_package = Self::checked_package_name(name, input)?;
                 if explicit_package != package {
@@ -108,8 +107,10 @@ impl GoFile {
                     )));
                 }
             }
-            stem = format!("{dir}/{stem}");
-        }
+            format!("{dir}/{stem}")
+        } else {
+            stem.to_owned()
+        };
         Ok(Self { package, stem })
     }
 
