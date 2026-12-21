@@ -3796,6 +3796,7 @@ dependencies = [
  "crown",
  "glob",
  "http",
+ "icu_properties",
  "include_dir",
  "indexmap",
  "insta",

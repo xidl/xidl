@@ -12,7 +12,7 @@ use xidl_parser::hir;
 
 #[allow(unused_imports)]
 pub(crate) use self::definition_names::{
-    go_capitalize, go_export_name, go_field_name, pointer_type,
+    go_capitalize, go_export_name, go_field_name, is_package_identifier, pointer_type,
 };
 #[allow(unused_imports)]
 pub(crate) use self::definition_support::{

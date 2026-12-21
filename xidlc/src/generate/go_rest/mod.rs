@@ -4,15 +4,14 @@ mod render;
 mod spec;
 
 use crate::error::{IdlcError, IdlcResult};
-use crate::generate::go::{GoImport, GoNames, GoPackages, GoScope};
-use crate::generate::utils::go_package_name;
+use crate::generate::go::{GoImport, GoNames, GoPackages, GoScope, checked_package_name};
 use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir};
 use crate::macros::hashmap;
 pub use render::GoRestRenderer;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
-use xidl_parser::hir::ParserProperties;
+use xidl_parser::hir::{self, ParserProperties};
 
 pub fn generate(
     rest_hir: xidl_parser::rest_hir::RestHirDocument,
@@ -28,18 +27,19 @@ pub fn generate(
     let unit_path = props
         .get(crate::units::UNIT_PATH_PROPERTY)
         .and_then(serde_json::Value::as_str);
-    let package = match unit_path.and_then(|path| path.rsplit_once('/')) {
+    let raw = match unit_path.and_then(|path| path.rsplit_once('/')) {
         Some((dir, _)) => {
             let name = dir.rsplit('/').next().unwrap_or(dir);
-            go_package_name(if name.is_empty() { stem } else { name })
+            if name.is_empty() { stem } else { name }
         }
-        None => rest_hir
-            .document
-            .package
-            .as_deref()
-            .map(go_package_name)
-            .unwrap_or_else(|| go_package_name(stem)),
+        None => match rest_hir.document.package.as_deref() {
+            Some(name) => name,
+            // REST metadata omits an empty pragma. Do not turn it into a file-stem default.
+            None if has_empty_package(&spec.0) => "",
+            None => stem,
+        },
     };
+    let package = checked_package_name(raw, input_path)?;
     let filename = match unit_path {
         Some(path) => format!("{}_http.go", path.trim_end_matches(".idl")),
         None => format!("{}_http.go", package),
@@ -79,6 +79,14 @@ pub fn generate(
     }
 
     Ok(artifacts)
+}
+
+fn has_empty_package(definitions: &[hir::Definition]) -> bool {
+    definitions.iter().any(|item| match item {
+        hir::Definition::Pragma(hir::Pragma::XidlcPackage(value)) => value.is_empty(),
+        hir::Definition::ModuleDcl(module) => has_empty_package(&module.definition),
+        _ => false,
+    })
 }
 
 pub(crate) struct GoRestCodegen;
