@@ -15,7 +15,7 @@ pub(crate) enum CollectionKind {
 
 impl RustRenderer {
     /// Selects the runtime providing bounded model containers for this target.
-    #[cfg(any(feature = "gen-rust-axum", feature = "gen-rust-axum-adapters"))]
+    #[cfg(feature = "gen-rust-axum")]
     pub(crate) fn with_runtime(mut self, runtime: &'static str) -> Self {
         self.runtime = Some(runtime);
         self.bounded_runtime = runtime;

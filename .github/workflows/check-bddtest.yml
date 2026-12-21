@@ -33,10 +33,6 @@ jobs:
             port-base: 19000
           - shard: rest-versioning-servers
             port-base: 20000
-          - shard: rest-versioning-adapters
-            port-base: 21000
-          - shard: rest-versioning-apps
-            port-base: 22000
           - shard: rest-versioning-http
             port-base: 23000
     steps:

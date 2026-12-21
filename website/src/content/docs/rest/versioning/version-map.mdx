@@ -33,3 +33,10 @@ This changes the meaning of an omitted change: equal endpoint shapes alone no
 longer hide a declaration replacement. Format 2 readers can distinguish that
 a declaration was replaced even if the projected shape looks identical, using
 the stable tokens.
+
+## External plugins
+
+External `xidlc` plugins that advertise `hir_kind = "http"` and
+`enable_metadata = true` receive `props.version_map` automatically through the
+standard plugin protocol. Community-maintained version adapter plugins live in
+[xidl/xidl-community](https://github.com/xidl/xidl-community).

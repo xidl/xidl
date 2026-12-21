@@ -1,22 +1,16 @@
 export { StreamInterruptedError, type XidlSchema } from 'xidl-typescript-codec';
-export type {
-  AdaptedRouterOptions,
-  AdapterDispatchOutcome,
-  AdapterOperationBinding,
-  BoundInterface,
-  OperationTable,
-  VersionedAdapterEntry,
-  VersionedAdapterRouterOptions,
-} from './adapted.ts';
 export {
-  createAdaptedRouter,
-  createVersionedAdapterRouter,
-  VersionProjectionError,
-} from './adapted.ts';
-export { ResponseValidationError, XidlServerError } from './error.ts';
+  RequestFailure,
+  ResponseValidationError,
+  XidlServerError,
+} from './error.ts';
 export { defineOperation } from './operation.ts';
 export { writeResponseBindings } from './response.ts';
-export { createRouter } from './router.ts';
+export {
+  type BoundOperation,
+  createBoundRouter,
+  createRouter,
+} from './router.ts';
 export type {
   Awaitable,
   BodyField,

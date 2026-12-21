@@ -1,4 +1,4 @@
-#![cfg(all(feature = "gen-rust-axum", feature = "gen-rust-axum-adapters"))]
+#![cfg(feature = "gen-rust-axum")]
 
 use std::{collections::HashMap, path::Path};
 
@@ -10,7 +10,7 @@ fn generate(target: &str, source: &str) -> String {
 }
 
 #[test]
-fn retired_alias_remains_available_to_adapters_in_head() {
+fn retired_alias_remains_available_in_head() {
     let source = r#"
 @version enum Versions { v1, v2, v3 };
 typedef string Reference;
@@ -27,8 +27,7 @@ interface Addresses {
 };
 "#;
     let models = generate("rust-axum", source);
-    let adapters = generate("rust-axum-adapters", source);
-    for version in ["v1", "v2", "v3"] {
+    for (version, has_reference) in [("v1", true), ("v2", true), ("v3", false)] {
         let module = models
             .split(&format!("pub mod {version} {{"))
             .nth(1)
@@ -40,15 +39,22 @@ interface Addresses {
             module.contains("pub type Reference = String;"),
             "{version} must retain the declared alias"
         );
+        if has_reference {
+            assert!(
+                module.contains("pub reference: Reference,"),
+                "{version} must retain Address.reference"
+            );
+            assert!(
+                module.contains("pub reference: Option<Reference>,"),
+                "{version} must retain Change.reference"
+            );
+        } else {
+            assert!(
+                !module.contains("pub reference:"),
+                "retired fields stay retired in {version}"
+            );
+        }
     }
-    let head = models.split("pub mod v3 {").nth(1).expect("Head models");
-    assert!(head.contains("pub type Reference = String;"));
-    assert!(
-        !head.contains("pub reference:"),
-        "retired fields stay retired"
-    );
-    assert!(adapters.contains("pub reference: Option<v3::Reference>"));
-    assert!(adapters.contains("V3(v3::Reference)"));
 }
 
 #[test]

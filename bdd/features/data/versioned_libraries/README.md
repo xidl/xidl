@@ -20,12 +20,9 @@ imported types use the complete `unit::version::module::Type` reference. The
 imported model fixes the consumer's shape; HTTP version selection remains
 application policy in `ts/imports.ts`.
 
-`version_inheritance.feature` runs the existing Head store, adapters, Hurl
-journey and independently selected Rust/TypeScript SDKs from these packages in
-both Chain and Route modes. The imported readers additionally verify that Head
-bytes fail the old response validator and that reads leave the business audit
-intact. No business implementation or Hurl journey is duplicated for the package
-layout.
+`xidlc/tests/versioned_libraries/` verifies that split packages and manifests
+generate byte-identical Rust Axum, TypeScript REST, and OpenAPI artifacts
+compared to the flat contract.
 
 The address evolution is inspired by Shopify's deprecated string `countryCode`
 and enum `countryCodeV2` in

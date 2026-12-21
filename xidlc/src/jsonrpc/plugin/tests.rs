@@ -33,7 +33,24 @@ fn test_plugin_from_str() {
         ("openapi", Plugin::Openapi),
         ("openrpc", Plugin::Openrpc),
         ("open-rpc", Plugin::Openrpc),
+        ("version_map", Plugin::VersionMap),
         ("version-map", Plugin::VersionMap),
+        (
+            "rust-axum-adapters",
+            Plugin::Custom("rust-axum-adapters".into()),
+        ),
+        (
+            "rust_axum_adapters",
+            Plugin::Custom("rust_axum_adapters".into()),
+        ),
+        (
+            "typescript-rest-adapters",
+            Plugin::Custom("typescript-rest-adapters".into()),
+        ),
+        (
+            "ts-rest-adapters",
+            Plugin::Custom("ts-rest-adapters".into()),
+        ),
         ("custom_plugin", Plugin::Custom("custom_plugin".into())),
     ];
 
@@ -42,4 +59,9 @@ fn test_plugin_from_str() {
         let plugin = Plugin::from(input);
         assert_eq!(plugin, expected);
     }
+
+    let custom = Plugin::from("rust-axum-adapters");
+    assert_eq!(custom.canonical_name(), "rust-axum-adapters");
+    assert_eq!(custom.cache_key(), "rust-axum-adapters");
+    assert_eq!(custom.default_client_server(), (false, true));
 }

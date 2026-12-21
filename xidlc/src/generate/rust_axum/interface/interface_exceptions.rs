@@ -99,7 +99,7 @@ impl RaisesContext {
         Ok(out)
     }
 
-    /// Names shared by ordinary errors and independent adapter match arms.
+    /// Names used by generated error match arms.
     pub(crate) fn variant_names(
         http_op: &HttpOperation,
         document: &xidl_parser::rest_hir::RestHirDocument,

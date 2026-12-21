@@ -11,7 +11,7 @@ presence. Current support is narrower than their names may suggest.
 
 | Annotation | Arguments | Current effect |
 | --- | --- | --- |
-| `@default(false)` | One value; `value = false` is also accepted | Preserves a declared default; struct version adapters recognize that a default was declared |
+| `@default(false)` | One value; `value = false` is also accepted | Preserves a declared default in HIR and `version-map` metadata |
 | `@range(min = 1, max = 100)` | Both named keys are required | Preserves range metadata |
 | `@min(1)` | One value, optionally named `value` | Preserves lower-bound metadata |
 | `@max(100)` | One value, optionally named `value` | Preserves upper-bound metadata |
@@ -35,31 +35,6 @@ A member can also declare a default with the IDL member syntax. When both
 forms occur, the member's HIR default accessor reads `@default` first. Use one
 form to keep the contract unambiguous.
 
-## Defaults in version adapters
-
-```idl
-@version
-enum Versions { v1, v2 };
-
-struct Settings {
-    string id;
-    @added(Versions::v2) @optional @default(false) boolean locked;
-};
-
-interface Configuration {
-    @post(path = "/settings")
-    Settings update(@body Settings settings);
-};
-```
-
-A default on a newly added request member does not decide what an old caller
-meant. The adapter plan requires the application's upcast hook to declare the
-implied value explicitly. A default for a new version and the behavior of an
-old version are separate facts. This prevents a change in a new default from
-silently changing an old contract. See the
-[API versioning guide](/rest/versioning/rust-adapters/) for the generated adapter
-interfaces and target boundaries.
-
 ## Bounded strings (`string<N>` / `wstring<N>`)
 
 ```idl
@@ -77,9 +52,9 @@ bounded strings produce unchanged output with no bounded-string runtime import.
 | Target | Generated representation | Enforcement |
 | --- | --- | --- |
 | `rust` | `::xidl_rust::BoundedString<N>` | Construction and `serde` decoding reject `chars().count() > N` |
-| `rust-axum` / `rust-axum-adapters` | `::xidl_rust_axum::BoundedString<N>` | Re-exports `xidl_rust::BoundedString`; rejects overflow in models, HTTP bindings, and wire adapters |
+| `rust-axum` | `::xidl_rust_axum::BoundedString<N>` | Re-exports `xidl_rust::BoundedString`; rejects overflow in models and HTTP bindings |
 | `rust-jsonrpc` | `::xidl_jsonrpc::BoundedString<N>` | Re-exports `xidl_rust::BoundedString`; rejects overflow in RPC payloads |
-| `typescript` / `typescript-rest` / `typescript-rest-adapters` | `string` type with `boundedString(N)` from `xidl-typescript-codec` | Counts Unicode scalar values in Zod schemas and adapter wire decoders |
+| `typescript` / `typescript-rest` | `string` type with `boundedString(N)` from `xidl-typescript-codec` | Counts Unicode scalar values in Zod schemas |
 | `go` / `go-rest` | `xidlgo.BoundedString[...]` from `golang/xidl-go` | Enforces `utf8.RuneCountInString <= N` in constructors, JSON, and HTTP text codecs |
 | `openapi` / `openrpc` | `{ "type": "string", "maxLength": N }` | Emits `maxLength` directly on the string schema |
 

@@ -1,4 +1,4 @@
-"""Compile the actual HTTP artifacts, including independently emitted adapters."""
+"""Compile emitted Rust HTTP artifacts under strict clippy."""
 
 import os
 from pathlib import Path

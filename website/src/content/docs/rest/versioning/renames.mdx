@@ -22,12 +22,10 @@ struct Pet {
 ```
 
 The compiler does not infer links between removed and added fields, even when
-only their names differ. Application hooks explicitly assign the new value and
-acknowledge the old input with `IGNORED`. The downcast hook obtains old facts
-from `StoredValues`, or returns `OMIT` for an absent optional fact. `NEEDS`
-continues to report the old wire name while a supported version reads it; a
-reader may obtain that fact directly from Head when the application knows the
-two fields have identical meaning.
+only their names differ. Translation between removed and added members is an
+application-level decision; external plugins such as those in
+[xidl-community](https://github.com/xidl/xidl-community) can consume
+`version-map` metadata to scaffold language-specific conversion layers.
 
 ```idl
 struct Parcel {
@@ -36,17 +34,5 @@ struct Parcel {
 };
 ```
 
-```ts
-// Parts of the application's generated VersionAdapters / StoredValues contract.
-parcelUpcastFromV2: source => ok({
-  courier_remark: source.courier_note,
-  courier_note: a.IGNORED,
-}),
-parcelDowncastToV2: (source, stored) => ok({
-  courier_note: stored.parcelCourierNote(source) ?? a.OMIT,
-}),
-parcelCourierNote: source => source.courier_remark,
-```
-
-Both a supplied value and its absence survive this application's round trip.
-The assignments are business decisions, not a generated matching rule.
+Each projected version contains only the member active in that version, so old
+and new wire contracts remain explicit and independent.

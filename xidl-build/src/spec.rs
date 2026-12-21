@@ -5,14 +5,12 @@ use std::path::PathBuf;
 
 /// Generator languages whose CLI form accepts `--client`, `--server`, and
 /// `--mock` flags.
-pub(crate) const CLIENT_SERVER_LANGS: [&str; 9] = [
+pub(crate) const CLIENT_SERVER_LANGS: [&str; 7] = [
     "rust",
     "rust-jsonrpc",
     "rust-axum",
-    "rust-axum-adapters",
     "typescript",
     "typescript-rest",
-    "typescript-rest-adapters",
     "go",
     "go-rest",
 ];

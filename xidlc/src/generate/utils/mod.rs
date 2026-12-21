@@ -9,9 +9,7 @@ pub mod doc;
 pub mod filter;
 #[cfg(any(
     feature = "gen-rust-axum",
-    feature = "gen-rust-axum-adapters",
     feature = "gen-typescript-rest",
-    feature = "gen-typescript-rest-adapters",
     feature = "gen-go",
     feature = "gen-openapi"
 ))]
@@ -93,12 +91,7 @@ pub fn imported_units(properties: &xidl_parser::hir::ParserProperties) -> Vec<St
 }
 
 /// Whether any annotation carries the given name (e.g. `http`, `header`).
-#[cfg(any(
-    feature = "gen-rust",
-    feature = "gen-openapi",
-    feature = "gen-typescript-rest-adapters",
-    feature = "gen-go"
-))]
+#[cfg(any(feature = "gen-rust", feature = "gen-openapi", feature = "gen-go"))]
 pub use xidl_parser::hir::has_annotation;
 
 #[cfg(feature = "gen-go")]

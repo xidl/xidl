@@ -2,7 +2,7 @@ from pathlib import Path
 
 from behave import then
 
-from version_adapters import run
+from command_utils import run
 
 
 @then("the generated fixed-array validators accept only the declared stock grid")

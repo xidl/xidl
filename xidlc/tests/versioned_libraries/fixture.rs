@@ -65,8 +65,8 @@ impl Libraries {
         Driver::run(ArgsGenerate {
             lang: target.to_string(),
             out_dir: output.to_string_lossy().into_owned(),
-            client: !target.ends_with("adapters"),
-            server: !target.ends_with("adapters"),
+            client: true,
+            server: true,
             dry_run: false,
             mock: false,
             api_version: version.map(str::to_string),

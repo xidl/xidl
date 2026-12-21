@@ -57,9 +57,6 @@ pub(super) enum GenLang {
         alias = "axum"
     )]
     RustAxum(ClientServerArgs),
-    #[cfg(feature = "gen-rust-axum-adapters")]
-    #[command(name = "rust-axum-adapters")]
-    RustAxumAdapters(FilesArgs),
     #[cfg(feature = "gen-typescript")]
     #[command(name = "typescript", alias = "ts")]
     Typescript(ClientServerArgs),
@@ -71,9 +68,6 @@ pub(super) enum GenLang {
         alias = "ts_rest"
     )]
     TypescriptRest(ClientServerArgs),
-    #[cfg(feature = "gen-typescript-rest-adapters")]
-    #[command(name = "typescript-rest-adapters")]
-    TypescriptRestAdapters(FilesArgs),
     #[cfg(feature = "gen-go")]
     #[command(name = "go", alias = "golang")]
     Go(ClientServerArgs),
@@ -184,19 +178,11 @@ impl GenLang {
             Self::RustJsonRpc(args) => Ok(shared.into_client_server(Plugin::RustJsonRpc, args)),
             #[cfg(feature = "gen-rust-axum")]
             Self::RustAxum(args) => Ok(shared.into_client_server(Plugin::Axum, args)),
-            #[cfg(feature = "gen-rust-axum-adapters")]
-            Self::RustAxumAdapters(args) => {
-                Ok(shared.into_plain(Plugin::RustAxumAdapters, args.files))
-            }
             #[cfg(feature = "gen-typescript")]
             Self::Typescript(args) => Ok(shared.into_client_server(Plugin::Typescript, args)),
             #[cfg(feature = "gen-typescript-rest")]
             Self::TypescriptRest(args) => {
                 Ok(shared.into_client_server(Plugin::TypescriptRest, args))
-            }
-            #[cfg(feature = "gen-typescript-rest-adapters")]
-            Self::TypescriptRestAdapters(args) => {
-                Ok(shared.into_plain(Plugin::TypescriptRestAdapters, args.files))
             }
             #[cfg(feature = "gen-go")]
             Self::Go(args) => Ok(shared.into_client_server(Plugin::Go, args)),
@@ -232,16 +218,10 @@ impl GenLang {
             Self::RustJsonRpc(_) => gen_cmd.find_subcommand_mut("rust-jsonrpc"),
             #[cfg(feature = "gen-rust-axum")]
             Self::RustAxum(_) => gen_cmd.find_subcommand_mut("rust-axum"),
-            #[cfg(feature = "gen-rust-axum-adapters")]
-            Self::RustAxumAdapters(_) => gen_cmd.find_subcommand_mut("rust-axum-adapters"),
             #[cfg(feature = "gen-typescript")]
             Self::Typescript(_) => gen_cmd.find_subcommand_mut("typescript"),
             #[cfg(feature = "gen-typescript-rest")]
             Self::TypescriptRest(_) => gen_cmd.find_subcommand_mut("typescript-rest"),
-            #[cfg(feature = "gen-typescript-rest-adapters")]
-            Self::TypescriptRestAdapters(_) => {
-                gen_cmd.find_subcommand_mut("typescript-rest-adapters")
-            }
             #[cfg(feature = "gen-go")]
             Self::Go(_) => gen_cmd.find_subcommand_mut("go"),
             #[cfg(feature = "gen-go-rest")]
@@ -272,14 +252,10 @@ impl GenLang {
             Self::RustJsonRpc(_) => "xidlc gen rust-jsonrpc [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-rust-axum")]
             Self::RustAxum(_) => "xidlc gen rust-axum [OPTIONS] [FILES]...",
-            #[cfg(feature = "gen-rust-axum-adapters")]
-            Self::RustAxumAdapters(_) => "xidlc gen rust-axum-adapters [FILES]...",
             #[cfg(feature = "gen-typescript")]
             Self::Typescript(_) => "xidlc gen typescript [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-typescript-rest")]
             Self::TypescriptRest(_) => "xidlc gen typescript-rest [OPTIONS] [FILES]...",
-            #[cfg(feature = "gen-typescript-rest-adapters")]
-            Self::TypescriptRestAdapters(_) => "xidlc gen typescript-rest-adapters [FILES]...",
             #[cfg(feature = "gen-go")]
             Self::Go(_) => "xidlc gen go [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-go-rest")]

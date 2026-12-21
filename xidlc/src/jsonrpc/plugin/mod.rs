@@ -18,14 +18,10 @@ pub enum Plugin {
     RustJsonRpc,
     /// Rust Axum HTTP server.
     Axum,
-    /// Rust Axum version adapters.
-    RustAxumAdapters,
     /// TypeScript definitions.
     Typescript,
     /// TypeScript REST client and server.
     TypescriptRest,
-    /// TypeScript REST version adapters.
-    TypescriptRestAdapters,
     /// Go definitions.
     Go,
     /// Go REST client and server.
@@ -54,13 +50,8 @@ impl Plugin {
             "rs" | "rust" => Self::Rust,
             "rust_jsonrpc" | "rust-jsonrpc" | "rs_jsonrpc" | "rs-jsonrpc" => Self::RustJsonRpc,
             "axum" | "rust_axum" | "rust-axum" | "rs_axum" | "rs-axum" => Self::Axum,
-            "rust_axum_adapters" | "rust-axum-adapters" => Self::RustAxumAdapters,
             "ts" | "typescript" => Self::Typescript,
             "ts_rest" | "ts-rest" | "typescript_rest" | "typescript-rest" => Self::TypescriptRest,
-            "ts_rest_adapters"
-            | "ts-rest-adapters"
-            | "typescript_rest_adapters"
-            | "typescript-rest-adapters" => Self::TypescriptRestAdapters,
             "go" | "golang" => Self::Go,
             "go_rest" | "go-rest" => Self::GoRest,
             "openapi" => Self::Openapi,
@@ -80,10 +71,8 @@ impl Plugin {
             Self::Rust => "rust",
             Self::RustJsonRpc => "rust-jsonrpc",
             Self::Axum => "rust-axum",
-            Self::RustAxumAdapters => "rust-axum-adapters",
             Self::Typescript => "typescript",
             Self::TypescriptRest => "typescript-rest",
-            Self::TypescriptRestAdapters => "typescript-rest-adapters",
             Self::Go => "go",
             Self::GoRest => "go-rest",
             Self::Openapi => "openapi",
