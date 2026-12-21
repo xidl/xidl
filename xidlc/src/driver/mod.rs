@@ -23,7 +23,7 @@ use crate::driver::out_file::OutputTargetTrait;
 use crate::error::IdlcResult;
 use crate::fmt::WhitespaceFormatter;
 use crate::jsonrpc::ArtifactFile;
-use crate::library::{LibraryLoader, MOUNT_PROPERTY, ResolvedInputs};
+use crate::library::{LibraryLoader, MOUNT_PROPERTY, PluginSession, ResolvedInputs};
 use crate::units::UnitGraph;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -138,7 +138,8 @@ impl Driver {
 
         resolved.check_compiler()?;
 
-        let mut generator = generate::Generator::new(self.args.lang.clone());
+        let plugins = PluginSession::from_manifests(resolved.manifests());
+        let mut generator = generate::Generator::with_plugins(self.args.lang.clone(), plugins);
         let mut props = self.args.generator_props();
         if !resolved.mounts().is_empty() {
             props.insert(MOUNT_PROPERTY.to_string(), resolved.mount_property());

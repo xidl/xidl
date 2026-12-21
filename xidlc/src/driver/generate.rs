@@ -7,6 +7,7 @@ use crate::generate::typed_ast_gen::TypedAstGen;
 use crate::jsonrpc::{
     Artifact, ArtifactHir, ArtifactJsonRpcHir, ArtifactRestHir, Codegen, CodegenInput, Plugin,
 };
+use crate::library::PluginSession;
 use crate::macros::log_info;
 use crate::units::{Unit, UnitGraph};
 use std::collections::HashMap;
@@ -23,6 +24,11 @@ impl Generator {
     /// Creates a generator for `lang`.
     pub fn new(lang: String) -> Self {
         Self::with_sessions(lang, SessionPool::new())
+    }
+
+    /// Creates a generator that resolves `plugins` before external `PATH` lookup.
+    pub(super) fn with_plugins(lang: String, plugins: PluginSession) -> Self {
+        Self::with_sessions(lang, SessionPool::with_plugins(plugins))
     }
 
     pub(super) fn with_sessions(lang: String, sessions: SessionPool) -> Self {

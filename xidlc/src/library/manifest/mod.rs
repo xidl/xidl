@@ -3,11 +3,12 @@
 //! A manifest gives a directory of IDL files an identity (a package `name` and
 //! `version`), the inputs that make up the library (`files` / `exclude`), the
 //! `compiler` version range it needs, and the other libraries it declares under
-//! `[dependencies]`.
+//! `[dependencies]`, and the external generators it declares under `[plugins]`.
 
 mod dependency;
 mod error;
 mod parse;
+mod plugin;
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use std::path::Path;
 
 pub use dependency::{Dependency, DependencySource, Revision};
 pub use error::ManifestError;
+pub use plugin::{COMMUNITY_REPOSITORY, PluginPin, PluginRepo, PluginSpec};
 use semver::{Version, VersionReq};
 
 /// File name of the library manifest.
@@ -31,6 +33,7 @@ pub struct Manifest {
     exclude: Vec<String>,
     compiler: Option<VersionReq>,
     dependencies: BTreeMap<String, Dependency>,
+    plugins: BTreeMap<String, PluginSpec>,
 }
 
 impl Manifest {
@@ -88,6 +91,11 @@ impl Manifest {
     /// Libraries this one depends on, keyed by package name.
     pub fn dependencies(&self) -> &BTreeMap<String, Dependency> {
         &self.dependencies
+    }
+
+    /// External plugins this library declares, keyed by target name.
+    pub fn plugins(&self) -> &BTreeMap<String, PluginSpec> {
+        &self.plugins
     }
 
     /// Reports whether `version` satisfies this manifest's compiler range.

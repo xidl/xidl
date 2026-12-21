@@ -1,6 +1,6 @@
 ---
 title: "Library Manifests"
-description: "`xidl.toml`: library identity, input patterns, compiler range, and external dependencies."
+description: "`xidl.toml`: library identity, inputs, compiler range, dependencies, and plugins."
 sidebar:
   order: 5
 ---
@@ -41,6 +41,7 @@ compiler = ">=0.100"
 | `exclude` | Patterns removed from the resolved inputs, optional. |
 | `compiler` | Compiler version range, optional. |
 | `[dependencies]` | Other libraries this one uses, optional. |
+| `[plugins]` | External generators and linters, optional. |
 
 Unknown keys are rejected, so a typo fails with the file name, the key, and the
 offending value instead of being ignored.
@@ -106,6 +107,39 @@ struct Contract {
 An include that does not start with a dependency name keeps resolving relative
 to the including file, so existing `#include "shared.idl"` usage is unchanged.
 When a dependency key contains a slash, the longest matching key wins.
+
+## Plugins
+
+`[plugins]` names external generators and linters. `xidlc` resolves an entry
+only when the current command asks for that key, so `xidlc gen rust xidl.toml`
+does not download a `docs` plugin. A key that names a built-in target or alias,
+such as `rust`, `openapi`, or `ts`, is rejected.
+
+```toml
+[plugins]
+docs = "community/xidl-http-docs@0.3.0"
+json-schema = "community/xidl-json-schema@^0.3.0"
+my-gen = { src = "github.com/acme/xidl-my-gen", tag = "v1.0.0" }
+custom-bin = { src = "github.com/acme/my-repo", tag = "v1.0.0", bin = "xidl-custom" }
+dev-docs = { path = "../xidl-community/target/release/xidl-http-docs" }
+```
+
+`community/<bin>@<version>` downloads a release of `xidl/xidl-community`.
+`<version>` is an exact semantic version, such as `0.3.0`, or a requirement,
+such as `^0.3.0`. An exact version uses the `v<version>` tag directly.
+
+`{ src, tag, bin? }` downloads one GitHub release. `src` is
+`github.com/<owner>/<repo>` or its `https://` form, with no extra path. `tag`
+pins the release. `bin` defaults to `xidl-<key>`.
+
+`{ path }` runs a local executable. A relative path starts at the directory
+that contains the declaring `xidl.toml`. `path` cannot be combined with `src`,
+`tag`, or `bin`.
+
+Downloaded archives are checked against the release `.sha256` file and cached
+at `~/.xidl/plugins/<host>/<owner>/<repo>/<tag>/<bin>`. `XIDL_HOME` overrides
+that home. When the requested key is not declared, `xidlc` still looks for
+`xidl-<name>` on `PATH`.
 
 ## Compiler Range
 

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 /// Environment variable that overrides the default `~/.xidl` cache home.
 pub const HOME_ENV: &str = "XIDL_HOME";
 
-/// The shared cache home that holds downloaded packages and toolchains.
+/// The shared cache home that holds downloaded packages, toolchains, and plugins.
 pub struct CacheHome;
 
 impl CacheHome {
@@ -21,7 +21,7 @@ impl CacheHome {
             .map(|home| PathBuf::from(home).join(".xidl"))
     }
 
-    /// Directory of cache `kind`, such as `pkg` or `toolchain`.
+    /// Directory of cache `kind`, such as `pkg`, `toolchain`, or `plugins`.
     pub fn dir(kind: &str) -> Option<PathBuf> {
         Self::resolve().map(|home| home.join(kind))
     }

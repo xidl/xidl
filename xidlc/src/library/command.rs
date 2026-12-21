@@ -30,6 +30,28 @@ impl CommandRunner {
         String::from_utf8(output.stdout).map_err(|err| Self::error(program, args, err.to_string()))
     }
 
+    /// Runs `program` and returns its raw standard output.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::Command`] when the program is missing or exits
+    /// non-zero. The captured bytes are not required to be UTF-8.
+    pub fn bytes(program: &str, args: &[String]) -> Result<Vec<u8>, LibraryError> {
+        let output = Command::new(program)
+            .args(args)
+            .output()
+            .map_err(|err| Self::error(program, args, err.to_string()))?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Self::error(
+                program,
+                args,
+                failure_detail(&output.stdout, &output.stderr),
+            ))
+        }
+    }
+
     /// Runs `program` and inherits the caller's standard streams.
     ///
     /// # Errors
@@ -70,6 +92,6 @@ fn failure_detail(stdout: &[u8], stderr: &[u8]) -> String {
 }
 
 /// Converts a path into a UTF-8 argument for an external command.
-pub(super) fn argument(path: &std::path::Path) -> String {
+pub(crate) fn argument(path: &std::path::Path) -> String {
     path.as_os_str().to_string_lossy().into_owned()
 }

@@ -1,4 +1,4 @@
-use super::utils::{spawn_plugin, verify_engine_version};
+use super::utils::{spawn_plugin, spawn_plugin_at, verify_engine_version};
 use crate::error::IdlcResult;
 use crate::jsonrpc::{
     Artifact, Codegen, CodegenInput, GenerateParams, Plugin, PluginClient, RpcError,
@@ -19,9 +19,14 @@ pub struct CodegenSession {
 
 impl CodegenSession {
     pub fn spawn(lang: &str) -> IdlcResult<Self> {
+        Self::open(lang, None)
+    }
+
+    /// Spawns `lang`, using `executable` when a manifest plugin resolved one.
+    pub(super) fn open(lang: &str, executable: Option<&std::path::Path>) -> IdlcResult<Self> {
         let plugin = Plugin::from(lang);
         let mut session = match plugin {
-            Plugin::Custom(custom_lang) => Self::spawn_custom_session(&custom_lang)?,
+            Plugin::Custom(custom_lang) => Self::spawn_custom_session(&custom_lang, executable)?,
             plugin => Self::spawn_builtin_session(plugin)?,
         };
         verify_engine_version(session.get_engine_version())?;
@@ -70,10 +75,16 @@ impl CodegenSession {
         }
     }
 
-    fn spawn_custom_session(lang: &str) -> IdlcResult<Self> {
-        log_info!("{lang} is not a builtin supported language, try spawn xidl-{lang}");
+    fn spawn_custom_session(lang: &str, executable: Option<&std::path::Path>) -> IdlcResult<Self> {
+        let client = match executable {
+            Some(path) => spawn_plugin_at(lang, path)?,
+            None => {
+                log_info!("{lang} is not a builtin supported language, try spawn xidl-{lang}");
+                spawn_plugin(lang)?
+            }
+        };
         Ok(Self {
-            inner: Inner::External(spawn_plugin(lang)?),
+            inner: Inner::External(client),
         })
     }
 

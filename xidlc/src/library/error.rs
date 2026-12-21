@@ -72,6 +72,13 @@ pub enum LibraryError {
         /// Why the property was rejected.
         reason: String,
     },
+    /// A manifest plugin could not be resolved or verified.
+    Plugin {
+        /// Plugin key from `[plugins]`.
+        name: String,
+        /// Why resolution failed.
+        reason: String,
+    },
 }
 
 impl fmt::Display for LibraryError {
@@ -111,8 +118,11 @@ impl fmt::Display for LibraryError {
             Self::CacheRoot => write!(
                 f,
                 "cannot locate the xidl cache: set XIDL_HOME or HOME so \
-                 downloaded packages and toolchains have a home"
+                 downloaded packages, toolchains, and plugins have a home"
             ),
+            Self::Plugin { name, reason } => {
+                write!(f, "failed to resolve plugin `{name}`: {reason}")
+            }
             Self::NoInputs { dir, patterns } => write!(
                 f,
                 "no IDL inputs found in {} for patterns [{}]",
@@ -136,7 +146,26 @@ impl Error for LibraryError {
             | Self::Toolchain { .. }
             | Self::CacheRoot
             | Self::NoInputs { .. }
-            | Self::Mount { .. } => None,
+            | Self::Mount { .. }
+            | Self::Plugin { .. } => None,
+        }
+    }
+}
+
+impl LibraryError {
+    /// IO failure that names `path`.
+    pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
+        Self::Io {
+            path: path.into(),
+            source,
+        }
+    }
+
+    /// Plugin resolution failure that names `name`.
+    pub(crate) fn plugin(name: &str, reason: impl Into<String>) -> Self {
+        Self::Plugin {
+            name: name.to_string(),
+            reason: reason.into(),
         }
     }
 }
