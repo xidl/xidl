@@ -4,23 +4,32 @@ use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::scope::resolve_canonical;
 use crate::openapi::schema::Schema;
 use crate::openapi::{OpenApiFilename, Ref, RefOr};
+use crate::units::{MapKind, MapSources};
 use xidl_parser::hir;
 
 use super::naming::scoped_name;
 use super::units::{DocumentUnits, ImportedSchema};
 
 /// Names of the components emitted by this document, including later declarations.
-pub(crate) struct SchemaNames(BTreeSet<String>);
+pub(crate) struct SchemaNames {
+    local: BTreeSet<String>,
+    maps: MapSources,
+}
 
 impl SchemaNames {
-    pub(crate) fn collect(spec: &hir::Specification) -> Self {
-        let mut names = Self(BTreeSet::new());
+    pub(crate) fn collect(spec: &hir::Specification, units: &DocumentUnits) -> Self {
+        let mut maps = MapSources::default();
+        maps.record(spec, &units.maps);
+        let mut names = Self {
+            local: BTreeSet::new(),
+            maps,
+        };
         names.collect_definitions(&spec.0, &[]);
         names
     }
 
     fn insert(&mut self, module_path: &[String], ident: &str) {
-        self.0.insert(
+        self.local.insert(
             module_path
                 .iter()
                 .map(String::as_str)
@@ -150,6 +159,31 @@ impl<'a> SchemaScope<'a> {
         self.style.local(&name).into()
     }
 
+    /// Resolves a flattened reference to its defining declaration, including aliases.
+    pub(super) fn map_source(self, name: &hir::ScopedName) -> Option<(MapKind, Ref)> {
+        let (maps, key) = if self.units.resolve(name).is_some() {
+            (&self.units.maps, name.name.join("::"))
+        } else {
+            (
+                &self.names.maps,
+                resolve_canonical(self.module_path, name, |key| self.names.local.contains(key))?,
+            )
+        };
+        let source = maps.0.get(&key)?;
+        let reference = match &source.origin {
+            Some(origin) => match &origin.unit {
+                Some(unit) => self.style.external(ImportedSchema {
+                    unit: &unit.prefix,
+                    version: unit.version.as_deref(),
+                    path: &origin.path,
+                }),
+                None => self.style.local(&origin.path.join(".")),
+            },
+            None => self.style.local(&key.replace("::", ".")),
+        };
+        Some((source.kind, reference))
+    }
+
     /// Resolves an import before searching the enclosing scopes for a local name.
     pub(super) fn schema_reference(self, name: &hir::ScopedName) -> IdlcResult<RefOr<Schema>> {
         let reference = match self.units.resolve(name) {
@@ -160,7 +194,7 @@ impl<'a> SchemaScope<'a> {
     }
 
     fn resolve(self, name: &hir::ScopedName) -> IdlcResult<String> {
-        resolve_canonical(self.module_path, name, |key| self.names.0.contains(key))
+        resolve_canonical(self.module_path, name, |key| self.names.local.contains(key))
             .map(|name| name.replace("::", "."))
             .ok_or_else(|| {
                 IdlcError::rpc(format!(

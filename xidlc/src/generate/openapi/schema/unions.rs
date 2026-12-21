@@ -14,9 +14,7 @@ impl SchemaScope<'_> {
                 hir::ElementSpecTy::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(record))
                     if one_of.discriminator.is_some() =>
                 {
-                    let own = self
-                        .schema_for_struct_with_annotations(&record.member, &record.annotations)?;
-                    self.with_base_schemas(own, &record.parent)?
+                    self.schema_for_fields(&record.member, &record.annotations, &record.parent)?
                 }
                 _ => self.schema_for_element(&case.element.ty, &case.element.value)?,
             };

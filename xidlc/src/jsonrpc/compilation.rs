@@ -39,7 +39,11 @@ pub struct UnitImport {
     /// Version binding, when present in the import declaration.
     pub version: Option<String>,
     /// Version member names declared by the imported compilation unit.
+    #[serde(default)]
     pub versions: Vec<String>,
+    /// Imported declarations that contribute dynamic keys when flattened.
+    #[serde(default, skip_serializing_if = "crate::units::MapSources::is_empty")]
+    pub maps: crate::units::MapSources,
 }
 
 /// A typed semantic input and its selected version identity.

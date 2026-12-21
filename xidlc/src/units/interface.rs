@@ -1,5 +1,6 @@
 //! The declarations one unit exposes to the units that import it.
 
+use super::MapSources;
 use super::error::ImportError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ pub struct UnitInterface {
     members: BTreeSet<String>,
     integer_exports: IntegerExports,
     pub(super) struct_fields: StructFields,
+    pub(super) maps: MapSources,
 }
 
 impl UnitInterface {
@@ -29,6 +31,9 @@ impl UnitInterface {
     pub(super) fn enrich_import(&self, import: &mut serde_json::Map<String, serde_json::Value>) {
         import.insert("members".into(), self.members().iter().cloned().collect());
         import.insert("versions".into(), self.versions().into_iter().collect());
+        if !self.maps.is_empty() {
+            import.insert("maps".into(), serde_json::json!(self.maps));
+        }
     }
 
     /// Reads the interface parsed into `typed_ast`.
@@ -41,16 +46,19 @@ impl UnitInterface {
         unit: &super::spec::Unit,
         mounts: &BTreeMap<String, PathBuf>,
         imports: &StructFields,
+        imported_maps: &MapSources,
     ) -> Result<Self, ImportError> {
         let path = unit.file();
         let spec = Self::lower(unit.typed_ast().clone(), path, mounts)?;
         let mut struct_fields = StructFields::default();
+        let mut maps = MapSources::default();
         let record = VersioningRecord::analyze(&spec).map_err(|err| Self::error(path, err))?;
         let mut integer_exports = IntegerExports::default();
         let mut members = BTreeSet::new();
         let Some(record) = record else {
             integer_exports.record(&spec, None);
             struct_fields.record(&spec, imports);
+            maps.record(&spec, imported_maps);
             Self::collect_members(&spec, &mut members);
             return Ok(Self {
                 per_version: BTreeMap::new(),
@@ -59,6 +67,7 @@ impl UnitInterface {
                 members,
                 integer_exports,
                 struct_fields,
+                maps,
             });
         };
         let mut per_version = BTreeMap::new();
@@ -69,6 +78,7 @@ impl UnitInterface {
                 .map_err(|err| Self::error(path, err))?;
             integer_exports.record(&projected, Some(definition));
             struct_fields.record(&projected, imports);
+            maps.record(&projected, imported_maps);
             Self::collect_members(&projected, &mut members);
             per_version.insert(
                 definition.ident.clone(),
@@ -83,6 +93,7 @@ impl UnitInterface {
             members,
             integer_exports,
             struct_fields,
+            maps,
         })
     }
 

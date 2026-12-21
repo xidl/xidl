@@ -142,8 +142,16 @@ impl UnitGraph {
             .collect();
         for target in &self.units {
             if imported.contains(target.prefix()) {
+                let mut maps = super::MapSources::default();
+                for import in target.imports() {
+                    if let Some(dependency) = self.interfaces.get(import.prefix()) {
+                        maps.bind(import.prefix(), &dependency.maps, |name| {
+                            dependency.knows_version(name)
+                        });
+                    }
+                }
                 let interface =
-                    UnitInterface::of(target, &self.mounts, &self.struct_fields(target))?;
+                    UnitInterface::of(target, &self.mounts, &self.struct_fields(target), &maps)?;
                 self.interfaces
                     .insert(target.prefix().to_owned(), interface);
             }

@@ -11,7 +11,7 @@ fn imported_document_versions_come_from_metadata_instead_of_module_name_heuristi
         ]
     }))
     .unwrap();
-    let units = DocumentUnits::of(&properties);
+    let units = DocumentUnits::of(&properties).unwrap();
     for (segments, expected) in [
         (
             vec!["models", "v2", "Invoice"],

@@ -1,4 +1,4 @@
-use super::{generate, write};
+use super::{Driver, fs, generate, generation_args, write};
 
 #[test]
 fn discriminator_checks_promoted_keys_across_imports() {
@@ -28,4 +28,44 @@ fn discriminator_checks_promoted_keys_across_imports() {
     assert!(error.contains("wire key 'kind'"), "{error}");
     write(&app, &source.replace("kind", "tag"));
     generate("hir", &out, vec![app]).expect("independent tag");
+}
+
+#[test]
+fn a_flattened_map_uses_its_declaring_version_across_aliases()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let out = root.path().join("out");
+    let app = root.path().join("app.idl");
+    write(
+        &root.path().join("types.idl"),
+        "@version enum V { v1, v2 }; struct Label { string text; }; typedef map<string, Label> Labels;",
+    );
+    write(
+        &root.path().join("middle.idl"),
+        r#"import "types.idl"; typedef types::v2::Labels Tags;"#,
+    );
+    write(
+        &app,
+        r#"import "middle.idl";
+        struct Product { middle::Tags named; @flatten middle::Tags tags; };"#,
+    );
+    Driver::run(generation_args("openapi", &out, vec![app]))?;
+    let document: serde_json::Value =
+        serde_json::from_slice(&fs::read(out.join("openapi_app.json"))?)?;
+    let product = &document["components"]["schemas"]["Product"];
+    let (file, pointer) = product["unevaluatedProperties"]["$ref"]
+        .as_str()
+        .and_then(|s| s.split_once('#'))
+        .expect("map value reference");
+    assert_eq!(file, "openapi_types.v2.json");
+    let types: serde_json::Value = serde_json::from_slice(&fs::read(out.join(file))?)?;
+    assert_eq!(
+        types.pointer(pointer).expect("map value")["$ref"],
+        "#/components/schemas/v2.Label"
+    );
+    assert_eq!(
+        product["allOf"][0]["properties"]["named"]["$ref"],
+        "openapi_middle.json#/components/schemas/Tags"
+    );
+    Ok(())
 }

@@ -11,6 +11,7 @@ mod builder;
 mod error;
 mod graph;
 mod interface;
+mod maps;
 mod path;
 mod refs;
 mod scan;
@@ -21,6 +22,9 @@ mod tests;
 
 pub use error::ImportError;
 pub use graph::UnitGraph;
+#[cfg(feature = "gen-openapi")]
+pub(crate) use maps::MapKind;
+pub use maps::MapSources;
 pub use path::ImportPath;
 pub use refs::UnitRef;
 pub use spec::{ImportSpec, Unit};
