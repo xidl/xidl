@@ -62,14 +62,16 @@ def generate_invalid_integer(context, declaration):
     output = Path(context.lang_dir)
     source_dir = output / "source"
     source_dir.mkdir()
-    shutil.copy(Path(context.idl_file).parent / "core.idl", source_dir / "core.idl")
+    for name in ("core.idl", "xidl.toml"):
+        shutil.copy(Path(context.idl_file).with_name(name), source_dir)
     source = source_dir / "api.idl"
     source.write_text('import "core.idl";\n' + declaration)
     cli = root / "target/debug/xidlc"
     run([str(cli), "lint", "--deny", "warnings", str(source)], cwd=root)
+    manifest = source_dir / "xidl.toml"
     for target in ("rust", "go"):
         run(
-            [str(cli), "gen", "--out-dir", str(output / target), target, str(source)],
+            [str(cli), "gen", "--out-dir", str(output / target), target, str(manifest)],
             cwd=root,
         )
 
@@ -78,7 +80,18 @@ def generate_invalid_integer(context, declaration):
 def reject_invalid_integer(context):
     output = Path(context.lang_dir)
     rust_source = output / "rust/api.rs"
-    commands = [
+    go_source = output / "go/api/api.go"
+    env = os.environ.copy()
+    env.update(GOPROXY="off", GOSUMDB="off", GOTOOLCHAIN="local", GOWORK="off")
+
+    def reject(command):
+        result = subprocess.run(
+            command, cwd=output, env=env, capture_output=True, text=True, timeout=120
+        )
+        assert result.returncode != 0, command
+        return result.stderr
+
+    rust = reject(
         [
             os.environ.get("RUSTC", "rustc"),
             "--edition=2024",
@@ -86,14 +99,8 @@ def reject_invalid_integer(context):
             str(rust_source),
             "-o",
             str(output / "invalid.rlib"),
-        ],
-        ["go", "test", str(output / "go/api.go")],
-    ]
-    env = os.environ.copy()
-    env.update(GOPROXY="off", GOSUMDB="off", GOTOOLCHAIN="local", GOWORK="off")
-    for command in commands:
-        result = subprocess.run(
-            command, cwd=output, env=env, capture_output=True, text=True, timeout=120
-        )
-        assert result.returncode != 0, command
-        assert result.stderr.strip(), result.stdout
+        ]
+    )
+    assert "error[E0080]" in rust and "api.rs:" in rust, rust
+    go = reject(["go", "test", str(go_source)])
+    assert "api.go:" in go and ("overflows" in go or "division by zero" in go), go
