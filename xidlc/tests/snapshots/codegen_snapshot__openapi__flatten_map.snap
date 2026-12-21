@@ -36,17 +36,22 @@ openapi_flatten_map.json
       "Record": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/Fields"
-          },
-          {
-            "$ref": "#/components/schemas/Base"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Fields"
+              },
+              {
+                "$ref": "#/components/schemas/Base"
+              }
+            ],
+            "properties": {
+              "note": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           }
         ],
-        "properties": {
-          "note": {
-            "type": "string"
-          }
-        },
         "type": "object",
         "unevaluatedProperties": {
           "type": "string"

@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::error::IdlcResult;
+use crate::units::MapSources;
 use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 
@@ -22,33 +24,27 @@ pub(super) struct ImportedSchema<'a> {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct DocumentUnits {
     prefixes: BTreeMap<String, BTreeSet<String>>,
+    pub(super) maps: MapSources,
 }
 
 impl DocumentUnits {
     /// Reads the prefixes of the units `properties` imports.
-    pub(crate) fn of(properties: &ParserProperties) -> Self {
-        let prefixes = properties
+    pub(crate) fn of(properties: &ParserProperties) -> IdlcResult<Self> {
+        let mut units = Self::default();
+        for import in properties
             .get(crate::units::IMPORT_PROPERTY)
             .and_then(serde_json::Value::as_array)
-            .map(|imports| {
-                imports
-                    .iter()
-                    .filter_map(|import| {
-                        let prefix = import.get("prefix")?.as_str()?.to_owned();
-                        let versions = import
-                            .get("versions")
-                            .and_then(serde_json::Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(serde_json::Value::as_str)
-                            .map(str::to_owned)
-                            .collect();
-                        Some((prefix, versions))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Self { prefixes }
+            .into_iter()
+            .flatten()
+        {
+            let import: crate::jsonrpc::UnitImport = serde_json::from_value(import.clone())?;
+            let versions: BTreeSet<_> = import.versions.into_iter().collect();
+            units
+                .maps
+                .bind(&import.prefix, &import.maps, |name| versions.contains(name));
+            units.prefixes.insert(import.prefix, versions);
+        }
+        Ok(units)
     }
 
     /// A version selects the document and remains part of the schema path.

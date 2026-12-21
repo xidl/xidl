@@ -19,7 +19,7 @@ impl OpenApiProjection {
         render_openapi_json(
             &document.spec,
             document,
-            &DocumentUnits::of(props),
+            &DocumentUnits::of(props)?,
             OpenApiVersion::Auto,
         )
     }

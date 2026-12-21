@@ -17,3 +17,17 @@ Feature: Generated SDKs and OpenAPI describe the same wire contract
       | rust     |
       | go       |
       | ts       |
+
+  Scenario: Flattened imported maps validate only keys left over after all named fields
+    Given a contract that flattens imported object types
+    Then the generated OpenAPI schemas classify these objects
+      | schema  | valid | object                               |
+      | Product | yes   | {"count":1,"extra":"ok"}             |
+      | Item    | yes   | {"count":1,"id":2,"extra":"ok"}      |
+      | Order   | yes   | {"count":1,"id":"x"}                |
+      | Product | no    | {"count":"1","extra":"ok"}           |
+      | Product | no    | {"count":1,"extra":2}                |
+      | Item    | no    | {"count":1,"id":"2","extra":"ok"}    |
+      | Item    | no    | {"count":1,"id":2,"extra":false}     |
+      | Item    | no    | {"count":1}                          |
+      | Order   | no    | {"count":1}                          |
