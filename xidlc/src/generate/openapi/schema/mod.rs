@@ -169,36 +169,57 @@ impl SchemaScope<'_> {
     ) -> IdlcResult<RefOr<Schema>> {
         let mut object = ObjectBuilder::new().schema_type(Type::Object);
         let mut flattened = Vec::new();
+        let mut extra = None;
         for member in members {
             if hir::is_skipped(&member.annotations) {
                 continue;
             }
+            let flatten = has_annotation(&member.annotations, "flatten");
             let optional = member.is_optional();
             let deprecated = schema_deprecation(&member.annotations)?;
             let doc = apply_deprecation_note(doc_text(&member.annotations), deprecated.as_ref());
+            let annotate = |schema| {
+                apply_deprecation(
+                    apply_schema_description(schema, doc.as_deref()),
+                    deprecated.as_ref(),
+                )
+            };
             for decl in &member.ident {
+                if flatten
+                    && let hir::TypeSpec::MapType(map) = &member.ty
+                    && matches!(decl, hir::Declarator::SimpleDeclarator(_))
+                {
+                    if extra.is_some() {
+                        return Err(IdlcError::rpc("OpenAPI: multiple flattened maps"));
+                    }
+                    extra = Some(annotate(self.schema_for_type(&map.value)?));
+                    continue;
+                }
+                let schema = annotate(
+                    self.schema_for_decl(&member.ty, decl)?
+                        .constrained(member.constraints.as_deref())?,
+                );
+                if flatten {
+                    flattened.push(schema);
+                    continue;
+                }
                 let name = hir::effective_wire_name(
                     &declarator_name(decl),
                     &member.annotations,
                     container_annotations,
                 );
-                let schema = apply_deprecation(
-                    apply_schema_description(
-                        self.schema_for_decl(&member.ty, decl)?
-                            .constrained(member.constraints.as_deref())?,
-                        doc.as_deref(),
-                    ),
-                    deprecated.as_ref(),
-                );
-                if has_annotation(&member.annotations, "flatten") {
-                    flattened.push(schema);
-                    continue;
-                }
                 object = object.property(name.clone(), schema);
                 if !optional {
                     object = object.required(name);
                 }
             }
+        }
+        // A flattened map only constrains keys left over after all named fields.
+        if let Some(value) = extra {
+            let mut object = object.build();
+            object.all_of = flattened;
+            object.unevaluated_properties = Some(Box::new(value.into()));
+            return Ok(object.into());
         }
         let object = RefOr::T(Schema::from(object));
         Ok(if flattened.is_empty() {
@@ -217,17 +238,26 @@ impl SchemaScope<'_> {
     /// the intersection of the base schema and the struct's own fields.
     pub(crate) fn with_base_schemas(
         self,
-        object: RefOr<Schema>,
+        mut object: RefOr<Schema>,
         parents: &[hir::ScopedName],
     ) -> IdlcResult<RefOr<Schema>> {
         if parents.is_empty() {
             return Ok(object);
         }
+        let bases = parents
+            .iter()
+            .map(|parent| self.schema_reference(parent))
+            .collect::<IdlcResult<Vec<_>>>()?;
+        // Inherited fields also count as evaluated at the map's boundary.
+        if let RefOr::T(Schema::Object(fields)) = &mut object
+            && fields.unevaluated_properties.is_some()
+        {
+            fields.all_of.extend(bases);
+            return Ok(object);
+        }
         let mut combined = AllOf::new();
         combined.items.push(object);
-        for parent in parents {
-            combined.items.push(self.schema_reference(parent)?);
-        }
+        combined.items.extend(bases);
         Ok(RefOr::T(Schema::from(combined)))
     }
 
