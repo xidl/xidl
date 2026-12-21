@@ -24,6 +24,7 @@ function decodeZodObject(
   jsonObj: any,
   schema: XidlSchema,
   decode: WireDecode,
+  reserved?: ReadonlySet<string>,
 ): any {
   if (jsonObj === null || typeof jsonObj !== 'object') {
     return jsonObj;
@@ -45,7 +46,7 @@ function decodeZodObject(
         setJsonProperty(
           result,
           key,
-          decodeZodObject(jsonObj, unwrapped, decode),
+          decodeZodObject(jsonObj, unwrapped, decode, reserved),
         );
         for (const matchedKey of getExpectedJsonKeys(unwrapped)) {
           matchedKeys.add(matchedKey);
@@ -76,7 +77,7 @@ function decodeZodObject(
     };
     const catchAllObj: Record<string, any> = {};
     for (const [wireKey, value] of Object.entries(jsonObj)) {
-      if (!matchedKeys.has(wireKey)) {
+      if (!matchedKeys.has(wireKey) && !reserved?.has(wireKey)) {
         setJsonProperty(catchAllObj, wireKey, value);
       }
     }
@@ -107,7 +108,15 @@ function decodeValue(
     return transformRecordValues(value, unwrapped, decode);
   }
   if (defTypeOf(unwrapped) === 'union') {
-    return decodeUnion(value, defOf(unwrapped).options, decode);
+    if (defOf(unwrapped).discriminator) {
+      // A nested flattened map must not absorb the tag or sibling fields.
+      return decodeUnion(value, unwrapped, (input, option) =>
+        isObjectSchema(option)
+          ? decodeZodObject(input, option, decode, getExpectedJsonKeys(option))
+          : decode(input, option),
+      );
+    }
+    return decodeUnion(value, unwrapped, decode);
   }
 
   return value;

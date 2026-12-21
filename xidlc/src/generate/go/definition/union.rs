@@ -21,6 +21,7 @@ struct UnionCase {
 pub(super) struct UnionTemplate {
     name: String,
     cases: Vec<UnionCase>,
+    discriminator: Option<String>,
 }
 
 impl UnionTemplate {
@@ -59,6 +60,7 @@ impl UnionTemplate {
             &Self {
                 name: go_export_name(prefix, &definition.ident),
                 cases,
+                discriminator: definition.discriminator(),
             },
         )
     }

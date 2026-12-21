@@ -161,16 +161,11 @@ fn inline_enum_zod(def: &hir::EnumDcl) -> ZodSchema {
 }
 
 fn inline_union_zod(def: &hir::UnionDef, module_path: &[String]) -> ZodSchema {
-    let variants = super::union::TsUnion {
+    super::union::TsUnion {
         definition: def,
         module_path,
     }
-    .schemas();
-    match variants.len() {
-        0 => ZodSchema::Never,
-        1 => variants.into_iter().next().unwrap_or(ZodSchema::Never),
-        _ => ZodSchema::Union(variants),
-    }
+    .schema()
 }
 
 pub(crate) fn ts_type_for_type_spec(

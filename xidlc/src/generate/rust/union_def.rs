@@ -78,6 +78,8 @@ pub(crate) fn render_union_with_config(
     if crate::generate::utils::has_annotation(&def.annotations, "http") {
         return render_http_union(def, renderer);
     }
+    let discriminator = def.discriminator();
+    let mut output = RustRenderOutput::default();
     let allow_deprecated = def
         .case
         .iter()
@@ -102,6 +104,16 @@ pub(crate) fn render_union_with_config(
             let mut field_ty = match &case.element.ty {
                 hir::ElementSpecTy::TypeSpec(spec) => {
                     renderer.declared_type(spec, &case.element.value)?
+                }
+                hir::ElementSpecTy::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(record))
+                    if discriminator.is_some() => {
+                    // Inline payloads are scoped to this union in IDL.
+                    let mut payload = record.clone();
+                    payload.ident = format!("{}{}", def.ident, record.ident);
+                    output.extend(super::struct_dcl::render_struct_with_config(
+                        &payload, renderer, module_path,
+                    )?);
+                    rust_ident(&payload.ident)
                 }
                 hir::ElementSpecTy::ConstrTypeDcl(constr) => {
                     rust_scoped_name(&constr_type_scoped_name(constr))
@@ -152,6 +164,7 @@ pub(crate) fn render_union_with_config(
     let ctx = renderer.enrich_scoped_ctx(
         json!({
             "ident": crate::generate::rust::util::rust_ident(&def.ident),
+            "tag_member": discriminator.map(|member| format!("{member:?}")),
             "switch_ty": rust_switch_type(&def.switch_type_spec),
             "cases": cases,
             "default_case": default_case,
@@ -164,7 +177,8 @@ pub(crate) fn render_union_with_config(
         &doc_lines_from_annotations(&def.annotations),
         module_path,
     );
-    renderer.render_source_template("union.rs.j2", &ctx)
+    output.extend(renderer.render_source_template("union.rs.j2", &ctx)?);
+    Ok(output)
 }
 
 /// Passthrough attributes plus the `deprecated` attribute when declared.

@@ -37,19 +37,39 @@ func (value {{ name }}) MarshalJSON() ([]byte, error) {
     default:
         return nil, fmt.Errorf("union {{ name }} has an invalid tag %q", value.tag)
     }
+    {%- if discriminator %}
+    encoded, err := json.Marshal(value.data)
+    if err != nil { return nil, err }
+    var wire map[string]json.RawMessage
+    if err := json.Unmarshal(encoded, &wire); err != nil { return nil, err }
+    if _, present := wire[{{ discriminator | tojson }}]; present {
+        return nil, fmt.Errorf("union {{ name }} payload contains reserved key %q", {{ discriminator | tojson }})
+    }
+    tag, err := json.Marshal(value.tag)
+    if err != nil { return nil, err }
+    wire[{{ discriminator | tojson }}] = tag
+    return json.Marshal(wire)
+    {%- else %}
     return json.Marshal(struct {
         Tag string `json:"tag" xjson:"tag"`
         Data any `json:"data" xjson:"data"`
     }{Tag: value.tag, Data: value.data})
+    {%- endif %}
 }
 
 func (value *{{ name }}) UnmarshalJSON(data []byte) error {
     var wire map[string]json.RawMessage
     if err := json.Unmarshal(data, &wire); err != nil { return err }
     var tag string
-    if err := json.Unmarshal(wire["tag"], &tag); err != nil { return fmt.Errorf("union {{ name }} tag: %w", err) }
+    if err := json.Unmarshal(wire[{{ (discriminator or "tag") | tojson }}], &tag); err != nil { return fmt.Errorf("union {{ name }} tag: %w", err) }
+    {%- if discriminator %}
+    delete(wire, {{ discriminator | tojson }})
+    payload, err := json.Marshal(wire)
+    if err != nil { return err }
+    {%- else %}
     payload, present := wire["data"]
     if !present { return fmt.Errorf("union {{ name }} requires data") }
+    {%- endif %}
     switch tag {
     {% for case in cases %}
     case {% for tag in case.tags %}{{ tag | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}:

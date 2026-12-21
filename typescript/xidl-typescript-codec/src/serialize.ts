@@ -11,6 +11,7 @@ import {
   unwrapSchema,
 } from './schema-structure.js';
 import type { XidlSchema } from './types.js';
+import { unionOptions } from './union-decode.js';
 
 function isZeroValue(val: any, schema: XidlSchema): boolean {
   if (val === null || val === undefined) return true;
@@ -36,6 +37,14 @@ function isZeroValue(val: any, schema: XidlSchema): boolean {
 
 /** Serialize a Zod object using attached {@link XidlJsonMeta}. */
 export function serializeZodObject(obj: any, schema: XidlSchema): any {
+  return serializeObject(obj, schema);
+}
+
+function serializeObject(
+  obj: any,
+  schema: XidlSchema,
+  discriminator?: string,
+): any {
   if (obj === null || typeof obj !== 'object') {
     return obj;
   }
@@ -59,7 +68,11 @@ export function serializeZodObject(obj: any, schema: XidlSchema): any {
     if (meta.flatten) {
       if (isObjectSchema(unwrapped)) {
         if (value !== undefined && value !== null) {
-          const innerSerialized = serializeZodObject(value, unwrapped);
+          const innerSerialized = serializeObject(
+            value,
+            unwrapped,
+            discriminator,
+          );
           for (const innerKey in innerSerialized) {
             if (usedKeys.has(innerKey)) {
               delete result[innerKey];
@@ -100,6 +113,11 @@ export function serializeZodObject(obj: any, schema: XidlSchema): any {
       for (const [innerKey, item] of Object.entries(
         serialize(value, fieldSchema),
       )) {
+        if (innerKey === discriminator) {
+          throw new Error(
+            `Flattened map contains reserved discriminator "${innerKey}".`,
+          );
+        }
         if (!usedKeys.has(innerKey)) setJsonProperty(result, innerKey, item);
       }
     }
@@ -125,9 +143,16 @@ export function serialize(value: any, schema: XidlSchema): any {
     return transformRecordValues(value, unwrapped, serialize);
   }
   if (defTypeOf(unwrapped) === 'union') {
-    for (const option of defOf(unwrapped).options) {
-      if (option.safeParse(value).success) return serialize(value, option);
+    const { discriminator } = defOf(unwrapped);
+    for (const option of unionOptions(value, unwrapped)) {
+      if (!option.safeParse(value).success) continue;
+      const inner = unwrapSchema(option);
+      if (discriminator && isObjectSchema(inner)) {
+        return serializeObject(value, inner, discriminator);
+      }
+      return serialize(value, option);
     }
+    if (discriminator) return unwrapped.parse(value);
   }
 
   return value;

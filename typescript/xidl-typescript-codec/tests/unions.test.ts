@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { deserialize, serialize, xjson } from '../src/index.js';
+import { deserialize, serialize, tryDeserialize, xjson } from '../src/index.js';
 
 test('union branches retain nested wire metadata in objects and collections', () => {
   const item = z.object({
@@ -62,4 +62,43 @@ test('an invalid nested branch does not prevent a later union alternative', () =
     value: 3,
   });
   assert.throws(() => deserialize({ value: 3 }, schema));
+});
+
+test('discriminator dispatch keeps nested catch-all maps separate from the tag', () => {
+  const schema = z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('pattern'),
+      regex: xjson(z.string(), { name: 'expression' }),
+    }),
+    z.object({
+      detail: xjson(
+        z.object({
+          extra: xjson(z.record(z.string(), z.number()), { flatten: true }),
+        }),
+        { flatten: true },
+      ),
+      kind: z.enum(['count', 'limit']),
+      max: z.number(),
+    }),
+  ]);
+  const wire = { hits: 1, kind: 'limit', max: 4 };
+  const model = { detail: { extra: { hits: 1 } }, kind: 'limit', max: 4 };
+  assert.deepEqual(deserialize(wire, schema), model);
+  assert.deepEqual(serialize(model, schema), wire);
+  const wrapped = z.object({
+    rule: schema.nullish().transform(value => value ?? undefined),
+  });
+  const pattern = { rule: { kind: 'pattern', regex: '^a' } };
+  const encoded = { rule: { expression: '^a', kind: 'pattern' } };
+  assert.deepEqual(deserialize(encoded, wrapped), pattern);
+  assert.deepEqual(serialize(pattern, wrapped), encoded);
+  assert.equal(wrapped.parse({ rule: null }).rule, undefined);
+  for (const invalid of [{ max: 4 }, { kind: 'other', max: 4 }]) {
+    assert.equal(tryDeserialize(invalid, schema).ok, false);
+    assert.throws(() => serialize(invalid, schema));
+  }
+  assert.throws(
+    () => serialize({ ...model, detail: { extra: { kind: 1 } } }, schema),
+    /reserved discriminator/,
+  );
 });

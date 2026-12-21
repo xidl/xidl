@@ -242,7 +242,6 @@ fn render_union(
         module_path,
     };
     let variants = projection.types(TypeRefTarget::Types);
-    let schema_variants = projection.schemas();
     Ok(TsRenderOutput {
         types: vec![ctx.renderer.render_template(
             "union.d.ts.j2",
@@ -255,9 +254,8 @@ fn render_union(
         zod: vec![ctx.renderer.render_template(
             "union.zod.ts.j2",
             &UnionZodContext {
-                schema_name: ident.clone(), // Template will add 'Schema' suffix
-                ident,
-                variants: schema_variants,
+                schema_name: ident,
+                schema_expr: projection.schema(),
                 recursive: is_recursive(ctx, module_path, &def.ident),
                 type_path: type_path(module_path, &def.ident),
                 file_stem: ctx.file_stem.to_string(),

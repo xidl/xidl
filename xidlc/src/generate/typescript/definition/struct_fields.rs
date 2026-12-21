@@ -19,7 +19,27 @@ pub(crate) fn struct_fields(
             continue;
         }
         let doc = ts_doc_lines(&member.annotations)?;
-        for decl in &member.ident {
+        for mut field in FieldDecl::project(
+            member,
+            container_annotations,
+            module_path,
+            TypeRefTarget::Types,
+        ) {
+            field.doc = doc.clone();
+            fields.push(field);
+        }
+    }
+    Ok(fields)
+}
+
+impl FieldDecl {
+    pub(super) fn project<'a>(
+        member: &'a hir::Member,
+        container_annotations: &'a [hir::Annotation],
+        module_path: &'a [String],
+        target: TypeRefTarget,
+    ) -> impl Iterator<Item = Self> + 'a {
+        member.ident.iter().map(move |decl| {
             let raw_name = declarator_name(decl);
             let wire_name =
                 hir::effective_wire_name(raw_name, &member.annotations, container_annotations);
@@ -47,17 +67,16 @@ pub(crate) fn struct_fields(
 
             let xjson_meta = if has_meta { Some(meta) } else { None };
 
-            fields.push(FieldDecl {
+            Self {
                 prop,
-                ty: ts_type_for_decl(&member.ty, decl, module_path, TypeRefTarget::Types),
+                ty: ts_type_for_decl(&member.ty, decl, module_path, target),
                 schema: zod_schema_for_decl(&member.ty, decl, module_path),
                 optional: member.is_optional(),
                 xjson_meta,
-                doc: doc.clone(),
-            });
-        }
+                doc: Vec::new(),
+            }
+        })
     }
-    Ok(fields)
 }
 
 pub(crate) struct FieldDecl {

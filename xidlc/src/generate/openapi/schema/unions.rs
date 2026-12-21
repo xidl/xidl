@@ -2,15 +2,36 @@
 
 use super::*;
 use crate::generate::utils::union_wire::UnionWire;
+use crate::openapi::schema::Discriminator;
 
 impl SchemaScope<'_> {
     /// Projects case tags and payloads without introducing a target-specific layout.
     pub(crate) fn schema_for_union(self, definition: &hir::UnionDef) -> IdlcResult<RefOr<Schema>> {
-        let mut variants = Vec::new();
+        let mut one_of = OneOf::new();
+        one_of.discriminator = definition.discriminator().map(Discriminator::new);
         for case in &definition.case {
+            let payload = match &case.element.ty {
+                hir::ElementSpecTy::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(record))
+                    if one_of.discriminator.is_some() =>
+                {
+                    let own = self
+                        .schema_for_struct_with_annotations(&record.member, &record.annotations)?;
+                    self.with_base_schemas(own, &record.parent)?
+                }
+                _ => self.schema_for_element(&case.element.ty, &case.element.value)?,
+            };
+            let tags = UnionWire::tags(case);
+            if let (Some(discriminator), RefOr::Ref(reference)) =
+                (&mut one_of.discriminator, &payload)
+            {
+                for tag in &tags {
+                    discriminator
+                        .mapping
+                        .insert(tag.clone(), reference.ref_location.clone());
+                }
+            }
             let payload = apply_schema_description(
-                self.schema_for_element(&case.element.ty, &case.element.value)?
-                    .constrained(case.element.constraints.as_deref())?,
+                payload.constrained(case.element.constraints.as_deref())?,
                 doc_text(&case.element.annotations).as_deref(),
             );
             let object = if has_annotation(&definition.annotations, "http") {
@@ -22,7 +43,18 @@ impl SchemaScope<'_> {
             } else {
                 let tag = ObjectBuilder::new()
                     .schema_type(Type::String)
-                    .enum_values(Some(UnionWire::tags(case)));
+                    .enum_values(Some(tags));
+                if let Some(discriminator) = &one_of.discriminator {
+                    let member = &discriminator.property_name;
+                    let selector = ObjectBuilder::new()
+                        .schema_type(Type::Object)
+                        .property(member, tag)
+                        .required(member);
+                    let mut branch = AllOf::new();
+                    branch.items = vec![payload, selector.into()];
+                    one_of.items.push(RefOr::T(Schema::from(branch)));
+                    continue;
+                }
                 ObjectBuilder::new()
                     .schema_type(Type::Object)
                     .property("tag", tag)
@@ -30,10 +62,8 @@ impl SchemaScope<'_> {
                     .property("data", payload)
                     .required("data")
             };
-            variants.push(RefOr::T(Schema::from(object)));
+            one_of.items.push(RefOr::T(Schema::from(object)));
         }
-        let mut one_of = OneOf::new();
-        one_of.items = variants;
         Ok(RefOr::T(Schema::from(one_of)))
     }
 }
