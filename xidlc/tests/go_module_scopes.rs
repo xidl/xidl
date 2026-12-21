@@ -270,6 +270,24 @@ fn sibling_imports_require_a_manifest_before_any_files_are_written() {
 }
 
 #[test]
+fn manifest_roots_reject_blank_package_names_before_writing_files() {
+    let root = tempfile::tempdir().unwrap();
+    let manifest = root.path().join("xidl.toml");
+    fs::write(
+        &manifest,
+        "name = \"project\"\nversion = \"1.0.0\"\nfiles = [\"*.idl\"]\n",
+    )
+    .unwrap();
+    fs::write(root.path().join("  .idl"), "struct Item { long id; };").unwrap();
+    for target in ["go", "go-rest"] {
+        let output = tempfile::tempdir().unwrap();
+        let error = generate_package(target, output.path(), vec![manifest.clone()]).unwrap_err();
+        assert!(error.contains("Invalid Go package"), "{target}: {error}");
+        assert!(fs::read_dir(output.path()).unwrap().next().is_none());
+    }
+}
+
+#[test]
 fn go_rest_respects_a_standalone_pragma_and_reports_manifest_conflicts() {
     let root = tempfile::tempdir().unwrap();
     let entry = root.path().join("api.idl");
