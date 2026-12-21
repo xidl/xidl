@@ -22,6 +22,13 @@ pub enum DeclarationKind {
     Member,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Declaration<'a> {
+    Constructed(&'a ConstrTypeDcl),
+    Alias(&'a TypedefType, &'a super::Declarator),
+    Other(DeclarationKind),
+}
+
 impl DeclarationNames {
     /// Collects all declarations, including names exported by interfaces.
     pub fn collect(definitions: &[Definition]) -> Self {
@@ -62,30 +69,45 @@ impl DeclarationNames {
         path: &str,
         visit: &mut impl FnMut(&str, DeclarationKind),
     ) {
+        Self::walk(definitions, path, &mut |name, declaration| {
+            let kind = match declaration {
+                Declaration::Other(kind) => kind,
+                Declaration::Constructed(_) | Declaration::Alias(..) => DeclarationKind::Type,
+            };
+            visit(name, kind);
+        });
+    }
+
+    pub(crate) fn walk<'a>(
+        definitions: &'a [Definition],
+        path: &str,
+        visit: &mut impl FnMut(&str, Declaration<'a>),
+    ) {
         for definition in definitions {
             match definition {
                 Definition::Pragma(_) | Definition::AnnotationDcl(_) => {}
                 Definition::ModuleDcl(module) => {
                     let here = Self::join(path, &module.ident);
-                    visit(&here, DeclarationKind::Scope);
-                    Self::visit_declarations(&module.definition, &here, visit);
+                    visit(&here, Declaration::Other(DeclarationKind::Scope));
+                    Self::walk(&module.definition, &here, visit);
                 }
                 Definition::TypeDcl(type_dcl) => Self::type_dcl(type_dcl, path, visit),
                 Definition::ConstrTypeDcl(constr) => Self::constr(constr, path, visit),
                 Definition::ConstDcl(const_dcl) => visit(
                     &Self::join(path, &const_dcl.ident),
-                    DeclarationKind::Constant,
+                    Declaration::Other(DeclarationKind::Constant),
                 ),
-                Definition::ExceptDcl(except) => {
-                    visit(&Self::join(path, &except.ident), DeclarationKind::Type)
-                }
+                Definition::ExceptDcl(except) => visit(
+                    &Self::join(path, &except.ident),
+                    Declaration::Other(DeclarationKind::Type),
+                ),
                 Definition::InterfaceDcl(interface) => {
                     let ident = match &interface.decl {
                         InterfaceDclInner::InterfaceForwardDcl(forward) => forward.ident.clone(),
                         InterfaceDclInner::InterfaceDef(def) => def.header.ident.clone(),
                     };
                     let here = Self::join(path, &ident);
-                    visit(&here, DeclarationKind::Scope);
+                    visit(&here, Declaration::Other(DeclarationKind::Scope));
                     let InterfaceDclInner::InterfaceDef(def) = &interface.decl else {
                         continue;
                     };
@@ -95,12 +117,13 @@ impl DeclarationNames {
                     for export in &body.0 {
                         match export {
                             Export::TypeDcl(type_dcl) => Self::type_dcl(type_dcl, &here, visit),
-                            Export::ExceptDcl(except) => {
-                                visit(&Self::join(&here, &except.ident), DeclarationKind::Type)
-                            }
+                            Export::ExceptDcl(except) => visit(
+                                &Self::join(&here, &except.ident),
+                                Declaration::Other(DeclarationKind::Type),
+                            ),
                             Export::ConstDcl(const_dcl) => visit(
                                 &Self::join(&here, &const_dcl.ident),
-                                DeclarationKind::Constant,
+                                Declaration::Other(DeclarationKind::Constant),
                             ),
                             Export::OpDcl(_) | Export::AttrDcl(_) => {}
                         }
@@ -110,7 +133,11 @@ impl DeclarationNames {
         }
     }
 
-    fn type_dcl(type_dcl: &TypeDcl, path: &str, visit: &mut impl FnMut(&str, DeclarationKind)) {
+    fn type_dcl<'a>(
+        type_dcl: &'a TypeDcl,
+        path: &str,
+        visit: &mut impl FnMut(&str, Declaration<'a>),
+    ) {
         match type_dcl {
             TypeDcl::ConstrTypeDcl(constr) => Self::constr(constr, path, visit),
             TypeDcl::TypedefDcl(typedef) => {
@@ -118,16 +145,24 @@ impl DeclarationNames {
                     Self::constr(constr, path, visit);
                 }
                 for declarator in &typedef.decl {
-                    visit(&Self::join(path, declarator.name()), DeclarationKind::Type);
+                    visit(
+                        &Self::join(path, declarator.name()),
+                        Declaration::Alias(&typedef.ty, declarator),
+                    );
                 }
             }
-            TypeDcl::NativeDcl(native) => {
-                visit(&Self::join(path, &native.decl.0), DeclarationKind::Type)
-            }
+            TypeDcl::NativeDcl(native) => visit(
+                &Self::join(path, &native.decl.0),
+                Declaration::Other(DeclarationKind::Type),
+            ),
         }
     }
 
-    fn constr(constr: &ConstrTypeDcl, path: &str, visit: &mut impl FnMut(&str, DeclarationKind)) {
+    fn constr<'a>(
+        constr: &'a ConstrTypeDcl,
+        path: &str,
+        visit: &mut impl FnMut(&str, Declaration<'a>),
+    ) {
         let (ident, members): (&str, Vec<&str>) = match constr {
             ConstrTypeDcl::StructDcl(value) => (&value.ident, Vec::new()),
             ConstrTypeDcl::StructForwardDcl(value) => (&value.ident, Vec::new()),
@@ -148,9 +183,12 @@ impl DeclarationNames {
             ),
         };
         let here = Self::join(path, ident);
-        visit(&here, DeclarationKind::Type);
+        visit(&here, Declaration::Constructed(constr));
         for member in members {
-            visit(&Self::join(&here, member), DeclarationKind::Member);
+            visit(
+                &Self::join(&here, member),
+                Declaration::Other(DeclarationKind::Member),
+            );
         }
         if let ConstrTypeDcl::UnionDef(value) = constr {
             for case in &value.case {

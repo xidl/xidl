@@ -8,7 +8,7 @@ use crate::hir::{Specification, VersionParameter};
 use crate::lint::AnnotationLintPass;
 use crate::parser::{IncludeResolver, parser_text_with_resolver};
 use crate::rest_hir::{self, ProjectOptions};
-use crate::semantic::IntegerImports;
+use crate::semantic::{IntegerImports, StructFields};
 use crate::typed_ast;
 use crate::versioning::{VersionDef, VersioningRecord};
 use std::path::PathBuf;
@@ -29,6 +29,8 @@ pub struct DiagnoseOptions {
     pub protocol: Option<HirProjectionKind>,
     /// Imported integer constants available to collection-bounds checks.
     pub integer_imports: IntegerImports,
+    /// Imported struct wire names used to validate union discriminators.
+    pub struct_fields: StructFields,
 }
 
 impl DiagnoseOptions {
@@ -38,6 +40,7 @@ impl DiagnoseOptions {
             path: path.into(),
             protocol: None,
             integer_imports: IntegerImports::default(),
+            struct_fields: StructFields::default(),
         }
     }
 
@@ -185,6 +188,7 @@ impl Pipeline {
     ) {
         CollectionBoundsPass::new(ctx.options.integer_imports.clone()).run(spec, bag);
         StructInheritancePass.run(spec, bag);
+        ctx.options.struct_fields.check(spec, bag);
         if ctx.run_http {
             let version_values = ctx
                 .version

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use xidl_parser::hir;
 use xidl_parser::pipeline::Pipeline;
-use xidl_parser::semantic::IntegerExports;
+use xidl_parser::semantic::{IntegerExports, StructFields};
 use xidl_parser::typed_ast;
 use xidl_parser::versioning::VersioningRecord;
 
@@ -21,6 +21,7 @@ pub struct UnitInterface {
     unversioned: Option<hir::DeclarationNames>,
     members: BTreeSet<String>,
     integer_exports: IntegerExports,
+    pub(super) struct_fields: StructFields,
 }
 
 impl UnitInterface {
@@ -37,16 +38,19 @@ impl UnitInterface {
     /// Returns [`ImportError::Parse`] when the unit cannot be read as IDL, so a
     /// broken dependency is reported against the file that holds it.
     pub(super) fn of(
-        typed_ast: typed_ast::Specification,
-        path: &Path,
+        unit: &super::spec::Unit,
         mounts: &BTreeMap<String, PathBuf>,
+        imports: &StructFields,
     ) -> Result<Self, ImportError> {
-        let spec = Self::lower(typed_ast, path, mounts)?;
+        let path = unit.file();
+        let spec = Self::lower(unit.typed_ast().clone(), path, mounts)?;
+        let mut struct_fields = StructFields::default();
         let record = VersioningRecord::analyze(&spec).map_err(|err| Self::error(path, err))?;
         let mut integer_exports = IntegerExports::default();
         let mut members = BTreeSet::new();
         let Some(record) = record else {
             integer_exports.record(&spec, None);
+            struct_fields.record(&spec, imports);
             Self::collect_members(&spec, &mut members);
             return Ok(Self {
                 per_version: BTreeMap::new(),
@@ -54,6 +58,7 @@ impl UnitInterface {
                 unversioned: Some(hir::DeclarationNames::collect(&spec.0)),
                 members,
                 integer_exports,
+                struct_fields,
             });
         };
         let mut per_version = BTreeMap::new();
@@ -63,6 +68,7 @@ impl UnitInterface {
                 .project_source(&spec, id)
                 .map_err(|err| Self::error(path, err))?;
             integer_exports.record(&projected, Some(definition));
+            struct_fields.record(&projected, imports);
             Self::collect_members(&projected, &mut members);
             per_version.insert(
                 definition.ident.clone(),
@@ -76,6 +82,7 @@ impl UnitInterface {
             unversioned: None,
             members,
             integer_exports,
+            struct_fields,
         })
     }
 

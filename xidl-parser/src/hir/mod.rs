@@ -29,6 +29,7 @@ pub use annotation_dcl::*;
 pub use compound::*;
 pub use const_dcl::*;
 pub use constraints::*;
+pub(crate) use declarations::Declaration;
 pub use declarations::{DeclarationKind, DeclarationNames};
 pub use declarator::*;
 pub use enum_dcl::*;

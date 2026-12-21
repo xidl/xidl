@@ -122,6 +122,7 @@ impl ArgsLint {
         })?;
         let mut options =
             DiagnoseOptions::new(file).with_integer_imports(graph.integer_imports(unit));
+        options.struct_fields = graph.struct_fields(unit);
         if let Some(protocol) = self.protocol {
             options = options.with_protocol(protocol.into_kind());
         }
@@ -141,6 +142,7 @@ impl ArgsLint {
         for unit in graph.units() {
             let mut options =
                 DiagnoseOptions::new(unit.file()).with_integer_imports(graph.integer_imports(unit));
+            options.struct_fields = graph.struct_fields(unit);
             if let Some(protocol) = self.protocol {
                 options = options.with_protocol(protocol.into_kind());
             }
