@@ -1,5 +1,5 @@
-name: Setup HTTP documentation frontend
-description: Install the host tools used to build generated Starlight documentation.
+name: Setup Node.js and pnpm
+description: Install Node.js and pnpm for TypeScript runtimes and tests.
 runs:
   using: composite
   steps:

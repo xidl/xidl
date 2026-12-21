@@ -167,8 +167,8 @@ HTTP-related code generation has an additional semantic projection:
 
 Current consumers include the HTTP-oriented generators under
 `xidlc/src/generate/` (`rust-axum`, `go-rest`, `typescript-rest`, and `openapi`)
-as well as external plugins such as `crates/xidl-http-docs` and community
-plugins under `xidl/xidl-community`.
+as well as external community plugins under `xidl/xidl-community` (including
+`xidl-http-docs`).
 
 JSON-RPC follows the same pattern through `xidl-parser/src/jsonrpc_hir/`:
 `rust-jsonrpc` and `openrpc` consume the shared `JsonRpcHirDocument` projection
@@ -184,9 +184,8 @@ The built-in target set is:
 - Specifications: `openapi`, `openrpc`
 
 The driver also exposes the internal IR and inspection stages `hir`, `rest-hir`,
-`jsonrpc-hir`, `typed-ast`, and `version-map`. The external `xidl-http-docs`
-crate provides the compilation-scoped `http-docs` plugin target rather than a
-generator built into `xidlc`.
+`jsonrpc-hir`, `typed-ast`, and `version-map`. External plugins such as
+`xidl-http-docs` live outside this workspace in `xidl/xidl-community`.
 
 Target names and aliases are resolved by `Plugin` in
 `xidlc/src/driver/lang/mod.rs`; the CLI exposes the user-facing targets and
@@ -470,8 +469,6 @@ reparsing.
 
 - `xidl-build/`: `build.rs` integration for generation during Cargo builds
 - `crates/xidl-http/`: shared HTTP protocol types for compilers and runtimes
-- `crates/xidl-http-docs/`: external compilation-scoped plugin generating
-  versioned HTTP API documentation sites
 - `crates/xidl-jsonrpc/`: runtime and transport support for generated JSON-RPC
   clients and servers (not used by the xidlc compiler itself)
 - `crates/xidl-rust/`: core runtime bounded container and string types shared by

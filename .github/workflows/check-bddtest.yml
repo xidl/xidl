@@ -44,8 +44,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxml2
 
-      - name: Setup HTTP documentation frontend
-        uses: ./.github/actions/setup-http-docs-frontend
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
 
       - uses: jdx/mise-action@v5
 
@@ -62,12 +62,6 @@ jobs:
         uses: taiki-e/install-action@v2.91.0
         with:
           tool: just
-
-      - name: Install documentation browser
-        if: matrix.shard == 'rest-versioning-core'
-        run: |
-          python3 -m pip install -r bdd/requirements.txt
-          python3 -m playwright install --with-deps --only-shell chromium
 
       - name: BDD test
         env:

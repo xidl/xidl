@@ -8,7 +8,6 @@ members = [
   "crates/xidl-rust",
   "crates/xidl-rust-axum",
   "crates/xidl-http",
-  "crates/xidl-http-docs",
   "xidlc",
   "xidl-parser",
 ]
@@ -46,14 +45,12 @@ http = "1"
 bytes = "1"
 insta = "1.44"
 minijinja = "2.19.0"
-pulldown-cmark = "0.13"
 reqwest = "0.13.2"
 glob = "0.3.3"
 semver = "1.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
 toml = "0.8.23"
-url = "2"
 similar = "2.7"
 tempfile = "3"
 thiserror = "2.0"

@@ -69,11 +69,6 @@
           "type": "toml"
         },
         {
-          "jsonpath": "$.package[?(@.name.value=='xidl-http-docs')].version",
-          "path": "Cargo.lock",
-          "type": "toml"
-        },
-        {
           "jsonpath": "$.package[?(@.name.value=='xidl-build')].version",
           "path": "Cargo.lock",
           "type": "toml"

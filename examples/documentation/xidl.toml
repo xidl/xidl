@@ -1,3 +1,0 @@
-name = "billing-reference"
-version = "0.1.0"
-files = ["billing.idl", "payments.idl"]

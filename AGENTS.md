@@ -3,15 +3,14 @@
 ## Scope
 
 - This file MUST govern handwritten source files under `xidl-build/src/`,
-  `crates/xidl-http/src/`, `crates/xidl-http-docs/src/`,
-  `crates/xidl-jsonrpc/src/`, `crates/xidl-rust/src/`,
+  `crates/xidl-http/src/`, `crates/xidl-jsonrpc/src/`, `crates/xidl-rust/src/`,
   `crates/xidl-rust-axum/src/`, `xidl-parser/src/`, `xidl-parser-derive/src/`,
   and `xidlc/src/`.
 - This file MUST govern handwritten test files under `xidl-build/tests/`,
   `crates/xidl-jsonrpc/tests/`, `crates/xidl-rust-axum/tests/`,
   `xidl-parser/tests/`, `xidlc/tests/`, and `xidlc-examples/tests/`.
 - This file MUST govern generator templates under
-  `xidlc/src/generate/**/templates/` and `crates/xidl-http-docs/src/templates/`.
+  `xidlc/src/generate/**/templates/`.
 
 ## Code Style
 
