@@ -1,7 +1,8 @@
 # PR Writing Guide
 
 This document defines the requirements, target branch rules, structure,
-terminology rules, and character limits for pull requests.
+terminology rules, character limits, and model submission rules for pull
+requests.
 
 ## 1. Classify the PR
 
@@ -175,3 +176,13 @@ The PR description MUST NOT contain:
 ## 8. Character Limit
 
 The PR description MUST NOT exceed 800 characters.
+
+## 9. Model Submission Rules
+
+Submitting bug reports or pull request content (including titles, descriptions,
+comments, and review replies) MUST adhere to these model rules:
+
+- Bug reports and pull request content MUST ONLY be submitted using Gemini or
+  DeepSeek.
+- Directly submitting bug reports or pull request content using GPT, GLM, or
+  Claude is FORBIDDEN.
