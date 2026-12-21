@@ -25,12 +25,19 @@ pub(super) struct ImportedSchema<'a> {
 pub(crate) struct DocumentUnits {
     prefixes: BTreeMap<String, BTreeSet<String>>,
     pub(super) maps: MapSources,
+    pub(super) preserve_exports: bool,
 }
 
 impl DocumentUnits {
     /// Reads the prefixes of the units `properties` imports.
     pub(crate) fn of(properties: &ParserProperties) -> IdlcResult<Self> {
-        let mut units = Self::default();
+        let mut units = Self {
+            preserve_exports: properties
+                .get(crate::units::IMPORTED_PROPERTY)
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or_default(),
+            ..Default::default()
+        };
         for import in properties
             .get(crate::units::IMPORT_PROPERTY)
             .and_then(serde_json::Value::as_array)

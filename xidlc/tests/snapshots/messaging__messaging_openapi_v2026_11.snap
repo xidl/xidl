@@ -325,14 +325,6 @@ expression: document
           }
         ]
       },
-      "v2026_11.Relay.ReactionKind": {
-        "enum": [
-          "LIKE",
-          "LOVE",
-          "EMPHASIZE"
-        ],
-        "type": "string"
-      },
       "v2026_11.Relay.Space": {
         "properties": {
           "capabilities": {

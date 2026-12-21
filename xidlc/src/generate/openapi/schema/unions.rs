@@ -7,6 +7,10 @@ use crate::openapi::schema::Discriminator;
 impl SchemaScope<'_> {
     /// Projects case tags and payloads without introducing a target-specific layout.
     pub(crate) fn schema_for_union(self, definition: &hir::UnionDef) -> IdlcResult<RefOr<Schema>> {
+        let is_http = has_annotation(&definition.annotations, "http");
+        if !is_http {
+            self.note_discriminator(&definition.switch_type_spec);
+        }
         let mut one_of = OneOf::new();
         one_of.discriminator = definition.discriminator().map(Discriminator::new);
         for case in &definition.case {
@@ -32,7 +36,7 @@ impl SchemaScope<'_> {
                 payload.constrained(case.element.constraints.as_deref())?,
                 doc_text(&case.element.annotations).as_deref(),
             );
-            let object = if has_annotation(&definition.annotations, "http") {
+            let object = if is_http {
                 let name = declarator_name(&case.element.value);
                 ObjectBuilder::new()
                     .schema_type(Type::Object)

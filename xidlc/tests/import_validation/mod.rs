@@ -31,6 +31,36 @@ fn discriminator_checks_promoted_keys_across_imports() {
 }
 
 #[test]
+fn an_importer_can_reference_an_exported_discriminator_enum()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let out = root.path().join("out");
+    let app = root.path().join("app.idl");
+    write(
+        &root.path().join("types.idl"),
+        "enum Kind { plain }; union Payload switch (Kind) { case Kind::plain: string value; };",
+    );
+    write(
+        &app,
+        r#"import "types.idl"; struct Filter { types::Kind kind; };"#,
+    );
+    Driver::run(generation_args("openapi", &out, vec![app]))?;
+    let consumer: serde_json::Value =
+        serde_json::from_slice(&fs::read(out.join("openapi_app.json"))?)?;
+    assert_eq!(
+        consumer["components"]["schemas"]["Filter"]["properties"]["kind"]["$ref"],
+        "openapi_types.json#/components/schemas/Kind"
+    );
+    let document: serde_json::Value =
+        serde_json::from_slice(&fs::read(out.join("openapi_types.json"))?)?;
+    assert_eq!(
+        document["components"]["schemas"]["Kind"]["enum"],
+        serde_json::json!(["plain"])
+    );
+    Ok(())
+}
+
+#[test]
 fn a_flattened_map_uses_its_declaring_version_across_aliases()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;

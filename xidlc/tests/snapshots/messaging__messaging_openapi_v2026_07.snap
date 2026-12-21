@@ -310,13 +310,6 @@ expression: document
           }
         ]
       },
-      "v2026_07.Relay.ReactionKind": {
-        "enum": [
-          "LIKE",
-          "LOVE"
-        ],
-        "type": "string"
-      },
       "v2026_07.Relay.Space": {
         "properties": {
           "capabilities": {
