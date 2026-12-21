@@ -14,8 +14,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup HTTP documentation frontend
-        uses: ./.github/actions/setup-http-docs-frontend
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
