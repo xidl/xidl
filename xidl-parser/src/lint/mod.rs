@@ -32,18 +32,24 @@ impl AnnotationLintPass {
             selected: Some(kind),
         }
     }
+
+    pub(crate) fn check(
+        kinds: &[AnnotationKind],
+        ast: &crate::typed_ast::Specification,
+        bag: &mut DiagnosticBag,
+    ) {
+        let mut checker = check::Checker::for_annotations(kinds);
+        if kinds.is_empty() {
+            checker.collect_declared(&ast.0, &mut Vec::new());
+        }
+        checker.definitions(&ast.0);
+        bag.extend(checker.finish());
+    }
 }
 
 impl AstDiagnosticPass for AnnotationLintPass {
     fn run(&self, ast: &crate::typed_ast::Specification, bag: &mut DiagnosticBag) {
-        let mut checker = match self.selected {
-            Some(kind) => check::Checker::for_annotation(kind),
-            None => check::Checker::default(),
-        };
-        let mut scope = Vec::new();
-        checker.collect_declared(&ast.0, &mut scope);
-        checker.definitions(&ast.0);
-        bag.extend(checker.finish());
+        Self::check(self.selected.as_slice(), ast, bag);
     }
 }
 

@@ -231,7 +231,9 @@ impl Pipeline {
             Self::validate_version_transport(&record)?;
         }
         let imports = semantic::IntegerImports::from_properties(properties)?;
-        Self::finalize(spec, &imports)
+        let spec = Self::finalize(spec, &imports)?;
+        semantic::StructFields::validate(&spec, properties)?;
+        Ok(spec)
     }
 
     /// Lowers a typed AST using the default filesystem resolver.
@@ -247,7 +249,9 @@ impl Pipeline {
         if let Some(record) = VersioningRecord::analyze(&spec)? {
             Self::validate_version_transport(&record)?;
         }
-        Self::finalize(spec, &semantic::IntegerImports::default())
+        let spec = Self::finalize(spec, &semantic::IntegerImports::default())?;
+        semantic::StructFields::validate(&spec, &Default::default())?;
+        Ok(spec)
     }
 
     fn lower_source_with_bag(

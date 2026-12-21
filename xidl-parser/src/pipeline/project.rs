@@ -69,6 +69,7 @@ impl Pipeline {
         version_parameter: Option<&VersionParameter>,
         version_values: Vec<(String, String)>,
     ) -> ParserResult<ProjectedHir> {
+        semantic::StructFields::validate(&spec, properties)?;
         match Self::hir_projection_kind(properties) {
             HirProjectionKind::Rpc => Ok(ProjectedHir::Rpc(spec)),
             HirProjectionKind::Http => {

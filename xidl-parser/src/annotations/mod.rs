@@ -208,6 +208,7 @@ annotations! {
     DataRepresentation, "data_representation", TYPES, Grammar;
     Topic, "topic", &[Struct, Union], Grammar;
     Choice, "choice", &[Union], Marker;
+    Discriminator, "discriminator", &[Union], String(&["name"]);
     Empty, "empty", &[Struct], Marker;
     Rename, "rename", &[], String(&["name"]);
     Name, "name", &[], String(&["name"]);

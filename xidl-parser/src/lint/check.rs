@@ -20,17 +20,17 @@ pub(super) struct DeclaredAnnotation {
 }
 
 #[derive(Default)]
-pub(super) struct Checker {
+pub(super) struct Checker<'a> {
     diagnostics: Vec<Diagnostic>,
-    selected: Option<AnnotationKind>,
+    selected: &'a [AnnotationKind],
     declared: BTreeMap<String, DeclaredAnnotation>,
     pub(super) scope: Vec<String>,
 }
 
-impl Checker {
-    pub(super) fn for_annotation(kind: AnnotationKind) -> Self {
+impl<'a> Checker<'a> {
+    pub(super) fn for_annotations(selected: &'a [AnnotationKind]) -> Self {
         Self {
-            selected: Some(kind),
+            selected,
             ..Self::default()
         }
     }
@@ -65,26 +65,26 @@ impl Checker {
     }
 
     pub(super) fn annotations(&mut self, annotations: &[AnnotationAppl], site: Site) {
-        let mut seen_http = false;
-        self.annotations_in_site(annotations, site, &mut seen_http);
+        let mut seen_unique = false;
+        self.annotations_in_site(annotations, site, &mut seen_unique);
     }
 
     fn annotations_in_site(
         &mut self,
         annotations: &[AnnotationAppl],
         site: Site,
-        seen_http: &mut bool,
+        seen_unique: &mut bool,
     ) {
         for annotation in annotations {
-            self.annotation(annotation, site, seen_http);
-            self.annotations_in_site(&annotation.extra, site, seen_http);
+            self.annotation(annotation, site, seen_unique);
+            self.annotations_in_site(&annotation.extra, site, seen_unique);
         }
     }
 
-    fn annotation(&mut self, annotation: &AnnotationAppl, site: Site, seen_http: &mut bool) {
+    fn annotation(&mut self, annotation: &AnnotationAppl, site: Site, seen_unique: &mut bool) {
         let span = match &annotation.span {
             Some(span) => span.clone(),
-            None if self.selected.is_some() => 0..0,
+            None if !self.selected.is_empty() => 0..0,
             None => return,
         };
         let name = match &annotation.name {
@@ -102,17 +102,21 @@ impl Checker {
             return;
         }
         if let Some(definition) = AnnotationDefinition::lookup(&name) {
-            if self.selected.is_some_and(|kind| kind != definition.kind) {
+            if !self.selected.is_empty() && !self.selected.contains(&definition.kind) {
                 return;
             }
-            if site == Site::Operation
-                && definition.kind == AnnotationKind::Http
-                && std::mem::replace(seen_http, true)
+            let unique = match (site, definition.kind) {
+                (Site::Operation, AnnotationKind::Http) => Some("@http status on operation"),
+                (Site::Union, AnnotationKind::Discriminator) => Some("@discriminator on union"),
+                _ => None,
+            };
+            if let Some(name) = unique
+                && std::mem::replace(seen_unique, true)
             {
                 self.diagnostics.push(Diagnostic::error(
                     DiagnosticCode::BadAnnotationArgs,
                     span.clone(),
-                    "duplicate @http status on operation".to_string(),
+                    format!("duplicate {name}"),
                 ));
             }
             if !definition.allows(site) {
@@ -131,7 +135,7 @@ impl Checker {
             }
             return;
         }
-        if self.selected.is_some() {
+        if !self.selected.is_empty() {
             return;
         }
         if let Some(declared) = self.declared_annotation(&name) {

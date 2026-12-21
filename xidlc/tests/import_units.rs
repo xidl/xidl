@@ -4,6 +4,8 @@
 //! directory, so the tests exercise import resolution, recursive generation and
 //! type imports without touching the network.
 
+mod import_validation;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

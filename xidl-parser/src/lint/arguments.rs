@@ -207,7 +207,13 @@ impl AnnotationDefinition {
             ArgumentShape::OptionalValue => args.single(&[], true),
             ArgumentShape::String(aliases) => {
                 args.single(aliases, false)?;
-                args.strings()
+                args.strings()?;
+                if self.kind == AnnotationKind::Discriminator
+                    && args.values.values().any(|name| name.trim().is_empty())
+                {
+                    return Err("requires a nonempty member name".into());
+                }
+                Ok(())
             }
             ArgumentShape::OptionalString(aliases) => {
                 args.single(aliases, true)?;

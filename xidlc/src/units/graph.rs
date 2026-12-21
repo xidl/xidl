@@ -4,7 +4,7 @@ use super::interface::UnitInterface;
 use super::spec::Unit;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use xidl_parser::semantic::IntegerImports;
+use xidl_parser::semantic::{IntegerImports, StructFields};
 
 /// The import graph of one compiler run, in dependency order.
 #[derive(Debug)]
@@ -106,6 +106,17 @@ impl UnitGraph {
         imports
     }
 
+    /// Fields exported by the direct dependencies of this unit, qualified as in IDL.
+    pub(crate) fn struct_fields(&self, unit: &Unit) -> StructFields {
+        let mut fields = StructFields::default();
+        for import in unit.imports() {
+            if let Some(interface) = self.interfaces.get(import.prefix()) {
+                fields.bind(import.prefix(), &interface.struct_fields);
+            }
+        }
+        fields
+    }
+
     fn collect_interfaces(&mut self) -> Result<(), ImportError> {
         let imported: BTreeSet<_> = self
             .units
@@ -115,7 +126,7 @@ impl UnitGraph {
         for target in &self.units {
             if imported.contains(target.prefix()) {
                 let interface =
-                    UnitInterface::of(target.typed_ast().clone(), target.file(), &self.mounts)?;
+                    UnitInterface::of(target, &self.mounts, &self.struct_fields(target))?;
                 self.interfaces
                     .insert(target.prefix().to_owned(), interface);
             }

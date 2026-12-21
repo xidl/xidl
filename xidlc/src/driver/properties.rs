@@ -3,7 +3,7 @@
 use crate::error::IdlcResult;
 use crate::units::{IMPORT_PROPERTY, UNIT_PATH_PROPERTY, Unit, UnitGraph};
 use xidl_parser::hir::ParserProperties;
-use xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY;
+use xidl_parser::semantic::{INTEGER_IMPORTS_PROPERTY, STRUCT_FIELDS_PROPERTY};
 use xidl_parser::versioning::{API_VERSION_PROPERTY, API_VERSIONS_PROPERTY};
 
 /// Assembles the metadata and import facts every generation mode shares.
@@ -55,6 +55,13 @@ impl GenerationProperties {
             INTEGER_IMPORTS_PROPERTY.to_owned(),
             serde_json::to_value(graph.integer_imports(unit))?,
         );
+        let fields = graph.struct_fields(unit);
+        if !fields.is_empty() {
+            props.insert(
+                STRUCT_FIELDS_PROPERTY.to_owned(),
+                serde_json::to_value(fields)?,
+            );
+        }
         props.insert(UNIT_PATH_PROPERTY.to_owned(), unit.path().into());
         Ok(())
     }

@@ -2,7 +2,7 @@ use crate::typed_ast::*;
 
 use super::{Site, check::Checker};
 
-impl Checker {
+impl Checker<'_> {
     pub(super) fn collect_declared(&mut self, definitions: &[Definition], scope: &mut Vec<String>) {
         for definition in definitions {
             match definition {
