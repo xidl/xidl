@@ -1,11 +1,9 @@
 #![cfg(all(
     feature = "gen-rust",
     feature = "gen-rust-axum",
-    feature = "gen-rust-axum-adapters",
     feature = "gen-rust-jsonrpc",
     feature = "gen-typescript",
     feature = "gen-typescript-rest",
-    feature = "gen-typescript-rest-adapters",
     feature = "gen-go",
     feature = "gen-go-rest",
     feature = "gen-openapi",
@@ -101,7 +99,7 @@ fn bounded_strings_are_honored_across_every_target() {
 }
 
 #[test]
-fn bounded_strings_honor_http_jsonrpc_and_version_adapter_targets() {
+fn bounded_strings_honor_http_and_jsonrpc_targets() {
     let source = r#"
         @version enum V { v1, v2 };
         struct Profile {
@@ -141,20 +139,6 @@ fn bounded_strings_honor_http_jsonrpc_and_version_adapter_targets() {
     assert!(compact_axum.contains("header_str.parse()"));
     assert!(compact_axum.contains("value.parse()"));
 
-    let rust_adapters = Generator::new("rust-axum-adapters".into())
-        .generate_from_idl(source, Path::new("profiles.idl"), HashMap::new())
-        .expect("rust-axum-adapters generation");
-    assert!(
-        rust_adapters[0]
-            .content()
-            .contains("::xidl_rust_axum::BoundedString<64>")
-    );
-    assert!(
-        rust_adapters[0]
-            .content()
-            .contains("::xidl_rust_axum::BoundedString<12>")
-    );
-
     let ts_rest = Generator::new("typescript-rest".into())
         .generate_from_idl(
             source,
@@ -174,14 +158,6 @@ fn bounded_strings_honor_http_jsonrpc_and_version_adapter_targets() {
     assert!(iface_zod.contains("boundedString(32, z.coerce.string())"));
     assert!(iface_zod.contains("boundedString(24, z.coerce.string())"));
     assert!(iface_zod.contains("boundedString(28, z.coerce.string())"));
-
-    let ts_adapters = Generator::new("typescript-rest-adapters".into())
-        .generate_from_idl(source, Path::new("profiles.idl"), HashMap::new())
-        .expect("typescript-rest-adapters generation");
-    let ts_adapter_src = ts_adapters[0].content();
-    assert!(ts_adapter_src.contains("import { boundedString } from \"xidl-typescript-codec\";"));
-    assert!(ts_adapter_src.contains("boundedString(64)"));
-    assert!(ts_adapter_src.contains("boundedString(12)"));
 
     let jsonrpc = Generator::new("rust-jsonrpc".into())
         .generate_from_idl(

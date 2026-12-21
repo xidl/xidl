@@ -12,14 +12,10 @@ fn every_target_rejects_bare_enum_labels_before_rendering() {
         "rust",
         #[cfg(feature = "gen-rust-axum")]
         "rust-axum",
-        #[cfg(feature = "gen-rust-axum-adapters")]
-        "rust-axum-adapters",
         #[cfg(feature = "gen-typescript")]
         "typescript",
         #[cfg(feature = "gen-typescript-rest")]
         "typescript-rest",
-        #[cfg(feature = "gen-typescript-rest-adapters")]
-        "typescript-rest-adapters",
         #[cfg(feature = "gen-go")]
         "go",
         #[cfg(feature = "gen-go-rest")]
@@ -142,53 +138,5 @@ fn renamed_enum_discriminator_propagates_to_union_tags_across_targets() {
         assert!(go.contains("case \"beta\":"), "{go}");
         assert!(!go.contains("tag: \"alpha\""), "{go}");
         assert!(!go.contains("case \"alpha\":"), "{go}");
-    }
-}
-
-#[test]
-fn renamed_enum_discriminator_propagates_to_version_adapters() {
-    let source = r#"
-        @version enum V { v1, v2 };
-        enum Kind { @rename("kind-a") alpha, beta };
-        struct A { string x; @added(V::v2) @optional string y; };
-        union U switch (Kind) {
-            case Kind::alpha: A first;
-            case Kind::beta: A second;
-        };
-        interface Api {
-            @post(path = "/submit")
-            U submit(U value);
-        };
-    "#;
-
-    #[cfg(feature = "gen-typescript-rest-adapters")]
-    {
-        let files = xidlc::driver::Generator::new("typescript-rest-adapters".into())
-            .generate_from_idl(source, Path::new("t.idl"), HashMap::new())
-            .expect("ts adapters");
-        let ts = files
-            .iter()
-            .map(|f| f.content())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(ts.contains("z.enum([\"kind-a\"])"), "{ts}");
-        assert!(ts.contains("case \"kind-a\":"), "{ts}");
-        assert!(ts.contains("case \"beta\":"), "{ts}");
-        assert!(!ts.contains("\"alpha\""), "{ts}");
-    }
-
-    #[cfg(feature = "gen-rust-axum-adapters")]
-    {
-        let files = xidlc::driver::Generator::new("rust-axum-adapters".into())
-            .generate_from_idl(source, Path::new("t.idl"), HashMap::new())
-            .expect("rust adapters");
-        let rs = files
-            .iter()
-            .map(|f| f.content())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(rs.contains("\"kind-a\""), "{rs}");
-        assert!(rs.contains("\"beta\""), "{rs}");
-        assert!(!rs.contains("\"alpha\""), "{rs}");
     }
 }

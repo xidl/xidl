@@ -57,9 +57,9 @@ The following statements should remain true over time.
 ### 3. Protocol semantics belong in shared protocol layers
 
 - HTTP-specific understanding belongs in `rest_hir`.
-- HTTP generators such as Rust Axum, Go REST, TypeScript REST, OpenAPI, and the
-  Rust and TypeScript version adapters should render from shared HTTP semantics
-  instead of each generator interpreting RFC rules independently.
+- HTTP generators such as Rust Axum, Go REST, TypeScript REST, and OpenAPI
+  should render from shared HTTP semantics instead of each generator
+  interpreting RFC rules independently.
 - The generator's job is primarily rendering, not re-deciding protocol meaning.
 
 This is why `rest_hir` exists: it centralizes interpretation of the HTTP RFCs
@@ -166,9 +166,9 @@ HTTP-related code generation has an additional semantic projection:
 - renderer complexity stays lower
 
 Current consumers include the HTTP-oriented generators under
-`xidlc/src/generate/` (`rust-axum`, `go-rest`, `typescript-rest`, `openapi`, and
-the Rust and TypeScript version adapters) as well as external compilation-scoped
-plugins such as `crates/xidl-http-docs`.
+`xidlc/src/generate/` (`rust-axum`, `go-rest`, `typescript-rest`, and `openapi`)
+as well as external plugins such as `crates/xidl-http-docs` and community
+plugins under `xidl/xidl-community`.
 
 JSON-RPC follows the same pattern through `xidl-parser/src/jsonrpc_hir/`:
 `rust-jsonrpc` and `openrpc` consume the shared `JsonRpcHirDocument` projection
@@ -178,8 +178,8 @@ rather than interpreting JSON-RPC semantics independently.
 
 The built-in target set is:
 
-- Rust: `rust`, `rust-jsonrpc`, `rust-axum`, `rust-axum-adapters`
-- TypeScript: `typescript`, `typescript-rest`, `typescript-rest-adapters`
+- Rust: `rust`, `rust-jsonrpc`, `rust-axum`
+- TypeScript: `typescript`, `typescript-rest`
 - Go: `go`, `go-rest`
 - Specifications: `openapi`, `openrpc`
 
@@ -362,8 +362,8 @@ What it adds:
 Why it exists:
 
 - HTTP semantics should be interpreted once and shared everywhere
-- Rust Axum, Go REST, TypeScript REST, OpenAPI, and the version adapters should
-  agree on the meaning of the same IDL contract
+- Rust Axum, Go REST, TypeScript REST, and OpenAPI should agree on the meaning
+  of the same IDL contract
 - renderers should focus on target-specific output, not on protocol inference
 - HTTP bug fixes should land in one semantic layer instead of many renderers
 
@@ -436,8 +436,7 @@ Important subtrees:
   - owns the unit import graph (`units/`)
   - owns the generation driver (unit-scoped and `CompilationInput`
     whole-compilation scope)
-  - owns built-in generators and version adapters (`generate/adapter/`,
-    `rust_axum_adapters/`, `ts_rest_adapters/`)
+  - owns built-in generators under `generate/`
   - owns the plugin RPC contract (`jsonrpc/`)
 
 Important subtrees:
@@ -449,8 +448,7 @@ Important subtrees:
 - `xidlc/src/units/`: multi-file `import` graph built once per run, with
   resolved sources, imports, cross-unit references, and interface facts; each
   reached unit is generated once even when several importers reference it
-- `xidlc/src/generate/`: built-in generators, language-neutral adapter planner,
-  and target adapters
+- `xidlc/src/generate/`: built-in target generators and shared render helpers
 - `xidlc/src/jsonrpc/ipc.idl`: generator IPC contract
 - `xidlc/src/version_diff/` and `xidlc/src/version_lock/`: contract diffing and
   frozen-version lock checks
@@ -592,8 +590,8 @@ In practice, a template-backed generator usually does three things:
 
 Examples of this pattern appear throughout `xidlc/src/generate/`:
 
-- Rust, Rust Axum, Rust JSON-RPC, Go, Go REST, TypeScript, TypeScript REST, and
-  the Rust/TypeScript adapters define renderers around `minijinja`
+- Rust, Rust Axum, Rust JSON-RPC, Go, Go REST, TypeScript, and TypeScript REST
+  define renderers around `minijinja`
 - templates are embedded with `include_dir` and loaded by template name
 - generator properties are exposed to templates through the `opt` global
 - formatting helpers are added as Jinja filters/functions where needed
@@ -788,8 +786,8 @@ Layout invariant:
 - language folders `rust/`, `ts/`, `ts-http/`, `golang/`, `golang-http/`,
   `axum/`, `openapi/`, and `openrpc/` hold IDL inputs discovered by
   `codegen_snapshot.rs`
-- `adapter_baseline/`, `version_adapters/`, `versioned_libraries/`, and
-  `invalid/` hold target-specific fixtures for the integration tests
+- `versioned_libraries/` and `invalid/` hold target-specific fixtures for the
+  integration tests
 - `shared/` contains reusable includes
 - `snapshots/` stores approved output snapshots
 - `codegen_snapshot.rs` discovers cases automatically

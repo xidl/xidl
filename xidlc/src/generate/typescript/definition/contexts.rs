@@ -89,10 +89,7 @@ pub(crate) enum ZodSchema {
         length: Option<i64>,
         maximum: Option<i64>,
     },
-    #[cfg(any(
-        feature = "gen-typescript-rest",
-        feature = "gen-typescript-rest-adapters"
-    ))]
+    #[cfg(feature = "gen-typescript-rest")]
     ByteBuffer {
         maximum: Option<i64>,
     },
@@ -131,35 +128,6 @@ impl ZodSchema {
                 }
                 .to_string(),
             ),
-        }
-    }
-}
-
-#[cfg(feature = "gen-typescript-rest-adapters")]
-impl ZodSchema {
-    /// Reports whether rendering this schema calls `boundedString(...)`.
-    pub(crate) fn uses_bounded_string(&self) -> bool {
-        match self {
-            Self::BoundedString { .. } => true,
-            Self::Array { element, .. } => element.uses_bounded_string(),
-            Self::Record { key, value, .. } => {
-                key.as_deref().is_some_and(Self::uses_bounded_string) || value.uses_bounded_string()
-            }
-            Self::Object(fields) => fields
-                .iter()
-                .any(|field| field.schema.uses_bounded_string()),
-            Self::Union(variants) => variants.iter().any(Self::uses_bounded_string),
-            Self::Primitive(_)
-            | Self::Character
-            | Self::Integer { .. }
-            | Self::Raw(_)
-            | Self::CoercedNumber { .. }
-            | Self::ScopedName(_)
-            | Self::ByteBuffer { .. }
-            | Self::Enum(_)
-            | Self::Custom(_)
-            | Self::Any
-            | Self::Never => false,
         }
     }
 }

@@ -43,20 +43,18 @@ version. Query and cookie parameters are not echoed.
 
 A generated server serves its own version module. In TypeScript,
 `xidl-typescript-server` supplies `createVersionedRouter` to resolve the
-request's version and dispatch to its mounted handler. Use
-`createVersionedAdapterRouter` to mount versioned operation tables backed by
-adapter dispatchers. Applications and gateways can also resolve and route the
-version themselves.
+request's version and dispatch to its mounted handler. Applications and
+gateways can also resolve and route the version themselves.
 
-Both routers use `versions` for mounted versions. Each entry supplies a
-handler or a list of bound interfaces. The optional `retired` list holds the wire
+`createVersionedRouter` uses `versions` for mounted versions. Each entry
+supplies a handler. The optional `retired` list holds the wire
 values of retired versions. A matching request returns HTTP 410 with
 `retiredVersion`. An unknown value returns HTTP 400. `supportedVersions`
 contains the mounted wire values, and `defaultVersion` names a mounted ID.
 The caller decides which previews to expose and which versions to freeze
 before constructing the router.
 
-The routers set `Vary` on success and failure when the version comes from a
+The router sets `Vary` on success and failure when the version comes from a
 header or cookie. A version header contributes its name and a version cookie
 contributes `Cookie`. Generated handlers still supply their declared response
 headers. To echo a version for a custom handler, compose that handler when

@@ -1,4 +1,4 @@
-//! Names used by ordinary Rust unions and their independent adapters.
+//! Names used by Rust unions.
 
 use convert_case::{Case, Casing};
 

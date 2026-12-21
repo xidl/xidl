@@ -74,8 +74,6 @@ Targets keep their native type relation while using the same flat JSON shape:
 Rust stores the base in a flattened `base` field, TypeScript uses `extends`,
 Go embeds the base struct, OpenAPI emits an `allOf` composition, and the
 remaining JSON schemas and validators declare the inherited members directly.
-Version adapters treat a changed inherited model as an explicit application
-decision and require a conversion hook instead of guessing a field layout.
 
 ## Enums
 

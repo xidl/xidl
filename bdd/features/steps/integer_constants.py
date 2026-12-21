@@ -7,7 +7,7 @@ import subprocess
 
 from behave import then, when
 
-from version_adapters import run
+from command_utils import run
 
 
 @when("I generate the split integer constant Rust library")

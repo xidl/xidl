@@ -1,9 +1,7 @@
 #![cfg(all(
     feature = "gen-openapi",
     feature = "gen-rust-axum",
-    feature = "gen-typescript-rest",
-    feature = "gen-rust-axum-adapters",
-    feature = "gen-typescript-rest-adapters"
+    feature = "gen-typescript-rest"
 ))]
 
 use std::{collections::HashMap, fs, path::Path};
@@ -121,35 +119,6 @@ fn axum_dynamic_types_keep_the_runtime_owned_json_dependency() {
     let output = files[0].content();
     assert!(output.contains("xidl_rust_axum::serde_json::Value"));
     assert!(!output.contains(" ::serde_json::Value"));
-}
-
-#[test]
-fn adapter_wire_decoders_keep_the_same_bound_in_every_version() {
-    let source = r#"
-        @version enum V { v1, v2 };
-        struct Batch { sequence<long, 2> ids; map<string, sequence<long, 2>, 2> groups; };
-        interface Batches {
-            @post(path="/batches") Batch reserve(@body Batch batch);
-            @post(path="/upload") long upload(@body sequence<octet, 2> bytes);
-        };
-    "#;
-    for (target, snapshot) in [
-        ("rust-axum-adapters", "bounded_rust_adapters"),
-        ("typescript-rest-adapters", "bounded_typescript_adapters"),
-    ] {
-        let files = Generator::new(target.into())
-            .generate_from_idl(source, Path::new("batches.idl"), HashMap::new())
-            .expect("versioned batch contract");
-        let output = files[0].content();
-        assert!(output.contains("v1") && output.contains("v2"));
-        let expected_bound = if target == "rust-axum-adapters" {
-            "BoundedVec<i32, 2>"
-        } else {
-            ".max(2)"
-        };
-        assert!(output.contains(expected_bound));
-        insta::assert_snapshot!(snapshot, output);
-    }
 }
 
 #[test]

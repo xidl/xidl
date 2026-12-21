@@ -1,6 +1,6 @@
 #![cfg(all(
-    feature = "gen-typescript-rest-adapters",
-    feature = "gen-rust-axum-adapters",
+    feature = "gen-rust-axum",
+    feature = "gen-typescript-rest",
     feature = "gen-openapi"
 ))]
 
@@ -18,26 +18,18 @@ fn split_libraries_preserve_all_targets_and_selected_version_contracts() {
     // Explicit files must keep unrelated drafts out of the compilation units.
     fs::write(libraries.path("service/draft.idl"), "unfinished draft")
         .expect("write excluded draft");
-    for target in [
-        "rust-axum",
-        "typescript-rest",
-        "openapi",
-        "rust-axum-adapters",
-        "typescript-rest-adapters",
-    ] {
+    for target in ["rust-axum", "typescript-rest", "openapi"] {
         assert_eq!(
             libraries.generate(target, &manifest, None),
             libraries.generate(target, &Libraries::flat_contract(), None),
             "splitting modules must preserve every {target} artifact byte for byte"
         );
-        if !target.ends_with("adapters") {
-            for version in ["v1", "2026-04-01", "v3"] {
-                assert_eq!(
-                    libraries.generate(target, &manifest, Some(version)),
-                    libraries.generate(target, &Libraries::flat_contract(), Some(version)),
-                    "independent {target} {version} selection must survive package mounts"
-                );
-            }
+        for version in ["v1", "2026-04-01", "v3"] {
+            assert_eq!(
+                libraries.generate(target, &manifest, Some(version)),
+                libraries.generate(target, &Libraries::flat_contract(), Some(version)),
+                "independent {target} {version} selection must survive package mounts"
+            );
         }
     }
 }

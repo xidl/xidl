@@ -44,7 +44,7 @@ Generated REST clients pin their version parameter. Generated servers serve
 their own version module; they do not choose one by reading a request. Header
 versions also declare and emit that module's response header. The application
 or gateway can resolve the version itself. In TypeScript,
-`createVersionedRouter` and `createVersionedAdapterRouter` resolve the request
+`createVersionedRouter` resolves the request
 against mounted entries in `versions` and retired wire values in `retired`.
 The caller decides which previews to expose and which versions to freeze
 before constructing the router. See [Carrying the version](/rest/versioning/carrying/)
