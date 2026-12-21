@@ -1,0 +1,63 @@
+---
+source: xidlc/tests/codegen_snapshot.rs
+expression: output
+---
+===============
+openapi_flatten_map.json
+===============
+{
+  "components": {
+    "schemas": {
+      "Base": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "Fields": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "Record": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Fields"
+          },
+          {
+            "$ref": "#/components/schemas/Base"
+          }
+        ],
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "unevaluatedProperties": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "info": {
+    "title": "xidl",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {}
+}

@@ -1,0 +1,11 @@
+struct Base {
+    boolean enabled;
+};
+struct Fields {
+    int32 count;
+};
+struct Record : Base {
+    @optional string note;
+    @flatten Fields fields;
+    @flatten map<string, string> tags;
+};
