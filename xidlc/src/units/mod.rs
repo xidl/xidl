@@ -30,3 +30,6 @@ pub const IMPORT_PROPERTY: &str = "xidl_imports";
 
 /// Generator property that carries the unit's own path inside the mount tree.
 pub const UNIT_PATH_PROPERTY: &str = "xidl_unit_path";
+
+/// Whether a unit was resolved through a library manifest.
+pub(crate) const FROM_MANIFEST_PROPERTY: &str = "xidl_from_manifest";

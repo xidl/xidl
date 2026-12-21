@@ -10,8 +10,10 @@
     feature = "gen-openrpc"
 ))]
 
+mod utils;
+
 use std::{collections::HashMap, fs, path::Path, process::Command};
-use xidlc::driver::{ArgsGenerate, Driver, Generator};
+use xidlc::driver::Generator;
 
 #[test]
 fn bounded_strings_are_honored_across_every_target() {
@@ -247,30 +249,9 @@ fn imported_constants_resolve_string_bounds_across_targets() {
         ("openapi", "\"maxLength\": 64"),
         ("go-rest", "BoundedString[xidlgo.N[xidlgo.D6, xidlgo.D4]]"),
     ] {
-        let output = root.path().join(target);
-        Driver::run_with_props(
-            ArgsGenerate {
-                lang: target.into(),
-                out_dir: output.to_string_lossy().into_owned(),
-                files: vec![root.path().join("api.idl")],
-                client: true,
-                server: true,
-                dry_run: false,
-                mock: false,
-                api_version: None,
-                api_versions: None,
-                openapi_version: None,
-            },
-            HashMap::new(),
-        )
-        .expect("imported string bound resolves in shared semantics");
-        let rendered = fs::read_dir(output)
-            .unwrap()
-            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let rendered = utils::render_import(root.path(), target);
         assert!(
-            rendered.contains(expected),
+            rendered.values().any(|source| source.contains(expected)),
             "{target} must retain imported string bound"
         );
     }

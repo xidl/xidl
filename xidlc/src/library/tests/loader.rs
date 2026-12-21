@@ -2,7 +2,6 @@
 
 use super::support::*;
 use crate::library::*;
-use std::collections::BTreeMap;
 #[test]
 fn discovery_ignores_plain_inputs() {
     let dir = temp_dir("discovery");
@@ -165,9 +164,8 @@ fn check_compiler_accepts_the_running_version() {
         &format!("name = \"a\"\nversion = \"1.0.0\"\ncompiler = \">={running}\"\n"),
     );
     let resolved = ResolvedInputs {
-        files: Vec::new(),
-        mounts: BTreeMap::new(),
         manifests: vec![LoadedManifest::discover(&dir).unwrap().unwrap()],
+        ..ResolvedInputs::default()
     };
 
     assert_eq!(
@@ -186,9 +184,8 @@ fn check_compiler_rejects_an_unreachable_range() {
         "name = \"a\"\nversion = \"1.0.0\"\ncompiler = \">=99.0.0\"\n",
     );
     let resolved = ResolvedInputs {
-        files: Vec::new(),
-        mounts: BTreeMap::new(),
         manifests: vec![LoadedManifest::discover(&dir).unwrap().unwrap()],
+        ..ResolvedInputs::default()
     };
 
     let err = resolved.check_compiler().unwrap_err();

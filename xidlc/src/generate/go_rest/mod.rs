@@ -4,7 +4,7 @@ mod render;
 mod spec;
 
 use crate::error::{IdlcError, IdlcResult};
-use crate::generate::go::{GoImport, GoNames, GoPackages, GoScope, checked_package_name};
+use crate::generate::go::{GoFile, GoImport, GoNames, GoPackages, GoScope};
 use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir};
 use crate::macros::hashmap;
 pub use render::GoRestRenderer;
@@ -20,30 +20,13 @@ pub fn generate(
 ) -> IdlcResult<Vec<Artifact>> {
     GoRestRenderMode::from_properties(&props)?;
     let spec = rest_hir.spec.clone();
-    let stem = input_path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or("output");
-    let unit_path = props
-        .get(crate::units::UNIT_PATH_PROPERTY)
-        .and_then(serde_json::Value::as_str);
-    let raw = match unit_path.and_then(|path| path.rsplit_once('/')) {
-        Some((dir, _)) => {
-            let name = dir.rsplit('/').next().unwrap_or(dir);
-            if name.is_empty() { stem } else { name }
-        }
-        None => match rest_hir.document.package.as_deref() {
-            Some(name) => name,
-            // REST metadata omits an empty pragma. Do not turn it into a file-stem default.
-            None if has_empty_package(&spec.0) => "",
-            None => stem,
-        },
+    let explicit = match rest_hir.document.package.as_deref() {
+        Some(name) => Some(name),
+        // REST metadata omits an empty pragma. Do not turn it into a file-stem default.
+        None if has_empty_package(&spec.0) => Some(""),
+        None => None,
     };
-    let package = checked_package_name(raw, input_path)?;
-    let filename = match unit_path {
-        Some(path) => format!("{}_http.go", path.trim_end_matches(".idl")),
-        None => format!("{}_http.go", package),
-    };
+    let GoFile { package, stem } = GoFile::new(input_path, &props, explicit)?;
     let mut artifacts = Vec::new();
     if rest_hir
         .interfaces
@@ -52,7 +35,7 @@ pub fn generate(
     {
         let content = spec::render_spec(&spec, &package, &rest_hir, &props)?;
         artifacts.push(Artifact::new_file(ArtifactFile {
-            path: filename,
+            path: format!("{stem}_http.go"),
             content,
         }));
     }

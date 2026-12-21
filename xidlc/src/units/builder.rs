@@ -1,5 +1,5 @@
 use super::error::ImportError;
-use super::path::ImportPath;
+use super::path::{ImportPath, UnitPath};
 use super::refs::PreparedSource;
 use super::scan::{DeclaredImports, ImportDecl};
 use super::spec::{ImportSpec, Unit, UnitParts};
@@ -37,7 +37,11 @@ impl<'a> UnitBuilder<'a> {
     }
 
     /// Adds one compiler input under the prefix its file name provides.
-    pub(super) fn add_root(&mut self, path: &Path) -> Result<(), ImportError> {
+    pub(super) fn add_root(
+        &mut self,
+        path: &Path,
+        manifest: Option<&Path>,
+    ) -> Result<(), ImportError> {
         let prefix = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -46,7 +50,14 @@ impl<'a> UnitBuilder<'a> {
                 import: path.display().to_string(),
                 reason: "the file name provides no reference prefix".to_string(),
             })?;
-        let unit_path = Self::root_unit_path(path);
+        let unit_path = match manifest {
+            Some(dir) => {
+                let root = Self::identity(&dir.join("."));
+                let file = Self::identity(path);
+                UnitPath::manifest(file.strip_prefix(&root).unwrap_or(&file))
+            }
+            None => UnitPath::Direct(Self::root_unit_path(path)),
+        };
         self.visit(path.to_path_buf(), prefix.to_string(), unit_path)
     }
 
@@ -64,7 +75,7 @@ impl<'a> UnitBuilder<'a> {
     }
 
     /// Registers `file` as the unit named `prefix`, resolving its imports.
-    fn visit(&mut self, file: PathBuf, prefix: String, path: String) -> Result<(), ImportError> {
+    fn visit(&mut self, file: PathBuf, prefix: String, path: UnitPath) -> Result<(), ImportError> {
         let identity = Self::identity(&file);
         if self.stack.contains(&identity) {
             let mut chain = self.stack.clone();
@@ -85,7 +96,7 @@ impl<'a> UnitBuilder<'a> {
 
         let source = Self::read(&file)?;
         let typed = Self::parse(&file, &source, self.mounts)?;
-        let imports = self.resolve_imports(&file, &typed)?;
+        let imports = self.resolve_imports(&file, &typed, &path)?;
         let prepared = PreparedSource::of(&source, &Self::bindings(&imports))?;
         let typed = if prepared.source() == source {
             typed
@@ -98,7 +109,7 @@ impl<'a> UnitBuilder<'a> {
             self.visit(
                 import.file().to_path_buf(),
                 import.prefix().to_string(),
-                import.unit_path().to_string(),
+                import.unit_path.clone(),
             )?;
         }
         self.stack.pop();
@@ -139,6 +150,7 @@ impl<'a> UnitBuilder<'a> {
         &self,
         file: &Path,
         typed_ast: &xidl_parser::typed_ast::Specification,
+        origin: &UnitPath,
     ) -> Result<Vec<ImportSpec>, ImportError> {
         let declared = DeclaredImports::of(typed_ast);
         let mut imports: Vec<ImportSpec> = Vec::new();
@@ -152,7 +164,7 @@ impl<'a> UnitBuilder<'a> {
                     });
                 }
             };
-            let import = self.resolve_import(file, &raw)?;
+            let import = self.resolve_import(file, &raw, origin)?;
             let duplicate = imports.iter().any(|existing| {
                 existing.prefix() == import.prefix() && existing.file() == import.file()
             });
@@ -175,14 +187,23 @@ impl<'a> UnitBuilder<'a> {
     }
 
     /// Resolves one import path relative to its importer or a mount.
-    fn resolve_import(&self, importer: &Path, raw: &str) -> Result<ImportSpec, ImportError> {
+    fn resolve_import(
+        &self,
+        importer: &Path,
+        raw: &str,
+        origin: &UnitPath,
+    ) -> Result<ImportSpec, ImportError> {
         let path = ImportPath::parse(raw);
         let prefix = path.prefix().ok_or_else(|| ImportError::InvalidPath {
             importer: importer.to_path_buf(),
             import: raw.to_string(),
             reason: "the path has no name to reference the unit by".to_string(),
         })?;
-        let (file, unit_path) = self.resolve_target(importer, path.target())?;
+        let (file, unit_path) = self.resolve_target(importer, path.target(), origin)?;
+        let unit_path = match origin {
+            UnitPath::Direct(_) => UnitPath::Direct(unit_path),
+            UnitPath::Manifest(_) => UnitPath::manifest(Path::new(&unit_path)),
+        };
         Ok(ImportSpec::new(
             prefix,
             path.version().map(str::to_string),
@@ -197,8 +218,9 @@ impl<'a> UnitBuilder<'a> {
         &self,
         importer: &Path,
         target: &str,
+        origin: &UnitPath,
     ) -> Result<(PathBuf, String), ImportError> {
-        let (root, rest, unit_path) = self.split_mount(importer, target);
+        let (root, rest, unit_path) = self.split_mount(importer, target, origin);
         let candidate = root.join(rest);
         if candidate.is_dir() {
             let entry = candidate.join(INDEX_FILE);
@@ -228,7 +250,12 @@ impl<'a> UnitBuilder<'a> {
     ///
     /// A first segment that names a mount resolves inside that package, which
     /// mirrors how `#include "<name>/<file>"` reaches a dependency.
-    fn split_mount(&self, importer: &Path, target: &str) -> (PathBuf, String, String) {
+    fn split_mount(
+        &self,
+        importer: &Path,
+        target: &str,
+        origin: &UnitPath,
+    ) -> (PathBuf, String, String) {
         let (name, rest) = match target.split_once('/') {
             Some((name, rest)) => (name, rest),
             None => (target, ""),
@@ -245,7 +272,13 @@ impl<'a> UnitBuilder<'a> {
                     .unwrap_or_else(|| Path::new("."))
                     .to_path_buf(),
                 target.to_string(),
-                Self::strip_leading_dot(target.to_string()),
+                match origin {
+                    UnitPath::Direct(_) => Self::strip_leading_dot(target.to_string()),
+                    UnitPath::Manifest(parent) => Path::new(parent)
+                        .with_file_name(target)
+                        .to_string_lossy()
+                        .into_owned(),
+                },
             ),
         }
     }

@@ -1,5 +1,7 @@
 #![cfg(feature = "gen-openapi")]
 
+mod utils;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -38,32 +40,8 @@ impl Contract {
         "#,
         )
         .unwrap();
-        let input = root.path().join("api.idl");
-        std::fs::write(&input, source).unwrap();
-        let output = root.path().join("out");
-        Driver::run(ArgsGenerate {
-            lang: target.into(),
-            out_dir: output.to_string_lossy().into_owned(),
-            client: true,
-            server: true,
-            dry_run: false,
-            mock: false,
-            api_version: None,
-            api_versions: None,
-            openapi_version: None,
-            files: vec![input],
-        })
-        .unwrap_or_else(|error| panic!("{target}: {error}"));
-        std::fs::read_dir(output)
-            .unwrap()
-            .map(|entry| {
-                let path = entry.unwrap().path();
-                (
-                    path.file_name().unwrap().to_string_lossy().into_owned(),
-                    std::fs::read_to_string(path).unwrap(),
-                )
-            })
-            .collect()
+        std::fs::write(root.path().join("api.idl"), source).unwrap();
+        utils::render_import(root.path(), target)
     }
 }
 

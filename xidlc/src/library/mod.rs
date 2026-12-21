@@ -74,6 +74,9 @@ pub struct ResolvedInputs {
     files: Vec<PathBuf>,
     mounts: BTreeMap<String, PathBuf>,
     manifests: Vec<LoadedManifest>,
+    // Only files selected by a manifest belong to it. Plain CLI inputs can
+    // live beside those files, including in the same invocation.
+    manifest_sources: BTreeMap<PathBuf, usize>,
 }
 
 impl ResolvedInputs {
@@ -90,6 +93,10 @@ impl ResolvedInputs {
     /// Manifests that contributed inputs.
     pub fn manifests(&self) -> &[LoadedManifest] {
         &self.manifests
+    }
+
+    pub(crate) fn manifest_for(&self, file: &std::path::Path) -> Option<&LoadedManifest> {
+        self.manifests.get(*self.manifest_sources.get(file)?)
     }
 
     /// Mounts rendered as the property the `hir` generator reads.
@@ -183,6 +190,7 @@ impl LibraryLoader {
         let mut seen = BTreeSet::new();
         let mut mounts = BTreeMap::new();
         let mut manifests = Vec::new();
+        let mut manifest_sources = BTreeMap::new();
 
         for path in paths {
             let Some(loaded) = LoadedManifest::discover(path)? else {
@@ -193,6 +201,9 @@ impl LibraryLoader {
             };
 
             for file in loaded.inputs()? {
+                manifest_sources
+                    .entry(file.clone())
+                    .or_insert(manifests.len());
                 if seen.insert(file.clone()) {
                     files.push(file);
                 }
@@ -214,6 +225,7 @@ impl LibraryLoader {
             files,
             mounts,
             manifests,
+            manifest_sources,
         })
     }
 }

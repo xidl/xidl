@@ -147,7 +147,7 @@ impl Driver {
 
         // Imports name other units, so the inputs are walked into a graph first
         // and every unit it reaches is generated exactly once.
-        let graph = UnitGraph::build(resolved.files(), resolved.mounts())?;
+        let graph = UnitGraph::from_inputs(&resolved)?;
         let properties = generator.get_properties_for_lang()?;
         if properties
             .get("generation_scope")

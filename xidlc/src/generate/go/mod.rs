@@ -1,14 +1,15 @@
 mod definition;
 mod integer;
+mod layout;
 mod names;
 mod packages;
 mod render;
 mod scope;
 mod spec;
 
-use crate::error::{IdlcError, IdlcResult};
-use crate::generate::utils::go_package_name;
+use crate::error::IdlcResult;
 use crate::jsonrpc::{Artifact, ArtifactFile};
+pub(crate) use layout::GoFile;
 pub use render::GoRenderer;
 use serde::Serialize;
 use std::path::Path;
@@ -33,52 +34,16 @@ pub fn generate_with_properties(
     if !allow_versioned_modules {
         crate::generate::versioning::reject_versioned_modules("go", properties)?;
     }
-    let stem = input_path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or("output");
-    // A unit keeps the directory its IDL path names, so a package generated
-    // from `pkg/a.idl` is `pkg/a.go` with package name `pkg`.
-    let unit_path = properties
-        .get(crate::units::UNIT_PATH_PROPERTY)
-        .and_then(serde_json::Value::as_str);
-    let raw = properties
+    let explicit = properties
         .get("package")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_else(|| unit_path.map_or(stem, |path| package_name_of(path, stem)));
-    let package = checked_package_name(raw, input_path)?;
-    let filename = match unit_path {
-        Some(path) => format!("{}.go", path.trim_end_matches(".idl")),
-        None => format!("{package}.go"),
-    };
+        .and_then(serde_json::Value::as_str);
+    let GoFile { package, stem } = GoFile::new(input_path, properties, explicit)?;
+    let filename = format!("{stem}.go");
     let source = spec::render_spec(spec, &package, properties)?;
     Ok(vec![Artifact::new_file(ArtifactFile {
         path: filename,
         content: source,
     })])
-}
-
-/// Package name a unit path implies: its directory, or its file stem.
-fn package_name_of<'a>(path: &'a str, stem: &'a str) -> &'a str {
-    match path.rsplit_once('/') {
-        Some((dir, _)) => dir
-            .rsplit('/')
-            .next()
-            .filter(|name| !name.is_empty())
-            .unwrap_or(stem),
-        None => stem,
-    }
-}
-
-pub(crate) fn checked_package_name(raw: &str, input: &Path) -> IdlcResult<String> {
-    let name = go_package_name(raw);
-    if raw.trim().is_empty() || !definition::is_package_identifier(&name) {
-        return Err(IdlcError::rpc(format!(
-            "Invalid Go package {raw:?} in '{}': expected a non-blank Go identifier that is not a keyword",
-            input.display()
-        )));
-    }
-    Ok(name)
 }
 
 pub(crate) struct GoCodegen;

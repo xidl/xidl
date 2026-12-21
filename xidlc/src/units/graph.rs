@@ -31,9 +31,26 @@ impl UnitGraph {
         inputs: &[PathBuf],
         mounts: &BTreeMap<String, PathBuf>,
     ) -> Result<Self, ImportError> {
+        Self::from_roots(inputs.iter().map(|file| (file, None)), mounts)
+    }
+
+    pub(crate) fn from_inputs(
+        inputs: &crate::library::ResolvedInputs,
+    ) -> Result<Self, ImportError> {
+        let roots = inputs.files().iter().map(|file| {
+            let dir = inputs.manifest_for(file).map(|manifest| manifest.dir());
+            (file, dir)
+        });
+        Self::from_roots(roots, inputs.mounts())
+    }
+
+    fn from_roots<'a>(
+        roots: impl Iterator<Item = (&'a PathBuf, Option<&'a std::path::Path>)>,
+        mounts: &BTreeMap<String, PathBuf>,
+    ) -> Result<Self, ImportError> {
         let mut builder = UnitBuilder::new(mounts);
-        for input in inputs {
-            builder.add_root(input)?;
+        for (input, dir) in roots {
+            builder.add_root(input, dir)?;
         }
         let mut graph = Self {
             units: builder.into_units(),

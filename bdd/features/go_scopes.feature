@@ -12,3 +12,13 @@ Feature: Go modules retain IDL type identity
       | target  |
       | go      |
       | go-rest |
+
+  Scenario Outline: Manifest roots compile as separate Go packages
+    Given a REST IDL file "bdd/features/data/integer_constants/api.idl"
+    When I generate the scoped Go library with the "<target>" target
+    Then the generated Go contract compiles against its sibling package
+
+    Examples:
+      | target  |
+      | go      |
+      | go-rest |
