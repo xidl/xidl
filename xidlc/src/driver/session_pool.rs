@@ -1,6 +1,7 @@
 use crate::driver::generate_session::CodegenSession;
 use crate::error::{IdlcError, IdlcResult};
 use crate::jsonrpc::Plugin;
+use crate::library::PluginSession;
 use std::collections::HashMap;
 use xidl_parser::hir::ParserProperties;
 
@@ -30,6 +31,14 @@ impl SessionPool {
     /// Creates a pool that spawns built-in or external sessions on demand.
     pub(super) fn new() -> Self {
         Self::with_spawner(Box::new(CodegenSession::spawn))
+    }
+
+    /// Creates a pool that resolves manifest plugins before `PATH` lookup.
+    pub(super) fn with_plugins(plugins: PluginSession) -> Self {
+        Self::with_spawner(Box::new(move |lang: &str| {
+            let executable = plugins.executable(lang)?;
+            CodegenSession::open(lang, executable.as_deref())
+        }))
     }
 
     /// Creates a pool that spawns sessions through `spawn`.

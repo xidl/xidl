@@ -1,4 +1,5 @@
-use super::{Dependency, Manifest, ManifestError, Revision};
+use super::plugin::RawPlugin;
+use super::{Dependency, Manifest, ManifestError, PluginSpec, Revision};
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -18,6 +19,8 @@ struct RawManifest {
     compiler: Option<String>,
     #[serde(default)]
     dependencies: BTreeMap<String, RawDependency>,
+    #[serde(default)]
+    plugins: BTreeMap<String, RawPlugin>,
 }
 
 /// One `[dependencies]` entry as it appears on disk, before validation.
@@ -143,6 +146,11 @@ pub(super) fn from_str(path: &Path, text: &str) -> Result<Manifest, ManifestErro
         dependencies.insert(name.clone(), parse_dependency(path, &name, raw_dependency)?);
     }
 
+    let mut plugins = BTreeMap::new();
+    for (name, raw_plugin) in raw.plugins {
+        plugins.insert(name.clone(), PluginSpec::parse(path, &name, raw_plugin)?);
+    }
+
     Ok(Manifest {
         name: raw.name,
         version,
@@ -150,5 +158,6 @@ pub(super) fn from_str(path: &Path, text: &str) -> Result<Manifest, ManifestErro
         exclude: raw.exclude,
         compiler,
         dependencies,
+        plugins,
     })
 }

@@ -1,20 +1,22 @@
+mod plugins;
+
 use super::{DependencySource, Manifest, ManifestError, Revision};
 use semver::{Version, VersionReq};
 use std::error::Error;
 use std::path::Path;
 
 /// Parses `text`, expecting success.
-fn parse(text: &str) -> Manifest {
+pub(super) fn parse(text: &str) -> Manifest {
     Manifest::parse(Path::new("xidl.toml"), text).expect("manifest should parse")
 }
 
 /// Parses `text`, expecting a validation failure.
-fn parse_err(text: &str) -> ManifestError {
+pub(super) fn parse_err(text: &str) -> ManifestError {
     Manifest::parse(Path::new("xidl.toml"), text).expect_err("manifest should be rejected")
 }
 
 /// Reports the dotted field named by an [`ManifestError::InvalidField`].
-fn invalid_field(error: &ManifestError) -> &str {
+pub(super) fn invalid_field(error: &ManifestError) -> &str {
     match error {
         ManifestError::InvalidField { field, .. } => field,
         other => panic!("expected an invalid field error, got {other}"),
@@ -79,6 +81,7 @@ fn parses_minimal_manifest() {
     assert!(manifest.exclude().is_empty());
     assert!(manifest.compiler().is_none());
     assert!(manifest.dependencies().is_empty());
+    assert!(manifest.plugins().is_empty());
 }
 
 #[test]

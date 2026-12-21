@@ -1,3 +1,4 @@
+mod plugins;
 mod whitespace;
 
 use super::generate_session::CodegenSession;

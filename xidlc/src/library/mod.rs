@@ -13,6 +13,7 @@ mod home;
 mod inputs;
 mod manifest;
 mod package;
+mod plugin;
 mod source;
 mod toolchain;
 
@@ -26,9 +27,12 @@ pub use discovery::LoadedManifest;
 pub use error::LibraryError;
 pub use inputs::LibraryInputs;
 pub use manifest::{
-    Dependency, DependencySource, MANIFEST_FILE_NAME, Manifest, ManifestError, Revision,
+    COMMUNITY_REPOSITORY, Dependency, DependencySource, MANIFEST_FILE_NAME, Manifest,
+    ManifestError, PluginPin, PluginRepo, PluginSpec, Revision,
 };
 pub use package::{GitPackageFetcher, PackageFetcher, PackageStore};
+pub(crate) use plugin::PluginSession;
+pub use plugin::{GithubPluginSource, PluginArchive, PluginCache, PluginDownload, PluginSource};
 pub use source::{LOCAL_HOST, PackageSource};
 pub use toolchain::{Toolchain, ToolchainSource};
 

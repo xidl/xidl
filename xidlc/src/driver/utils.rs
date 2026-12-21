@@ -9,6 +9,24 @@ pub(super) fn spawn_plugin(name: &str) -> IdlcResult<PluginClient> {
         .map_err(|err| IdlcError::rpc(format!("cannot find plugin: {name}, {err}")))
 }
 
+pub(super) fn spawn_plugin_at(
+    name: &str,
+    executable: &std::path::Path,
+) -> IdlcResult<PluginClient> {
+    let Some(path) = executable.to_str() else {
+        return Err(IdlcError::rpc(format!(
+            "plugin `{name}` path {} is not valid UTF-8",
+            executable.display()
+        )));
+    };
+    PluginClient::spawn(path).map_err(|err| {
+        IdlcError::rpc(format!(
+            "cannot spawn plugin `{name}` at {}: {err}",
+            executable.display()
+        ))
+    })
+}
+
 pub(super) fn verify_engine_version(requirement: Result<String, RpcError>) -> IdlcResult<()> {
     let engine_req = requirement.map_err(|err| IdlcError::rpc(err.to_string()))?;
     let req = VersionReq::parse(&engine_req).map_err(|err| {

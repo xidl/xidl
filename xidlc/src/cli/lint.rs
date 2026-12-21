@@ -12,7 +12,7 @@ use crate::diagnostic::DiagnosticDisplay;
 use crate::driver::{CompilationBuilder, LinterSession};
 use crate::error::{IdlcError, IdlcResult};
 use crate::jsonrpc::LintParams;
-use crate::library::{LibraryLoader, MOUNT_PROPERTY, include_resolver};
+use crate::library::{LibraryLoader, MOUNT_PROPERTY, PluginSession, include_resolver};
 use crate::units::{ImportError, UnitGraph};
 
 #[derive(Debug, Args)]
@@ -170,8 +170,9 @@ impl ArgsLint {
         let compilation =
             CompilationBuilder::new("lint", resolved.files())?.build(&graph, &properties)?;
         let params = LintParams { compilation };
+        let plugins = PluginSession::from_manifests(resolved.manifests());
         for name in &self.plugins {
-            for diagnostic in LinterSession::spawn(name)?.lint(&params)? {
+            for diagnostic in LinterSession::spawn(name, &plugins)?.lint(&params)? {
                 let (filename, source) = sources
                     .get(diagnostic.unit_id.as_str())
                     .map(|(file, source)| (file.as_ref(), *source))
