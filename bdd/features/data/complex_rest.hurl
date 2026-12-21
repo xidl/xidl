@@ -4,7 +4,8 @@ Content-Type: application/json
 {
   "id": 1,
   "name": "Alice",
-  "roles": ["admin"]
+  "roles": ["admin"],
+  "rule": {"kind":"pattern","regex":"^a"}
 }
 HTTP 200
 [Asserts]
@@ -19,6 +20,10 @@ HTTP 200
 jsonpath "$.id" == 1
 jsonpath "$.name" == "Alice"
 jsonpath "$.roles[0]" == "admin"
+jsonpath "$.rule.kind" == "pattern"
+jsonpath "$.rule.regex" == "^a"
+jsonpath "$.rule.tag" not exists
+jsonpath "$.rule.data" not exists
 
 # Get non-existent user
 GET {{base_url}}/999
@@ -58,3 +63,22 @@ HTTP 200
 [Asserts]
 jsonpath "$.id" == 4294967295
 jsonpath "$.name" == "Maximum"
+
+# The selected inline case keeps its own wire names.
+POST {{base_url}}/
+Content-Type: application/json
+{"id":2,"name":"Bob","roles":[],"rule":{"kind":"count","max":4}}
+HTTP 200
+[Asserts]
+jsonpath "$.rule.kind" == "count"
+jsonpath "$.rule.max" == 4
+
+POST {{base_url}}/
+Content-Type: application/json
+{"id":3,"name":"Missing","roles":[],"rule":{"regex":"^a"}}
+HTTP 400
+
+POST {{base_url}}/
+Content-Type: application/json
+{"id":3,"name":"Unknown","roles":[],"rule":{"kind":"unknown","regex":"^a"}}
+HTTP 400

@@ -4,6 +4,17 @@
 {% endif %}
 import { z } from "zod";
 import { {% if has_bounded_string %}boundedString, {% endif %}xjson } from "xidl-typescript-codec";
-{% include "unit_imports.ts.j2" %}{% for block in blocks %}
+{% include "unit_imports.ts.j2" %}{% if has_discriminator %}
+// Keep the object and its field metadata in this module's Zod version.
+function $xidlObject<T extends object>(schema: z.ZodType<T>, key: string) {
+    let object: z.ZodType = schema;
+    while (object.def.type === "lazy") {
+        object = (object as z.ZodLazy<z.ZodType>).unwrap();
+    }
+    if (object.def.type !== "object") throw new TypeError("Expected an object case");
+    if (key in (object as z.ZodObject).shape) throw new TypeError("Reserved union property " + key);
+    return object as z.ZodObject<T extends Record<string, never> ? {} : { [K in keyof T]-?: z.ZodType<T[K]> }>;
+}
+{% endif %}{% for block in blocks %}
     {{ block }}
 {% endfor %}

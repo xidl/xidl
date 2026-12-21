@@ -116,6 +116,18 @@ fn renamed_enum_discriminator_propagates_to_union_tags_across_targets() {
             branches[1]["properties"]["tag"]["enum"],
             serde_json::json!(["beta"])
         );
+
+        let internal = http_source.replace("union U", r#"@discriminator("kind") union U"#);
+        let doc: serde_json::Value = serde_json::from_str(&render("openapi", &internal)).unwrap();
+        let union = &doc["components"]["schemas"]["U"];
+        assert_eq!(union["discriminator"]["propertyName"], "kind");
+        assert_eq!(union["oneOf"].as_array().unwrap().len(), 2);
+        for tag in ["kind-a", "beta"] {
+            assert_eq!(
+                union["discriminator"]["mapping"][tag],
+                "#/components/schemas/A"
+            );
+        }
     }
 
     #[cfg(feature = "gen-rust")]

@@ -24,6 +24,7 @@ pub(crate) struct TypesFileContext {
     pub(crate) root_import: bool,
     pub(crate) file_stem: String,
     pub(crate) has_bounded_string: bool,
+    pub(crate) has_discriminator: bool,
 }
 
 #[derive(Serialize)]
@@ -40,14 +41,27 @@ pub(crate) enum TsType {
     ScopedName(String),
     Sequence(Box<TsType>),
     Map(Box<TsType>),
-    Template { ident: String, args: Vec<TsType> },
+    Template {
+        ident: String,
+        args: Vec<TsType>,
+    },
     InlineStruct(Vec<FieldTypeContext>),
     InlineEnum(Vec<String>),
     Union(Vec<TsType>),
+    Tagged {
+        member: String,
+        case: Box<TaggedCase<TsType>>,
+    },
     Any,
     Void,
     AsyncIterable(Box<TsType>),
     Optional(Box<TsType>),
+}
+
+#[derive(Serialize, Clone)]
+pub(crate) struct TaggedCase<T> {
+    pub(crate) labels: Vec<String>,
+    pub(crate) payload: T,
 }
 
 /// Whether a schema position may coerce text into the declared type.
@@ -102,6 +116,10 @@ pub(crate) enum ZodSchema {
     Object(Vec<FieldZodContext>),
     Enum(Vec<String>),
     Union(Vec<ZodSchema>),
+    DiscriminatedUnion {
+        member: String,
+        cases: Vec<TaggedCase<ZodSchema>>,
+    },
     Custom(TsType),
     Any,
     Never,
@@ -199,9 +217,8 @@ pub(crate) struct UnionTypeContext {
 
 #[derive(Serialize)]
 pub(crate) struct UnionZodContext {
-    pub(crate) ident: String,
     pub(crate) schema_name: String,
-    pub(crate) variants: Vec<ZodSchema>,
+    pub(crate) schema_expr: ZodSchema,
     pub(crate) recursive: bool,
     pub(crate) type_path: String,
     pub(crate) file_stem: String,

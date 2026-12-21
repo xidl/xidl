@@ -1,7 +1,17 @@
+enum RuleKind { @rename("pattern") Regex, @rename("count") Count };
+struct Pattern { string regex; };
+
+@discriminator("kind")
+union Rule switch (RuleKind) {
+    case RuleKind::Regex: Pattern pattern;
+    case RuleKind::Count: struct Limit { @rename("max") long maximum; } limit;
+};
+
 struct User {
     uint32 id;
     string name;
     sequence<string> roles;
+    @optional Rule rule;
 };
 
 interface UserService {

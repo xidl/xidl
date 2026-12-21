@@ -55,6 +55,7 @@ impl TsGenerator {
                 root_import: roots.types,
                 file_stem: self.file_stem.clone(),
                 has_bounded_string: false,
+                has_discriminator: false,
             },
         )?;
         let zod = renderer.render_template(
@@ -66,6 +67,7 @@ impl TsGenerator {
                 root_import: roots.zod,
                 file_stem: self.file_stem.clone(),
                 has_bounded_string,
+                has_discriminator: roots.has_discriminator,
             },
         )?;
         Ok(TypescriptRenderOutput { types, zod })

@@ -7,6 +7,7 @@ use xidl_parser::hir;
 pub(super) struct RootImports {
     pub(super) types: bool,
     pub(super) zod: bool,
+    pub(super) has_discriminator: bool,
 }
 
 impl RootImports {
@@ -54,6 +55,7 @@ impl RootImports {
                 self.types |= inline && inherited;
             }
             hir::ConstrTypeDcl::UnionDef(value) => {
+                self.has_discriminator |= value.discriminator().is_some();
                 for case in &value.case {
                     match &case.element.ty {
                         hir::ElementSpecTy::TypeSpec(ty) => self.reference(Self::ty(ty)),

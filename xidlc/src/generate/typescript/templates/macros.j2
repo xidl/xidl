@@ -6,6 +6,7 @@
     {%- elif ty.kind == "Template" -%}{{ ty.data.ident }}<{% for arg in ty.data.args %}{{ render_type(arg) }}{% if not loop.last %}, {% endif %}{% endfor %}>
     {%- elif ty.kind == "InlineStruct" -%}{ {% for field in ty.data %}{{ field.prop }}{% if field.optional %}?{% endif %}: {{ render_type(field.ty) }}{% if not loop.last %}, {% endif %}{% endfor %} }
     {%- elif ty.kind == "InlineEnum" -%}{% for member in ty.data %}{{ member | tojson }}{% if not loop.last %} | {% endif %}{% endfor %}
+    {%- elif ty.kind == "Tagged" -%}({ {{ ty.data.member | tojson }}: {% for label in ty.data.case.labels %}{{ label | tojson }}{% if not loop.last %} | {% endif %}{% endfor %} } & {{ render_type(ty.data.case.payload) }})
     {%- elif ty.kind == "Union" -%}{% for variant in ty.data %}{{ render_type(variant) }}{% if not loop.last %} | {% endif %}{% endfor %}
     {%- elif ty.kind == "Any" -%}any
     {%- elif ty.kind == "Void" -%}void
@@ -26,6 +27,11 @@
     {%- elif schema.kind == "ByteBuffer" -%}z.instanceof(Uint8Array){% if schema.data.maximum is not none %}.refine((value) => value.byteLength <= {{ schema.data.maximum }}, "sequence maximum length exceeded"){% endif %}
     {%- elif schema.kind == "Array" -%}z.array({{ render_zod(schema.data.element) }}){% if schema.data.length is not none %}.length({{ schema.data.length }}){% endif %}{% if schema.data.maximum is not none %}.max({{ schema.data.maximum }}){% endif %}
     {%- elif schema.kind == "Record" -%}z.record({% if schema.data.key %}{{ render_zod(schema.data.key) }}{% else %}z.string(){% endif %}, {{ render_zod(schema.data.value) }}){% if schema.data.maximum is not none %}.refine((value) => Object.keys(value).length <= {{ schema.data.maximum }}, "map maximum length exceeded"){% endif %}
+    {%- elif schema.kind == "DiscriminatedUnion" -%}z.discriminatedUnion({{ schema.data.member | tojson }}, [
+        {%- for case in schema.data.cases %}
+            $xidlObject({{ render_zod(case.payload) }}, {{ schema.data.member | tojson }}).extend({ [{{ schema.data.member | tojson }}]: z.enum({{ case.labels | tojson }}) }){% if not loop.last %},{% endif %}
+        {%- endfor %}
+    ])
     {%- elif schema.kind == "Object" -%}z.object({ {% for field in schema.data %}{{ field.prop }}: {{ render_field_zod(field) }}{% if not loop.last %}, {% endif %}{% endfor %} })
     {%- elif schema.kind == "Enum" -%}z.enum([{% for value in schema.data %}{{ value | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}])
     {%- elif schema.kind == "Union" -%}{% if schema.data | length == 1 %}{{ render_zod(schema.data[0]) }}{% else %}z.union([{% for variant in schema.data %}{{ render_zod(variant) }}{% if not loop.last %}, {% endif %}{% endfor %}]){% endif %}
