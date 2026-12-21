@@ -7,6 +7,7 @@ use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 
 use super::definition::{go_capitalize, go_export_name};
+use super::layout::GoLayout;
 use crate::generate::utils::go_package_name;
 
 /// One Go package a file reaches.
@@ -34,9 +35,11 @@ pub(crate) struct GoPackages {
 impl GoPackages {
     /// Reads the packages of the units `properties` imports.
     pub(crate) fn of(properties: &ParserProperties) -> Self {
+        let layout = GoLayout::of(properties);
         let current = properties
             .get(crate::units::UNIT_PATH_PROPERTY)
-            .and_then(serde_json::Value::as_str);
+            .and_then(serde_json::Value::as_str)
+            .and_then(|path| layout.directory(path));
         let Some(imports) = properties
             .get(crate::units::IMPORT_PROPERTY)
             .and_then(serde_json::Value::as_array)
@@ -51,15 +54,13 @@ impl GoPackages {
             let (Some(prefix), Some(unit)) = (prefix, unit) else {
                 continue;
             };
-            let package = match Self::package_path(unit) {
-                Some(path) if Some(path.as_str()) != Self::package_path_of(current) => {
-                    Some(GoImport {
-                        name: go_package_name(path.rsplit('/').next().unwrap_or(&path)),
-                        path,
-                    })
-                }
-                _ => None,
-            };
+            let package = layout
+                .directory(unit)
+                .filter(|path| Some(path) != current.as_ref())
+                .map(|path| GoImport {
+                    name: go_package_name(path.rsplit('/').next().unwrap_or(&path)),
+                    path: path.into_owned(),
+                });
             let declared_members = import
                 .get("members")
                 .and_then(serde_json::Value::as_array)
@@ -147,22 +148,5 @@ impl GoPackages {
         let bound_ty = digits.fold(first, |acc, digit| format!("xidlgo.N[{acc}, {digit}]"));
         let base = self.runtime_type("BoundedString");
         Some(format!("{base}[{bound_ty}]"))
-    }
-
-    /// Directory an IDL path lives in, when it has one.
-    fn package_path(unit: &str) -> Option<String> {
-        let (dir, _) = unit.rsplit_once('/')?;
-        let dir = dir.trim_matches('/');
-        if dir.is_empty() {
-            return None;
-        }
-        Some(dir.to_string())
-    }
-
-    /// Directory of the importing unit.
-    fn package_path_of(unit: Option<&str>) -> Option<&str> {
-        let unit = unit?;
-        let (dir, _) = unit.rsplit_once('/')?;
-        Some(dir.trim_matches('/'))
     }
 }

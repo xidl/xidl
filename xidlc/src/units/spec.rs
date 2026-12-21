@@ -1,3 +1,4 @@
+use super::path::UnitPath;
 use super::refs::{PreparedSource, UnitRef};
 use std::path::{Path, PathBuf};
 use xidl_parser::typed_ast;
@@ -9,7 +10,7 @@ pub struct ImportSpec {
     version: Option<String>,
     path: String,
     file: PathBuf,
-    unit_path: String,
+    pub(super) unit_path: UnitPath,
 }
 
 impl ImportSpec {
@@ -19,7 +20,7 @@ impl ImportSpec {
         version: Option<String>,
         path: String,
         file: PathBuf,
-        unit_path: String,
+        unit_path: UnitPath,
     ) -> Self {
         Self {
             prefix,
@@ -56,7 +57,7 @@ impl ImportSpec {
     /// `#include "timestamp/lib.idl"` reports `timestamp/lib.idl`, and a
     /// relative import reports the path as written.
     pub fn unit_path(&self) -> &str {
-        &self.unit_path
+        self.unit_path.as_str()
     }
 
     /// Serializes the import for the generator property.
@@ -64,7 +65,7 @@ impl ImportSpec {
         let mut value = serde_json::Map::new();
         value.insert("prefix".into(), self.prefix.clone().into());
         value.insert("path".into(), self.path.clone().into());
-        value.insert("unit".into(), self.unit_path.clone().into());
+        value.insert("unit".into(), self.unit_path().into());
         value.insert(
             "file".into(),
             self.file.to_string_lossy().into_owned().into(),
@@ -84,7 +85,7 @@ pub struct Unit {
     imports: Vec<ImportSpec>,
     prepared: PreparedSource,
     typed_ast: typed_ast::Specification,
-    path: String,
+    path: UnitPath,
 }
 
 /// Values needed to register one fully parsed compilation unit.
@@ -100,7 +101,7 @@ pub(super) struct UnitParts {
     /// Parsed specification matching the prepared source.
     pub(super) typed_ast: typed_ast::Specification,
     /// Path the unit has inside the mount tree.
-    pub(super) path: String,
+    pub(super) path: UnitPath,
 }
 
 impl Unit {
@@ -132,7 +133,11 @@ impl Unit {
     /// input reports the path it was given, so a target that mirrors the tree
     /// can lay its output out the same way.
     pub fn path(&self) -> &str {
-        &self.path
+        self.path.as_str()
+    }
+
+    pub(crate) fn is_manifest_unit(&self) -> bool {
+        matches!(self.path, UnitPath::Manifest(_))
     }
 
     /// Imports this unit declares, resolved and deduplicated.

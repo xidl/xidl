@@ -1,6 +1,11 @@
 #![cfg(all(feature = "gen-go", feature = "gen-go-rest"))]
 
-use std::{collections::BTreeMap, collections::HashMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use xidlc::driver::{ArgsGenerate, Driver, File, Generator};
 
@@ -21,25 +26,30 @@ fn files_by_name(files: Vec<File>) -> BTreeMap<String, String> {
         .collect()
 }
 
+fn generate_package(target: &str, output: &Path, files: Vec<PathBuf>) -> Result<(), String> {
+    Driver::run(ArgsGenerate {
+        lang: target.into(),
+        out_dir: output.to_string_lossy().into_owned(),
+        client: true,
+        server: true,
+        dry_run: false,
+        mock: false,
+        api_version: None,
+        api_versions: None,
+        openapi_version: None,
+        files,
+    })
+    .map_err(|error| error.to_string())
+}
+
 #[test]
 fn split_modules_snapshot_the_names_used_by_go_and_go_rest() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../bdd/features/data/go_scopes/api.idl");
     for target in ["go", "go-rest"] {
         let output = tempfile::tempdir().expect("Go scope output directory");
-        Driver::run(ArgsGenerate {
-            lang: target.to_string(),
-            out_dir: output.path().to_string_lossy().into_owned(),
-            client: true,
-            server: true,
-            dry_run: false,
-            mock: false,
-            api_version: None,
-            api_versions: None,
-            openapi_version: None,
-            files: vec![source.clone()],
-        })
-        .expect("generate included and imported Go definitions");
+        generate_package(target, output.path(), vec![source.clone()])
+            .expect("generate included and imported Go definitions");
         let mut files = BTreeMap::new();
         for name in ["api.go", "api_http.go", "sources/origin.go"] {
             let path = output.path().join(name);
@@ -160,24 +170,130 @@ fn a_root_exception_is_not_rebound_to_an_import_prefix() {
     )
     .expect("local exception contract");
     let output = root.path().join("output");
-    Driver::run(ArgsGenerate {
-        lang: "go-rest".into(),
-        out_dir: output.to_string_lossy().into_owned(),
-        client: true,
-        server: true,
-        dry_run: false,
-        mock: false,
-        api_version: None,
-        api_versions: None,
-        openapi_version: None,
-        files: vec![source],
-    })
-    .expect("root reference selects the local exception");
+    generate_package("go-rest", &output, vec![source])
+        .expect("root reference selects the local exception");
     let http = fs::read_to_string(output.join("api_http.go")).expect("HTTP source");
     assert!(http.contains("*LeftFailure"));
     assert!(!http.contains("pkg.Failure"));
     assert!(
         !http.contains("\"pkg\""),
         "an unused import must stay unused"
+    );
+}
+
+#[test]
+fn manifest_paths_drive_both_output_and_imports() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let dependency = root.path().join("dependency");
+    fs::create_dir_all(project.join("nested")).unwrap();
+    fs::create_dir(&dependency).unwrap();
+    let manifest = project.join("xidl.toml");
+    fs::write(
+        &manifest,
+        r#"name = "contract"
+version = "1.0.0"
+files = ["*.idl", "nested/*.idl"]
+
+[dependencies]
+clock = { path = "../dependency" }
+"#,
+    )
+    .unwrap();
+    fs::write(dependency.join("time.idl"), "struct Time { long tick; };").unwrap();
+    fs::write(
+        project.join("OrderInfo.idl"),
+        r#"#pragma xidlc package order_info
+        import "clock/time.idl";
+        struct Order { time::Time at; };"#,
+    )
+    .unwrap();
+    fs::write(
+        project.join("api.idl"),
+        r#"import "OrderInfo.idl";
+        struct Entry { OrderInfo::Order item; };
+        interface Entries { @get(path="/entry") OrderInfo::Order read(); };"#,
+    )
+    .unwrap();
+    fs::write(
+        project.join("nested/model.idl"),
+        "struct Model { string id; };",
+    )
+    .unwrap();
+    fs::write(
+        project.join("nested/service.idl"),
+        r#"import "model.idl";
+        struct Value { model::Model value; };"#,
+    )
+    .unwrap();
+    for target in ["go", "go-rest"] {
+        let output = root.path().join(target);
+        generate_package(target, &output, vec![manifest.clone()]).unwrap();
+        let api = fs::read_to_string(output.join("api/api.go")).unwrap();
+        assert!(
+            api.contains("\"order_info\"") && api.contains("order_info.Order"),
+            "{api}"
+        );
+        let model = fs::read_to_string(output.join("order_info/OrderInfo.go")).unwrap();
+        assert!(
+            model.contains("package order_info") && model.contains("clock.Time"),
+            "{model}"
+        );
+        assert!(output.join("clock/time.go").is_file());
+        assert!(output.join("nested/model.go").is_file());
+        let nested = fs::read_to_string(output.join("nested/service.go")).unwrap();
+        assert!(
+            nested.contains("package nested") && !nested.contains("model.Model"),
+            "{nested}"
+        );
+        if target == "go-rest" {
+            let http = fs::read_to_string(output.join("api/api_http.go")).unwrap();
+            assert!(http.contains("order_info.Order"), "{http}");
+        }
+    }
+}
+
+#[test]
+fn sibling_imports_require_a_manifest_before_any_files_are_written() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("api.idl");
+    fs::write(root.path().join("dep.idl"), "struct Item { long id; };").unwrap();
+    fs::write(&entry, r#"import "dep.idl";"#).unwrap();
+    for target in ["go", "go-rest"] {
+        let output = tempfile::tempdir().unwrap();
+        let error = generate_package(target, output.path(), vec![entry.clone()]).unwrap_err();
+        for hint in ["dep.idl", "subdirectories", "#include", "xidl.toml"] {
+            assert!(error.contains(hint), "{error}");
+        }
+        assert!(fs::read_dir(output.path()).unwrap().next().is_none());
+    }
+}
+
+#[test]
+fn go_rest_respects_a_standalone_pragma_and_reports_manifest_conflicts() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("api.idl");
+    fs::write(
+        &entry,
+        "#pragma xidlc package accounts\nstruct Account { string id; };",
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("xidl.toml"),
+        "name = \"project\"\nversion = \"1.0.0\"\nfiles = [\"api.idl\"]\n",
+    )
+    .unwrap();
+    let output = tempfile::tempdir().unwrap();
+    generate_package("go-rest", output.path(), vec![entry]).unwrap();
+    assert!(
+        fs::read_to_string(output.path().join("api.go"))
+            .unwrap()
+            .contains("package accounts")
+    );
+    let error =
+        generate_package("go-rest", output.path(), vec![root.path().to_owned()]).unwrap_err();
+    assert!(
+        error.contains("accounts") && error.contains("api.idl") && error.contains("pragma"),
+        "{error}"
     );
 }

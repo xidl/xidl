@@ -1,3 +1,40 @@
+use std::path::{Component, Path, PathBuf};
+
+/// A logical unit name. Only manifest imports inherit their parent's directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum UnitPath {
+    Direct(String),
+    Manifest(String),
+}
+
+impl UnitPath {
+    pub(super) fn as_str(&self) -> &str {
+        match self {
+            Self::Direct(path) | Self::Manifest(path) => path,
+        }
+    }
+
+    pub(super) fn manifest(path: &Path) -> Self {
+        // Normalize in the logical mount tree, independent of the current directory.
+        // The target decides whether a path outside the tree is usable.
+        let mut normalized = PathBuf::new();
+        for component in path.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir if normalized.file_name().is_some() => {
+                    normalized.pop();
+                }
+                other => normalized.push(other.as_os_str()),
+            }
+        }
+        Self::Manifest(
+            normalized
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+        )
+    }
+}
+
 /// An `import` path split into its target and its trailing version selector.
 ///
 /// A path of the form `"pkg/util.idl@v1"` names the file `pkg/util.idl` and

@@ -4,8 +4,10 @@
     feature = "gen-typescript-rest"
 ))]
 
+mod utils;
+
 use std::{collections::HashMap, fs, path::Path};
-use xidlc::driver::{ArgsGenerate, Driver, Generator};
+use xidlc::driver::Generator;
 
 #[test]
 fn billing_bounds_are_rendered_as_maxima_and_fixed_arrays_remain_exact() {
@@ -140,35 +142,14 @@ fn imported_constants_define_the_wire_bound_without_target_specific_evaluation()
     )
     .unwrap();
     for target in ["rust-axum", "typescript-rest", "openapi"] {
-        let output = root.path().join(target);
-        Driver::run_with_props(
-            ArgsGenerate {
-                lang: target.into(),
-                out_dir: output.to_string_lossy().into_owned(),
-                files: vec![root.path().join("api.idl")],
-                client: true,
-                server: true,
-                dry_run: false,
-                mock: false,
-                api_version: None,
-                api_versions: None,
-                openapi_version: None,
-            },
-            HashMap::new(),
-        )
-        .expect("imported sequence bound resolves in shared semantics");
-        let rendered = fs::read_dir(output)
-            .unwrap()
-            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let rendered = utils::render_import(root.path(), target);
         let expected = match target {
             "rust-axum" => "BoundedVec<i32, 2>",
             "typescript-rest" => ".max(2)",
             _ => "\"maxItems\": 2",
         };
         assert!(
-            rendered.contains(expected),
+            rendered.values().any(|source| source.contains(expected)),
             "{target} must retain the imported bound"
         );
     }

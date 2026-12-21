@@ -12,6 +12,15 @@ from command_utils import run
 
 @when('I generate the scoped Go contract with the "{target}" target')
 def generate_scoped_go(context, target):
+    generate(context, target, context.idl_file)
+
+
+@when('I generate the scoped Go library with the "{target}" target')
+def generate_go_library(context, target):
+    generate(context, target, str(Path(context.idl_file).with_name("xidl.toml")))
+
+
+def generate(context, target, source):
     assert target in ("go", "go-rest"), target
     context.go_scope_target = target
     root = Path.cwd()
@@ -26,7 +35,7 @@ def generate_scoped_go(context, target):
             target,
             "--client",
             "--server",
-            context.idl_file,
+            source,
         ],
         cwd=root,
     )
@@ -34,15 +43,27 @@ def generate_scoped_go(context, target):
 
 @then("the compiled Go contract preserves module type identity")
 def execute_scoped_go(context):
-    output = Path(context.lang_dir)
-    boilerplate = Path.cwd() / "bdd/boilerplate/go_scopes"
     files = ["models_test.go"]
     if context.go_scope_target == "go-rest":
         files.append("http_test.go")
+    check_packages(context, "sources", files)
+
+
+@then("the generated Go contract compiles against its sibling package")
+def compile_sibling(context):
+    check_packages(context, "core")
+
+
+def check_packages(context, package, files=()):
+    output = Path(context.lang_dir)
+    boilerplate = Path.cwd() / "bdd/boilerplate/go_scopes"
     for name in files:
         shutil.copy(boilerplate / name, output / name)
-    shutil.copy(boilerplate / "sources.go.mod", output / "sources/go.mod")
-    module = (boilerplate / "go.mod").read_text()
+    dependency = (boilerplate / "dependency.go.mod").read_text()
+    (output / package / "go.mod").write_text(
+        dependency.replace("{{LOCAL_PACKAGE}}", package)
+    )
+    module = (boilerplate / "go.mod").read_text().replace("{{LOCAL_PACKAGE}}", package)
     for key, path in [
         ("GOLANG_XIDL_GO_PATH", "golang/xidl-go"),
         ("GOLANG_XIDL_GO_CODEC_PATH", "golang/xidl-go-codec"),

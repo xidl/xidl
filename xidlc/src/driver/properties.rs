@@ -63,6 +63,10 @@ impl GenerationProperties {
             );
         }
         props.insert(UNIT_PATH_PROPERTY.to_owned(), unit.path().into());
+        props.insert(
+            crate::units::FROM_MANIFEST_PROPERTY.to_owned(),
+            unit.is_manifest_unit().into(),
+        );
         Ok(())
     }
 }
