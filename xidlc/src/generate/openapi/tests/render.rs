@@ -260,6 +260,49 @@ fn render_openapi_json_tags_operations_by_interface_name() {
 }
 
 #[test]
+fn union_tags_omit_only_the_unreferenced_discriminator_enum() {
+    let source = r#"
+        module demo {
+            enum ShapeKind { rectangle, circle };
+            struct Rect { double width; };
+            struct Circle { double radius; };
+            union Shape switch (ShapeKind) {
+                case ShapeKind::rectangle: Rect rect;
+                case ShapeKind::circle: Circle circle;
+            };
+            interface Shapes {
+                @get(path = "/shapes") Shape get_shape();
+            };
+        };
+    "#;
+    let render =
+        |source: &str| render_openapi_json_from_spec(&parse_spec(source)).expect("render union");
+    let api = render(source);
+    let schemas = &api["components"]["schemas"];
+    assert!(schemas.get("demo.ShapeKind").is_none());
+    let cases = &schemas["demo.Shape"]["oneOf"];
+    for (index, tag) in ["rectangle", "circle"].into_iter().enumerate() {
+        assert_eq!(
+            cases[index]["properties"]["tag"]["enum"],
+            serde_json::json!([tag])
+        );
+    }
+
+    let with_field = render(&format!(
+        "{source} struct Filter {{ demo::ShapeKind kind; }};"
+    ));
+    let schemas = &with_field["components"]["schemas"];
+    assert_eq!(
+        schemas["Filter"]["properties"]["kind"]["$ref"],
+        "#/components/schemas/demo.ShapeKind"
+    );
+    assert_eq!(
+        schemas["demo.ShapeKind"]["enum"],
+        serde_json::json!(["rectangle", "circle"])
+    );
+}
+
+#[test]
 fn scoped_schemas_resolve_every_reference_in_its_declaration_module() {
     let spec = parse_spec(include_str!(
         "../../../../tests/openapi/http_scoped_references.idl"

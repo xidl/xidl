@@ -16,11 +16,9 @@ impl OpenApiProjection {
 
     /// Projects effective wire shapes, descriptions, security and HTTP errors.
     pub fn render(document: &RestHirDocument, props: &ParserProperties) -> IdlcResult<Value> {
-        render_openapi_json(
-            &document.spec,
-            document,
-            &DocumentUnits::of(props)?,
-            OpenApiVersion::Auto,
-        )
+        // Consumers can combine projections with other documents outside this call.
+        let mut units = DocumentUnits::of(props)?;
+        units.preserve_exports = true;
+        render_openapi_json(&document.spec, document, &units, OpenApiVersion::Auto)
     }
 }

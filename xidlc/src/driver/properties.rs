@@ -18,6 +18,7 @@ impl GenerationProperties {
     ) -> ParserProperties {
         let mut props = props.clone();
         if graph.is_imported(unit) {
+            props.insert(crate::units::IMPORTED_PROPERTY.into(), true.into());
             props.remove(API_VERSION_PROPERTY);
             props.remove(API_VERSIONS_PROPERTY);
         }

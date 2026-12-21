@@ -145,7 +145,10 @@ pub(crate) fn render_openapi(
     )?;
     let mut components = crate::openapi::ComponentsBuilder::new();
     for (name, schema) in ctx.components.schemas {
-        components = components.schema(name, schema);
+        // Sibling documents can reference an exported enum directly.
+        if units.preserve_exports || !names.tag_only(&name) {
+            components = components.schema(name, schema);
+        }
     }
     for (name, scheme) in ctx.security_schemes {
         components = components.security_scheme(name, scheme);

@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::scope::resolve_canonical;
@@ -10,9 +11,19 @@ use xidl_parser::hir;
 use super::naming::scoped_name;
 use super::units::{DocumentUnits, ImportedSchema};
 
+/// A case writes its tag inline. Only a schema reference needs the enum
+/// component, regardless of whether the reference occurs before or after the union.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EnumUse {
+    Standalone,
+    TagOnly,
+    Referenced,
+}
+
 /// Names of the components emitted by this document, including later declarations.
 pub(crate) struct SchemaNames {
     local: BTreeSet<String>,
+    enums: BTreeMap<String, Cell<EnumUse>>,
     maps: MapSources,
 }
 
@@ -22,10 +33,17 @@ impl SchemaNames {
         maps.record(spec, &units.maps);
         let mut names = Self {
             local: BTreeSet::new(),
+            enums: BTreeMap::new(),
             maps,
         };
         names.collect_definitions(&spec.0, &[]);
         names
+    }
+
+    pub(super) fn tag_only(&self, name: &str) -> bool {
+        self.enums
+            .get(name)
+            .is_some_and(|usage| usage.get() == EnumUse::TagOnly)
     }
 
     fn insert(&mut self, module_path: &[String], ident: &str) {
@@ -68,7 +86,13 @@ impl SchemaNames {
     fn collect_constructed(&mut self, constr: &hir::ConstrTypeDcl, module_path: &[String]) {
         let ident = match constr {
             hir::ConstrTypeDcl::StructDcl(def) => &def.ident,
-            hir::ConstrTypeDcl::EnumDcl(def) => &def.ident,
+            hir::ConstrTypeDcl::EnumDcl(def) => {
+                self.enums.insert(
+                    scoped_name(module_path, &def.ident),
+                    Cell::new(EnumUse::Standalone),
+                );
+                &def.ident
+            }
             hir::ConstrTypeDcl::UnionDef(def) => &def.ident,
             hir::ConstrTypeDcl::BitsetDcl(def) => &def.ident,
             hir::ConstrTypeDcl::BitmaskDcl(def) => &def.ident,
@@ -155,8 +179,26 @@ impl<'a> SchemaScope<'a> {
 
     /// Reference to a declaration in this module.
     pub(super) fn schema_ref(self, ident: &str) -> RefOr<Schema> {
-        let name = scoped_name(self.module_path, ident);
-        self.style.local(&name).into()
+        self.local_reference(&scoped_name(self.module_path, ident))
+            .into()
+    }
+
+    fn local_reference(self, name: &str) -> Ref {
+        if let Some(usage) = self.names.enums.get(name) {
+            usage.set(EnumUse::Referenced);
+        }
+        self.style.local(name)
+    }
+
+    pub(super) fn note_discriminator(self, switch: &hir::SwitchTypeSpec) {
+        if let hir::SwitchTypeSpec::ScopedName(name) = switch
+            && self.units.resolve(name).is_none()
+            && let Some(key) = self.local_key(name)
+            && let Some(usage) = self.names.enums.get(&key.replace("::", "."))
+            && usage.get() == EnumUse::Standalone
+        {
+            usage.set(EnumUse::TagOnly);
+        }
     }
 
     /// Resolves a flattened reference to its defining declaration, including aliases.
@@ -164,10 +206,7 @@ impl<'a> SchemaScope<'a> {
         let (maps, key) = if self.units.resolve(name).is_some() {
             (&self.units.maps, name.name.join("::"))
         } else {
-            (
-                &self.names.maps,
-                resolve_canonical(self.module_path, name, |key| self.names.local.contains(key))?,
-            )
+            (&self.names.maps, self.local_key(name)?)
         };
         let source = maps.0.get(&key)?;
         let reference = match &source.origin {
@@ -188,13 +227,17 @@ impl<'a> SchemaScope<'a> {
     pub(super) fn schema_reference(self, name: &hir::ScopedName) -> IdlcResult<RefOr<Schema>> {
         let reference = match self.units.resolve(name) {
             Some(schema) => self.style.external(schema),
-            None => self.style.local(&self.resolve(name)?),
+            None => self.local_reference(&self.resolve(name)?),
         };
         Ok(reference.into())
     }
 
-    fn resolve(self, name: &hir::ScopedName) -> IdlcResult<String> {
+    fn local_key(self, name: &hir::ScopedName) -> Option<String> {
         resolve_canonical(self.module_path, name, |key| self.names.local.contains(key))
+    }
+
+    fn resolve(self, name: &hir::ScopedName) -> IdlcResult<String> {
+        self.local_key(name)
             .map(|name| name.replace("::", "."))
             .ok_or_else(|| {
                 IdlcError::rpc(format!(
