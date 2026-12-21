@@ -1,4 +1,23 @@
 use convert_case::{Case, Casing};
+use icu_properties::{
+    CodePointMapData,
+    props::{GeneralCategory, GeneralCategoryGroup},
+};
+
+pub(crate) fn is_package_identifier(name: &str) -> bool {
+    // Keywords are stored in their exported spelling. Preserve underscores here:
+    // e.g. `_type` and `type_` are legal package identifiers.
+    if name.is_empty() || name == "_" || (!name.contains('_') && go_keyword(&go_capitalize(name))) {
+        return false;
+    }
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    name.char_indices().all(|(offset, ch)| {
+        let category = categories.get(ch);
+        ch == '_'
+            || GeneralCategoryGroup::Letter.contains(category)
+            || (offset > 0 && category == GeneralCategory::DecimalNumber)
+    })
+}
 
 pub(crate) fn go_export_name(prefix: &[String], value: &str) -> String {
     let mut parts = prefix

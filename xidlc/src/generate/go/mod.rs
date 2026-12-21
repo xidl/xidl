@@ -6,7 +6,7 @@ mod render;
 mod scope;
 mod spec;
 
-use crate::error::IdlcResult;
+use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::go_package_name;
 use crate::jsonrpc::{Artifact, ArtifactFile};
 pub use render::GoRenderer;
@@ -42,14 +42,11 @@ pub fn generate_with_properties(
     let unit_path = properties
         .get(crate::units::UNIT_PATH_PROPERTY)
         .and_then(serde_json::Value::as_str);
-    let package = properties
+    let raw = properties
         .get("package")
-        .and_then(|v| v.as_str())
-        .map(go_package_name)
-        .unwrap_or_else(|| match unit_path {
-            Some(path) => go_package_name(&package_name_of(path, stem)),
-            None => go_package_name(stem),
-        });
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_else(|| unit_path.map_or(stem, |path| package_name_of(path, stem)));
+    let package = checked_package_name(raw, input_path)?;
     let filename = match unit_path {
         Some(path) => format!("{}.go", path.trim_end_matches(".idl")),
         None => format!("{package}.go"),
@@ -62,16 +59,26 @@ pub fn generate_with_properties(
 }
 
 /// Package name a unit path implies: its directory, or its file stem.
-fn package_name_of(path: &str, stem: &str) -> String {
+fn package_name_of<'a>(path: &'a str, stem: &'a str) -> &'a str {
     match path.rsplit_once('/') {
         Some((dir, _)) => dir
             .rsplit('/')
             .next()
             .filter(|name| !name.is_empty())
-            .unwrap_or(stem)
-            .to_string(),
-        None => stem.to_string(),
+            .unwrap_or(stem),
+        None => stem,
     }
+}
+
+pub(crate) fn checked_package_name(raw: &str, input: &Path) -> IdlcResult<String> {
+    let name = go_package_name(raw);
+    if raw.trim().is_empty() || !definition::is_package_identifier(&name) {
+        return Err(IdlcError::rpc(format!(
+            "Invalid Go package {raw:?} in '{}': expected a non-blank Go identifier that is not a keyword",
+            input.display()
+        )));
+    }
+    Ok(name)
 }
 
 pub(crate) struct GoCodegen;
