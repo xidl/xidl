@@ -48,11 +48,6 @@ pub struct Member {
     pub default: Option<Default>,
     pub field_id: Option<u32>,
     pub recursive: bool,
-    /// The member's type names a `@deprecated` declaration. Populated by
-    /// semantic analysis so generated references can silence rustc's
-    /// `deprecated` lint.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub references_deprecated: bool,
 }
 
 impl fmt::Debug for Member {
@@ -65,11 +60,6 @@ impl fmt::Debug for Member {
             .field("default", &self.default)
             .field("field_id", &self.field_id)
             .field("recursive", &self.recursive);
-        // Members that reach no deprecated declaration keep the historical
-        // debug shape so stored snapshots describe only flagged members.
-        if self.references_deprecated {
-            debug.field("references_deprecated", &true);
-        }
         if let Some(constraints) = &self.constraints {
             debug.field("constraints", constraints);
         }
@@ -157,7 +147,6 @@ impl From<crate::typed_ast::Member> for Member {
             default: value.default.map(Into::into),
             field_id,
             recursive: false,
-            references_deprecated: false,
         }
     }
 }

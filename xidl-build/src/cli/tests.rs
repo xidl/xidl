@@ -3,6 +3,7 @@
 use super::CliBackend;
 use crate::error::Error;
 use crate::spec::GenerateSpec;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -15,7 +16,7 @@ fn spec(lang: &str, client: bool, server: bool, mock: bool) -> GenerateSpec {
         mock,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        target_options: BTreeMap::new(),
         inputs: vec![PathBuf::from("api/city.idl")],
     }
 }
@@ -112,7 +113,7 @@ fn rejects_mock_for_plain_generator() {
 #[test]
 fn openapi_version_is_passed_after_the_language() {
     let spec = GenerateSpec {
-        openapi_version: Some("3.1".to_string()),
+        target_options: BTreeMap::from([("openapi_version".to_string(), "3.1".to_string())]),
         ..spec("openapi", true, true, false)
     };
     let command = CliBackend::build_command(&spec).expect("openapi request must build");
@@ -133,7 +134,7 @@ fn openapi_version_is_passed_after_the_language() {
 #[test]
 fn rejects_openapi_version_for_other_generators() {
     let spec = GenerateSpec {
-        openapi_version: Some("3.1".to_string()),
+        target_options: BTreeMap::from([("openapi_version".to_string(), "3.1".to_string())]),
         ..spec("rust", true, true, false)
     };
     assert_config_error(CliBackend::build_command(&spec), "--version");

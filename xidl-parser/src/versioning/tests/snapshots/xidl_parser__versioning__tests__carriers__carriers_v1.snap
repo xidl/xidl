@@ -10,7 +10,7 @@ expression: "&snapshots[0]"
   },
   {
     "Pragma": {
-      "XidlcOpenApiVersion": "v1"
+      "XidlcVersion": "v1"
     }
   },
   {

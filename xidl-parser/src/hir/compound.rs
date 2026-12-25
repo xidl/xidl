@@ -86,11 +86,6 @@ pub struct ElementSpec {
     pub value: Declarator,
     pub field_id: Option<u32>,
     pub recursive: bool,
-    /// The element's type names a `@deprecated` declaration. Populated by
-    /// semantic analysis so generated references can silence rustc's
-    /// `deprecated` lint.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub references_deprecated: bool,
 }
 
 impl std::fmt::Debug for ElementSpec {
@@ -102,12 +97,6 @@ impl std::fmt::Debug for ElementSpec {
             .field("value", &self.value)
             .field("field_id", &self.field_id)
             .field("recursive", &self.recursive);
-        // Union cases that reach no deprecated declaration keep the
-        // historical debug shape so stored snapshots describe only flagged
-        // cases.
-        if self.references_deprecated {
-            debug.field("references_deprecated", &true);
-        }
         if let Some(constraints) = &self.constraints {
             debug.field("constraints", constraints);
         }
@@ -274,7 +263,6 @@ impl From<crate::typed_ast::ElementSpec> for ElementSpec {
             ty: value.ty.into(),
             value: value.value.into(),
             recursive: false,
-            references_deprecated: false,
         }
     }
 }

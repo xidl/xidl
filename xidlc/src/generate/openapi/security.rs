@@ -2,7 +2,7 @@ use crate::openapi::security::{
     ApiKey, ApiKeyValue, Http, HttpAuthScheme, SecurityRequirement, SecurityScheme,
 };
 use std::collections::BTreeMap;
-use xidl_parser::hir::HttpParameterLocation;
+use xidl_parser::rest_hir::HttpParameterLocation;
 use xidl_parser::rest_hir::semantics::HttpSecurityRequirement;
 
 pub(crate) fn openapi_security_requirement(

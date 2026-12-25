@@ -54,7 +54,7 @@ pub(crate) fn trim_annotation_quotes(value: &str) -> Option<String> {
 
 impl super::VersionParameter {
     pub(crate) fn parse(params: &super::AnnotationParams) -> Result<Self, String> {
-        use super::{AnnotationParams, ConstExpr, HttpParameterLocation, Literal};
+        use super::{AnnotationParams, ConstExpr, Literal, ParameterLocation};
         let valid_shape = match params {
             AnnotationParams::Params(values) => {
                 values.len() == 2
@@ -86,7 +86,7 @@ impl super::VersionParameter {
         }
         let location = values
             .get("in")
-            .and_then(|value| HttpParameterLocation::parse(value))
+            .and_then(|value| ParameterLocation::parse(value))
             .ok_or_else(|| "in must be one of header|query|cookie".to_string())?;
         let name = values
             .get("name")

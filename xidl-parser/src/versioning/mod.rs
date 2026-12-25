@@ -210,7 +210,7 @@ impl VersioningRecord {
     /// Projects declarations for `version` without the artifact wrapper.
     ///
     /// The returned definitions omit the outer version module and the
-    /// `XidlcOpenApiVersion` pragma while retaining other top-level pragmas.
+    /// `XidlcVersion` pragma while retaining other top-level pragmas.
     pub fn project_unwrapped(
         &self,
         spec: &Specification,
@@ -219,7 +219,7 @@ impl VersioningRecord {
         let mut definitions = Vec::new();
         for definition in self.project(spec, version)?.0 {
             match definition {
-                Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) => {}
+                Definition::Pragma(Pragma::XidlcVersion(_)) => {}
                 Definition::ModuleDcl(module) => definitions.extend(module.definition),
                 definition => definitions.push(definition),
             }

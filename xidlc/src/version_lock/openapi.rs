@@ -1,3 +1,4 @@
+use super::artifact::ArtifactFingerprinter;
 use super::wire::WireContract;
 use crate::driver::{File, Generator};
 use crate::error::{IdlcError, IdlcResult};
@@ -33,24 +34,6 @@ impl<'a> OpenApiFingerprints<'a> {
             graph,
             props,
             imports: BTreeMap::new(),
-        })
-    }
-
-    /// Hashes the generated document for one version and the schemas it references.
-    pub(super) fn fingerprint(&mut self, version: &str) -> IdlcResult<String> {
-        let root = self.graph.units().last().ok_or_else(|| {
-            IdlcError::lock("version lock: OpenAPI generation requires one root unit")
-        })?;
-        let mut props = self.props.clone();
-        props.insert(API_VERSION_PROPERTY.to_owned(), version.into());
-        let files = self.generator.generate_unit(self.graph, root, props)?;
-        let [file] = files.as_slice() else {
-            return Err(IdlcError::lock(format!(
-                "version lock: expected one OpenAPI artifact for version '{version}'"
-            )));
-        };
-        WireContract::fingerprint(&Self::decode(file)?, |document, pointer| {
-            self.schema(document, pointer)
         })
     }
 
@@ -90,6 +73,25 @@ impl<'a> OpenApiFingerprints<'a> {
                 "version lock: invalid generated OpenAPI in '{}': {error}",
                 file.path()
             ))
+        })
+    }
+}
+
+impl ArtifactFingerprinter for OpenApiFingerprints<'_> {
+    fn fingerprint(&mut self, version: &str) -> IdlcResult<String> {
+        let root = self.graph.units().last().ok_or_else(|| {
+            IdlcError::lock("version lock: OpenAPI generation requires one root unit")
+        })?;
+        let mut props = self.props.clone();
+        props.insert(API_VERSION_PROPERTY.to_owned(), version.into());
+        let files = self.generator.generate_unit(self.graph, root, props)?;
+        let [file] = files.as_slice() else {
+            return Err(IdlcError::lock(format!(
+                "version lock: expected one OpenAPI artifact for version '{version}'"
+            )));
+        };
+        WireContract::fingerprint(&Self::decode(file)?, |document, pointer| {
+            self.schema(document, pointer)
         })
     }
 }

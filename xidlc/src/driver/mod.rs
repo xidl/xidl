@@ -28,8 +28,6 @@ use crate::units::UnitGraph;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub use crate::targets::OPENAPI_VERSION_PROPERTY;
-
 /// Generation arguments accepted by [`Driver`].
 #[derive(Debug, Clone)]
 pub struct ArgsGenerate {
@@ -49,13 +47,20 @@ pub struct ArgsGenerate {
     pub api_version: Option<String>,
     /// Several API versions, comma separated, or `*` for every version.
     pub api_versions: Option<String>,
-    /// OpenAPI document version: `auto` (default) or `3.1`.
-    pub openapi_version: Option<String>,
+    /// Target-specific generator options forwarded into stage properties.
+    pub target_props: HashMap<String, serde_json::Value>,
     /// Input IDL files or library manifests.
     pub files: Vec<PathBuf>,
 }
 
 impl ArgsGenerate {
+    /// Attaches one target-specific string option to this generation request.
+    pub fn with_target_option(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.target_props
+            .insert(key.into(), serde_json::Value::String(value.into()));
+        self
+    }
+
     /// Builds the parser and generator properties map for these arguments.
     pub fn generator_props(&self) -> HashMap<String, serde_json::Value> {
         let mut props = HashMap::from([
@@ -63,12 +68,7 @@ impl ArgsGenerate {
             ("enable_server".into(), self.server.into()),
             ("mock".into(), self.mock.into()),
         ]);
-        if let Some(version) = &self.openapi_version {
-            props.insert(
-                OPENAPI_VERSION_PROPERTY.to_string(),
-                serde_json::Value::String(version.clone()),
-            );
-        }
+        props.extend(self.target_props.clone());
         if let Some(version) = &self.api_version {
             props.insert(
                 xidl_parser::versioning::API_VERSION_PROPERTY.to_string(),

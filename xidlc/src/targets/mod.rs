@@ -1,4 +1,4 @@
-//! Built-in codegen target descriptors and shared target properties.
+//! Built-in codegen target descriptors.
 
 /// Built-in generator targets and their canonical names.
 ///
@@ -37,9 +37,6 @@ pub enum Plugin {
     /// External `xidl-<lang>` plugin.
     Custom(String),
 }
-
-/// Generator property selecting the OpenAPI document version.
-pub const OPENAPI_VERSION_PROPERTY: &str = "openapi_version";
 
 impl Plugin {
     /// Resolves a target name or alias without interpreting it as JSON.

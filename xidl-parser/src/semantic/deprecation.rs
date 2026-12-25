@@ -1,10 +1,7 @@
 //! Module-level `@deprecated` inheritance for the declarations inside it.
 
-use crate::hir::{
-    Annotation, ConstrTypeDcl, Definition, ElementSpecTy, ScopedName, Specification, TypeDcl,
-    TypeSpec, TypedefType, annotation_name,
-};
-use std::collections::{BTreeMap, HashSet};
+use crate::hir::{Annotation, ConstrTypeDcl, Definition, Specification, TypeDcl, annotation_name};
+use std::collections::BTreeMap;
 
 impl Specification {
     /// Appends the innermost enclosing module's `@deprecated` to every
@@ -21,15 +18,6 @@ impl Specification {
             deprecated_modules: &deprecated_modules,
         }
         .apply(&mut self.0, &[], None);
-    }
-
-    /// Flags members and aliases whose type names a `@deprecated`
-    /// declaration, so generated mechanical references can silence rustc's
-    /// `deprecated` lint without weakening it for contract consumers.
-    pub(crate) fn mark_deprecated_references(&mut self) {
-        let mut deprecated = HashSet::new();
-        collect_deprecated(&self.0, &[], &mut deprecated);
-        mark_references(&mut self.0, &[], &deprecated);
     }
 }
 
@@ -136,148 +124,4 @@ fn push_inherited(annotations: &mut Vec<Annotation>, inherited: &Annotation) {
     if deprecated(annotations).is_none() {
         annotations.push(inherited.clone());
     }
-}
-
-fn collect_deprecated(
-    definitions: &[Definition],
-    scope: &[String],
-    out: &mut HashSet<Vec<String>>,
-) {
-    for definition in definitions {
-        match definition {
-            Definition::ModuleDcl(module) => {
-                let mut nested = scope.to_vec();
-                nested.push(module.ident.clone());
-                collect_deprecated(&module.definition, &nested, out);
-            }
-            Definition::ConstrTypeDcl(constr) => {
-                collect_constr(constr, scope, out);
-            }
-            Definition::TypeDcl(TypeDcl::ConstrTypeDcl(constr)) => {
-                collect_constr(constr, scope, out);
-            }
-            Definition::TypeDcl(TypeDcl::TypedefDcl(alias))
-                if deprecated(&alias.annotations).is_some() =>
-            {
-                for decl in &alias.decl {
-                    let mut path = scope.to_vec();
-                    path.push(decl.name().to_string());
-                    out.insert(path);
-                }
-            }
-            Definition::ExceptDcl(except) if deprecated(&except.annotations).is_some() => {
-                let mut path = scope.to_vec();
-                path.push(except.ident.clone());
-                out.insert(path);
-            }
-            _ => {}
-        }
-    }
-}
-
-fn collect_constr(constr: &ConstrTypeDcl, scope: &[String], out: &mut HashSet<Vec<String>>) {
-    if deprecated(constr.annotations()).is_some() {
-        let mut path = scope.to_vec();
-        path.push(constr.ident().to_string());
-        out.insert(path);
-    }
-}
-
-fn mark_references(
-    definitions: &mut [Definition],
-    scope: &[String],
-    deprecated: &HashSet<Vec<String>>,
-) {
-    for definition in definitions {
-        match definition {
-            Definition::ModuleDcl(module) => {
-                let mut nested = scope.to_vec();
-                nested.push(module.ident.clone());
-                mark_references(&mut module.definition, &nested, deprecated);
-            }
-            Definition::ConstrTypeDcl(constr) => {
-                constr.mark_references(scope, deprecated);
-            }
-            Definition::TypeDcl(TypeDcl::ConstrTypeDcl(constr)) => {
-                constr.mark_references(scope, deprecated);
-            }
-            Definition::TypeDcl(TypeDcl::TypedefDcl(alias)) => {
-                let references = match &alias.ty {
-                    TypedefType::TypeSpec(ty) => references_deprecated(scope, ty, deprecated),
-                    TypedefType::ConstrTypeDcl(_) => false,
-                };
-                alias.references_deprecated = references;
-            }
-            Definition::ExceptDcl(except) => {
-                for member in &mut except.member {
-                    member.references_deprecated =
-                        references_deprecated(scope, &member.ty, deprecated);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-impl ConstrTypeDcl {
-    fn mark_references(&mut self, scope: &[String], deprecated: &HashSet<Vec<String>>) {
-        match self {
-            ConstrTypeDcl::StructDcl(def) => {
-                for member in def.inherited.iter_mut().chain(def.member.iter_mut()) {
-                    member.references_deprecated =
-                        references_deprecated(scope, &member.ty, deprecated);
-                }
-            }
-            ConstrTypeDcl::UnionDef(def) => {
-                for case in &mut def.case {
-                    if let ElementSpecTy::TypeSpec(ty) = &case.element.ty {
-                        case.element.references_deprecated =
-                            references_deprecated(scope, ty, deprecated);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn annotations(&self) -> &[Annotation] {
-        match self {
-            ConstrTypeDcl::StructDcl(def) => &def.annotations,
-            ConstrTypeDcl::EnumDcl(def) => &def.annotations,
-            ConstrTypeDcl::UnionDef(def) => &def.annotations,
-            ConstrTypeDcl::BitsetDcl(def) => &def.annotations,
-            ConstrTypeDcl::BitmaskDcl(def) => &def.annotations,
-            ConstrTypeDcl::StructForwardDcl(def) => &def.annotations,
-            ConstrTypeDcl::UnionForwardDcl(def) => &def.annotations,
-        }
-    }
-}
-
-/// Whether any scoped name inside the type resolves to a deprecated
-/// declaration, resolving relative names against the enclosing scopes.
-fn references_deprecated(
-    scope: &[String],
-    ty: &TypeSpec,
-    deprecated: &HashSet<Vec<String>>,
-) -> bool {
-    match ty {
-        TypeSpec::ScopedName(name) => resolve(scope, name, deprecated),
-        TypeSpec::SequenceType(sequence) => references_deprecated(scope, &sequence.ty, deprecated),
-        TypeSpec::MapType(map) => {
-            references_deprecated(scope, &map.key, deprecated)
-                || references_deprecated(scope, &map.value, deprecated)
-        }
-        TypeSpec::TemplateType(template) => template
-            .args
-            .iter()
-            .any(|arg| references_deprecated(scope, arg, deprecated)),
-        _ => false,
-    }
-}
-
-fn resolve(scope: &[String], name: &ScopedName, deprecated: &HashSet<Vec<String>>) -> bool {
-    name.resolve_in_scope(scope, |candidate| {
-        deprecated.contains(candidate).then_some(())
-    })
-    .is_some()
 }

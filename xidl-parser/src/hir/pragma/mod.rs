@@ -1,20 +1,32 @@
 use super::trim_annotation_quotes;
 use serde::{Deserialize, Serialize};
 
+/// Preprocessor `#pragma` directives recognized by the IDL compiler.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub enum Pragma {
+    /// Unrecognized or pass-through `#pragma` directive preserved verbatim.
     Custom(CustomPragma),
+    /// Target package name declared via `#pragma xidlc package ...`.
     XidlcPackage(String),
-    XidlcOpenApiVersion(String),
-    XidlcOpenApiService {
+    /// Contract version declared via `#pragma xidlc version ...` or legacy `#pragma xidlc openapi version ...`.
+    #[serde(alias = "XidlcOpenApiVersion")]
+    XidlcVersion(String),
+    /// Service endpoint metadata declared via `#pragma xidlc service ...` or legacy `#pragma xidlc openapi service ...`.
+    #[serde(alias = "XidlcOpenApiService")]
+    XidlcService {
+        /// Base URL for the service endpoint.
         base_url: String,
+        /// Optional human-readable service description.
         description: Option<String>,
     },
 }
 
+/// Raw directive and optional argument for an unrecognized `#pragma`.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct CustomPragma {
+    /// Preprocessor directive token, such as `#pragma`.
     pub directive: String,
+    /// Raw argument text following the directive, if present.
     pub argument: Option<String>,
 }
 
@@ -50,13 +62,13 @@ pub(crate) fn parse_xidlc_pragma(call: &crate::typed_ast::PreprocCall) -> Option
         return Some(if rest.is_empty() {
             Pragma::Custom(CustomPragma::from(call))
         } else {
-            Pragma::XidlcOpenApiVersion(trim_pragma_value(&rest))
+            Pragma::XidlcVersion(trim_pragma_value(&rest))
         });
     }
     if token.eq_ignore_ascii_case("service") {
         return Some(
             parse_pragma_service(&rest)
-                .map(|(base_url, description)| Pragma::XidlcOpenApiService {
+                .map(|(base_url, description)| Pragma::XidlcService {
                     base_url,
                     description,
                 })
@@ -83,11 +95,11 @@ fn parse_nested_openapi_pragma(rest: &str) -> Option<Pragma> {
     let token = nested.next()?;
     let nested_rest = nested.collect::<Vec<_>>().join(" ");
     if token.eq_ignore_ascii_case("version") && !nested_rest.is_empty() {
-        return Some(Pragma::XidlcOpenApiVersion(trim_pragma_value(&nested_rest)));
+        return Some(Pragma::XidlcVersion(trim_pragma_value(&nested_rest)));
     }
     if token.eq_ignore_ascii_case("service") {
         return parse_pragma_service(&nested_rest).map(|(base_url, description)| {
-            Pragma::XidlcOpenApiService {
+            Pragma::XidlcService {
                 base_url,
                 description,
             }

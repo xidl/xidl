@@ -4,7 +4,7 @@ use crate::diagnostic::DiagnosticBag;
 use crate::error::{ParseError, ParserResult};
 use crate::hir::{Definition, Pragma, Specification, VersionedIncludeExpander};
 use crate::parser::{IncludeResolver, parser_text_with_resolver, split_version_selector};
-use crate::pipeline::passes::SourceAstPasses;
+use crate::pipeline::passes::{HttpSourcePasses, SourceAstPasses};
 use crate::versioning::VersioningRecord;
 
 /// Expands versioned includes while a specification is lowered.
@@ -38,6 +38,7 @@ impl<'a> VersionedIncludes<'a> {
         let typed = parser_text_with_resolver(content, Some(file), &mut *self.resolver)?;
         let mut bag = DiagnosticBag::new();
         SourceAstPasses::run(&typed, &mut bag);
+        HttpSourcePasses::run_ast(&typed, &mut bag);
         bag.check_errors()?;
 
         let current = self.current.replace(file.to_string());
@@ -66,12 +67,7 @@ impl<'a> VersionedIncludes<'a> {
         Ok(projected
             .0
             .into_iter()
-            .filter(|definition| {
-                !matches!(
-                    definition,
-                    Definition::Pragma(Pragma::XidlcOpenApiVersion(_))
-                )
-            })
+            .filter(|definition| !matches!(definition, Definition::Pragma(Pragma::XidlcVersion(_))))
             .collect())
     }
 }

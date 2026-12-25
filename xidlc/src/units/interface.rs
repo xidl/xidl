@@ -1,12 +1,11 @@
 //! The declarations one unit exposes to the units that import it.
 
-use super::MapSources;
 use super::error::ImportError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use xidl_parser::hir;
 use xidl_parser::pipeline::Pipeline;
-use xidl_parser::semantic::{IntegerExports, StructFields};
+use xidl_parser::semantic::{IntegerExports, MapSources, StructFields};
 use xidl_parser::typed_ast;
 use xidl_parser::versioning::VersioningRecord;
 

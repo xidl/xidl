@@ -71,7 +71,7 @@ impl Libraries {
             mock: false,
             api_version: version.map(str::to_string),
             api_versions: None,
-            openapi_version: None,
+            target_props: Default::default(),
             files: vec![input.to_path_buf()],
         })
         .map_err(|error| error.to_string())

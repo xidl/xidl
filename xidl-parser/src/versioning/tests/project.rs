@@ -81,8 +81,7 @@ fn unwrapped_projection_removes_the_artifact_module_and_version_pragma() {
     assert!(definitions.iter().all(|definition| {
         !matches!(
             definition,
-            Definition::ModuleDcl(_)
-                | Definition::Pragma(crate::hir::Pragma::XidlcOpenApiVersion(_))
+            Definition::ModuleDcl(_) | Definition::Pragma(crate::hir::Pragma::XidlcVersion(_))
         )
     }));
     assert!(definitions.iter().any(|definition| matches!(

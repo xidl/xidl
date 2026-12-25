@@ -13,7 +13,9 @@ use xidl_parser::hir;
 impl RustRender for hir::ModuleDcl {
     fn render(&self, renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
         let defs = self.definition.iter().collect::<Vec<_>>();
-        let definitions = render_module_body(&defs, renderer)?;
+        let definitions =
+            DefinitionRenderContext::with_module_path(renderer, vec![self.ident.clone()])
+                .render_module_body(&defs)?;
         let mut attrs = rust_deprecated_attr(&[&self.annotations])?
             .into_iter()
             .collect::<Vec<_>>();
@@ -52,6 +54,62 @@ fn unsupported_interface_error(interface: &hir::InterfaceDcl) -> IdlcError {
     ))
 }
 
+impl RustRenderer {
+    /// Renders one non-module definition using `module_path` for scope resolution.
+    pub(crate) fn render_definition_in_module(
+        &self,
+        def: &hir::Definition,
+        module_path: &[String],
+    ) -> IdlcResult<RustRenderOutput> {
+        match def {
+            hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {
+                Ok(RustRenderOutput::empty())
+            }
+            hir::Definition::ConstrTypeDcl(constr) => {
+                self.render_constr_in_module(constr, module_path)
+            }
+            hir::Definition::TypeDcl(type_dcl) => {
+                self.render_type_dcl_in_module(type_dcl, module_path)
+            }
+            hir::Definition::ExceptDcl(except_dcl) => {
+                self.render_exception(except_dcl, module_path)
+            }
+            _ => def.render(self),
+        }
+    }
+
+    fn render_constr_in_module(
+        &self,
+        constr: &hir::ConstrTypeDcl,
+        module_path: &[String],
+    ) -> IdlcResult<RustRenderOutput> {
+        match constr {
+            hir::ConstrTypeDcl::StructDcl(def) => render_struct_with_config(def, self, module_path),
+            hir::ConstrTypeDcl::UnionDef(def) => render_union_with_config(def, self, module_path),
+            hir::ConstrTypeDcl::BitsetDcl(def) => render_bitset_with_config(def, self),
+            hir::ConstrTypeDcl::EnumDcl(def) => def.render(self),
+            hir::ConstrTypeDcl::BitmaskDcl(def) => def.render(self),
+            _ => constr.render(self),
+        }
+    }
+
+    fn render_type_dcl_in_module(
+        &self,
+        def: &hir::TypeDcl,
+        module_path: &[String],
+    ) -> IdlcResult<RustRenderOutput> {
+        match def {
+            hir::TypeDcl::ConstrTypeDcl(constr) => {
+                self.render_constr_in_module(constr, module_path)
+            }
+            hir::TypeDcl::TypedefDcl(typedef) => {
+                render_typedef_with_config(typedef, self, module_path)
+            }
+            hir::TypeDcl::NativeDcl(_) => def.render(self),
+        }
+    }
+}
+
 pub(crate) fn render_module_body(
     defs: &[&hir::Definition],
     renderer: &RustRenderer,
@@ -68,10 +126,14 @@ struct DefinitionRenderContext<'a> {
 
 impl<'a> DefinitionRenderContext<'a> {
     fn root(renderer: &'a RustRenderer) -> Self {
+        Self::with_module_path(renderer, Vec::new())
+    }
+
+    fn with_module_path(renderer: &'a RustRenderer, module_path: Vec<String>) -> Self {
         Self {
             module_attrs: HashMap::new(),
             renderer,
-            module_path: Vec::new(),
+            module_path,
         }
     }
 
@@ -127,38 +189,7 @@ impl<'a> DefinitionRenderContext<'a> {
     }
 
     fn render_definition(&mut self, def: &hir::Definition) -> IdlcResult<RustRenderOutput> {
-        match def {
-            hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {
-                Ok(RustRenderOutput::empty())
-            }
-            hir::Definition::ConstrTypeDcl(constr) => self.render_constr(constr),
-            hir::Definition::TypeDcl(type_dcl) => self.render_type_dcl(type_dcl),
-            _ => def.render(self.renderer),
-        }
-    }
-
-    fn render_constr(&self, constr: &hir::ConstrTypeDcl) -> IdlcResult<RustRenderOutput> {
-        match constr {
-            hir::ConstrTypeDcl::StructDcl(def) => {
-                render_struct_with_config(def, self.renderer, &self.module_path)
-            }
-            hir::ConstrTypeDcl::UnionDef(def) => {
-                render_union_with_config(def, self.renderer, &self.module_path)
-            }
-            hir::ConstrTypeDcl::BitsetDcl(def) => render_bitset_with_config(def, self.renderer),
-            hir::ConstrTypeDcl::EnumDcl(def) => def.render(self.renderer),
-            hir::ConstrTypeDcl::BitmaskDcl(def) => def.render(self.renderer),
-            _ => constr.render(self.renderer),
-        }
-    }
-
-    fn render_type_dcl(&self, def: &hir::TypeDcl) -> IdlcResult<RustRenderOutput> {
-        match def {
-            hir::TypeDcl::ConstrTypeDcl(constr) => self.render_constr(constr),
-            hir::TypeDcl::TypedefDcl(typedef) => {
-                render_typedef_with_config(typedef, self.renderer, &self.module_path)
-            }
-            hir::TypeDcl::NativeDcl(_) => def.render(self.renderer),
-        }
+        self.renderer
+            .render_definition_in_module(def, &self.module_path)
     }
 }

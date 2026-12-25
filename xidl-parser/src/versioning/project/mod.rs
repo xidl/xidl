@@ -69,7 +69,7 @@ pub(crate) fn merge_versions(
         let projected = project_version(spec, timeline, *version)?;
         for definition in projected.0 {
             match definition {
-                Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) => {}
+                Definition::Pragma(Pragma::XidlcVersion(_)) => {}
                 Definition::Pragma(pragma) => {
                     if index == 0 {
                         definitions.push(Definition::Pragma(pragma));
@@ -86,11 +86,9 @@ fn version_pragmas(pragmas: Vec<Definition>, value: &str) -> Vec<Definition> {
     let mut out = Vec::new();
     let mut replaced = false;
     for definition in pragmas {
-        if let Definition::Pragma(Pragma::XidlcOpenApiVersion(_)) = &definition {
+        if let Definition::Pragma(Pragma::XidlcVersion(_)) = &definition {
             if !replaced {
-                out.push(Definition::Pragma(Pragma::XidlcOpenApiVersion(
-                    value.to_string(),
-                )));
+                out.push(Definition::Pragma(Pragma::XidlcVersion(value.to_string())));
                 replaced = true;
             }
             continue;
@@ -98,9 +96,7 @@ fn version_pragmas(pragmas: Vec<Definition>, value: &str) -> Vec<Definition> {
         out.push(definition);
     }
     if !replaced {
-        out.push(Definition::Pragma(Pragma::XidlcOpenApiVersion(
-            value.to_string(),
-        )));
+        out.push(Definition::Pragma(Pragma::XidlcVersion(value.to_string())));
     }
     out
 }

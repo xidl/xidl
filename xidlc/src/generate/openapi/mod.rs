@@ -12,6 +12,9 @@ mod units;
 
 pub use projection::OpenApiProjection;
 
+/// Generator property selecting the OpenAPI document version.
+pub const OPENAPI_VERSION_PROPERTY: &str = "openapi_version";
+
 #[cfg(test)]
 mod tests;
 
@@ -89,7 +92,7 @@ impl OpenApiVersion {
     /// Reads the requested version from the generator properties.
     fn from_props(props: &ParserProperties) -> IdlcResult<Self> {
         match props
-            .get(crate::jsonrpc::OPENAPI_VERSION_PROPERTY)
+            .get(OPENAPI_VERSION_PROPERTY)
             .and_then(serde_json::Value::as_str)
         {
             None | Some("auto") => Ok(Self::Auto),

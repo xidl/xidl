@@ -30,7 +30,7 @@ impl ConstantsGraph {
                 mock: false,
                 api_version: None,
                 api_versions: None,
-                openapi_version: None,
+                target_props: Default::default(),
                 files: entries
                     .iter()
                     .map(|name| self.root.path().join(name))

@@ -1,55 +1,80 @@
-//! Map declarations and the records that promote their keys. Only inheritance,
-//! typedefs and flattening propagate a catch-all. An ordinary map field does not.
+//! Map declarations and the records that promote their keys.
+//!
+//! Only inheritance, typedefs, and flattening propagate dynamic wire keys.
+//! An ordinary non-flattened map field does not promote its enclosing struct.
 
+#[cfg(test)]
+mod tests;
+
+use crate::hir::{self, ConstrTypeDcl, Definition, TypeDcl, TypeSpec, TypedefType};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use xidl_parser::hir::{self, ConstrTypeDcl, Definition, TypeDcl, TypeSpec, TypedefType};
 
 /// Declarations with dynamic wire keys, indexed by canonical IDL path.
-/// An empty index is omitted from the compilation protocol.
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct MapSources(pub(crate) BTreeMap<String, MapSource>);
+pub struct MapSources(BTreeMap<String, MapSource>);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct MapSource {
-    pub(crate) kind: MapKind,
-    // Only an alias needs to export a different origin.
+/// Dynamic wire-key metadata for one map typedef or map-carrying record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapSource {
+    /// Whether the declaration is a map alias or a record promoting map keys.
+    pub kind: MapKind,
+    /// Canonical origin of the underlying declaration when reached via an alias or import.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) origin: Option<Origin>,
+    pub origin: Option<MapOrigin>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct Origin {
-    pub(crate) path: Vec<String>,
+/// Canonical declaration origin of an aliased or imported map source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapOrigin {
+    /// Canonical IDL path segments of the originating declaration.
+    pub path: Vec<String>,
+    /// Importing unit metadata when the origin was bound from another compilation unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) unit: Option<SourceUnit>,
+    pub unit: Option<MapSourceUnit>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct SourceUnit {
-    pub(crate) prefix: String,
+/// Compilation unit metadata for a map source imported across units.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapSourceUnit {
+    /// Import prefix prepended when binding declarations from the source unit.
+    pub prefix: String,
+    /// Leading version module segment when the imported path is versioned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) version: Option<String>,
+    pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+/// Classification of a declaration carrying dynamic wire keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum MapKind {
+pub enum MapKind {
+    /// A direct map typedef or an alias resolving to one.
     Map,
+    /// A struct promoting dynamic map keys through flattening or inheritance.
     Record,
 }
 
 impl MapSources {
-    pub(crate) fn is_empty(&self) -> bool {
+    /// Returns `true` when no map-bearing declarations have been recorded.
+    pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    pub(crate) fn bind(&mut self, unit: &str, sources: &Self, versioned: impl Fn(&str) -> bool) {
+    /// Looks up dynamic wire-key metadata for a canonical IDL `path`.
+    pub fn get(&self, path: &str) -> Option<&MapSource> {
+        self.0.get(path)
+    }
+
+    /// Binds exported `sources` from an imported `unit` under `{unit}::{path}`.
+    ///
+    /// Preserves existing origin and unit metadata for transitive re-exports, and
+    /// marks the leading path segment as a version when `versioned` returns `true`.
+    pub fn bind(&mut self, unit: &str, sources: &Self, versioned: impl Fn(&str) -> bool) {
         for (path, source) in &sources.0 {
             let mut source = source.clone();
-            let origin = source.origin.get_or_insert_with(|| Origin::local(path));
-            origin.unit.get_or_insert_with(|| SourceUnit {
+            let origin = source.origin.get_or_insert_with(|| MapOrigin::local(path));
+            origin.unit.get_or_insert_with(|| MapSourceUnit {
                 prefix: unit.to_owned(),
                 version: origin.path.first().filter(|head| versioned(head)).cloned(),
             });
@@ -57,7 +82,8 @@ impl MapSources {
         }
     }
 
-    pub(crate) fn record(&mut self, spec: &hir::Specification, imports: &Self) {
+    /// Analyzes `spec` using already-bound `imports` and records all map-bearing paths.
+    pub fn record(&mut self, spec: &crate::hir::Specification, imports: &Self) {
         let mut index = Index {
             objects: BTreeMap::new(),
             names: hir::DeclarationNames::collect(&spec.0),
@@ -71,7 +97,7 @@ impl MapSources {
     }
 }
 
-impl Origin {
+impl MapOrigin {
     fn local(path: &str) -> Self {
         Self {
             path: path.split("::").map(str::to_owned).collect(),
@@ -150,7 +176,7 @@ impl<'a> Index<'a> {
             scope.pop();
             let key = self.names.resolve(&scope, name)?.name.join("::");
             let mut source = self.lookup(&key, visited, resolved)?;
-            source.origin.get_or_insert_with(|| Origin::local(&key));
+            source.origin.get_or_insert_with(|| MapOrigin::local(&key));
             Some(source)
         };
         let own = |kind| MapSource { kind, origin: None };
@@ -159,7 +185,7 @@ impl<'a> Index<'a> {
             Object::Alias(name) => resolve(name)?,
             Object::InlineAlias(key) => {
                 let mut source = self.lookup(key, visited, resolved)?;
-                source.origin = Some(Origin::local(key));
+                source.origin = Some(MapOrigin::local(key));
                 source
             }
             Object::Record(record) => {

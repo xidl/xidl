@@ -14,8 +14,8 @@ use crate::versioning::{VersionDef, VersioningRecord};
 use std::path::PathBuf;
 
 use super::passes::{
-    CollectionBoundsPass, HttpUnionPass, JsonRpcProtocolPass, RestProtocolPass,
-    StructInheritancePass, UnionCasePass,
+    CollectionBoundsPass, HttpSourcePasses, JsonRpcProtocolPass, RestProtocolPass, SourceHirPasses,
+    StructInheritancePass,
 };
 use super::versioned_include::VersionedIncludes;
 use super::{HirProjectionKind, Pipeline};
@@ -116,11 +116,11 @@ impl Pipeline {
             }
         };
 
-        UnionCasePass.run(&source_spec, &mut bag);
-        HttpUnionPass.run(&source_spec, &mut bag);
+        SourceHirPasses::run(&source_spec, &mut bag);
+        HttpSourcePasses::run_hir(&source_spec, &mut bag);
         let record = VersioningRecord::collect_diagnostics(&source_spec, &mut bag);
         if let Some(record) = &record
-            && let Err(err) = Self::validate_version_transport(record)
+            && let Err(err) = HttpSourcePasses::validate_version_transport(record)
         {
             bag.push(Diagnostic::error(
                 DiagnosticCode::VersioningError,

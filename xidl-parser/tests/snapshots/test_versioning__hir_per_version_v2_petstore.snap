@@ -10,7 +10,7 @@ expression: "serde_json::to_string_pretty(&v2.spec).expect(\"serialize\")"
   },
   {
     "Pragma": {
-      "XidlcOpenApiVersion": "2.0"
+      "XidlcVersion": "2.0"
     }
   },
   {

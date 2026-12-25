@@ -3,6 +3,7 @@
 use crate::error::Error;
 use crate::output::StagedOutput;
 use crate::spec::GenerateSpec;
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,7 +42,7 @@ pub struct Builder {
     mock: bool,
     api_version: Option<String>,
     api_versions: Option<String>,
-    openapi_version: Option<String>,
+    target_options: BTreeMap<String, String>,
 }
 
 impl Default for Builder {
@@ -55,7 +56,7 @@ impl Default for Builder {
             mock: false,
             api_version: None,
             api_versions: None,
-            openapi_version: None,
+            target_options: BTreeMap::new(),
         }
     }
 }
@@ -142,7 +143,8 @@ impl Builder {
     /// document, rendering streams best-effort). Setting it for any other
     /// language is rejected.
     pub fn with_openapi_version(mut self, version: impl Into<String>) -> Self {
-        self.openapi_version = Some(version.into());
+        self.target_options
+            .insert("openapi_version".to_string(), version.into());
         self
     }
 
@@ -208,7 +210,7 @@ impl Builder {
             mock: self.mock,
             api_version: self.api_version.clone(),
             api_versions: self.api_versions.clone(),
-            openapi_version: self.openapi_version.clone(),
+            target_options: self.target_options.clone(),
             inputs,
         };
         #[cfg(feature = "bundle")]

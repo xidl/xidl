@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+mod artifact;
 mod imports;
 mod openapi;
 mod report;
@@ -18,8 +19,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use artifact::ArtifactFingerprinter;
+pub(crate) use artifact::VersionArtifact;
 use imports::ImportedUnits;
-use openapi::OpenApiFingerprints;
 #[cfg(test)]
 use report::LockDrift;
 use report::{Evidence, LockCheckReport, LockWriteReport};
@@ -27,13 +29,6 @@ use report::{Evidence, LockCheckReport, LockWriteReport};
 const LOCK_SCHEMA_VERSION: u32 = 1;
 const LOCK_ALGORITHM_VERSION: u32 = 2;
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Optional generated artifact to fingerprint alongside the IDL projection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VersionArtifact {
-    /// The OpenAPI document and the schemas reachable from its operations.
-    OpenApi,
-}
 
 /// Serialized version lock file containing one stable fingerprint per version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +161,7 @@ impl VersionLock {
             None => "none".to_string(),
         };
         let mut versions = BTreeMap::new();
-        let mut openapi = None;
+        let mut fingerprinter: Option<Box<dyn ArtifactFingerprinter + '_>> = None;
         for (version_id, definition) in record.timeline().iter() {
             if !self.selects(&definition.value) {
                 continue;
@@ -183,12 +178,12 @@ impl VersionLock {
             }
             let fingerprint = Self::fingerprint(canonical.as_bytes());
             let openapi_fingerprint = if needs_openapi(&definition.value) {
-                let generator = match &mut openapi {
+                let generator = match &mut fingerprinter {
                     Some(generator) => generator,
-                    slot => slot.insert(OpenApiFingerprints::new(
-                        &self.contract.graph,
-                        &self.contract.resolved,
-                    )?),
+                    slot => slot.insert(
+                        VersionArtifact::OpenApi
+                            .fingerprinter(&self.contract.graph, &self.contract.resolved)?,
+                    ),
                 };
                 Some(generator.fingerprint(&definition.value)?)
             } else {

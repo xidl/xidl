@@ -1,4 +1,5 @@
-use crate::hir::{self, HttpParameterLocation};
+use crate::hir;
+use crate::rest_hir::HttpParameterLocation;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

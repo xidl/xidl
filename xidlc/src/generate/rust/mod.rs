@@ -3,6 +3,7 @@ mod bitset_dcl;
 mod const_dcl;
 mod constr_type;
 mod definition;
+mod deprecation;
 mod enum_dcl;
 mod exception_dcl;
 mod integer;
@@ -22,6 +23,7 @@ use std::path::Path;
 use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 
+/// Generates Rust model artifacts from `spec` using `properties`.
 pub fn generate_with_properties(
     spec: &hir::Specification,
     input_path: &Path,
@@ -33,7 +35,7 @@ pub fn generate_with_properties(
         .unwrap_or("output");
     let filename = format!("{stem}.rs");
 
-    let renderer = RustRenderer::new(properties.clone())?;
+    let renderer = RustRenderer::new(properties.clone())?.with_spec(spec);
     let output = spec.render(&renderer)?;
     let imports = renderer.referenced_imports(&output.source);
     let source = renderer.render_spec(&output.source, &imports)?;

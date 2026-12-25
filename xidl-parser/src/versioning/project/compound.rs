@@ -202,7 +202,6 @@ impl<'a> Projector<'a> {
                 value: case.element.value.clone(),
                 field_id: case.element.field_id,
                 recursive: case.element.recursive,
-                references_deprecated: case.element.references_deprecated,
             };
             self.touch_constraints(element.constraints.as_deref_mut(), &case_path);
             self.touch_declarators(std::slice::from_mut(&mut element.value), &case_path);

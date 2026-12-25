@@ -1,7 +1,7 @@
 //! CLI backend that shells out to the `xidlc` executable found on `PATH`.
 
 use crate::error::Error;
-use crate::spec::{CLIENT_SERVER_LANGS, GenerateSpec};
+use crate::spec::GenerateSpec;
 use std::io;
 use std::process::{Command, Output};
 
@@ -31,21 +31,9 @@ impl CliBackend {
 
     /// Builds the `xidlc gen` invocation for the request.
     fn build_command(spec: &GenerateSpec) -> Result<Command, Error> {
-        spec.validate_sides()?;
-        let client_server_lang = CLIENT_SERVER_LANGS.contains(&spec.lang.as_str());
-        if !client_server_lang && spec.mock {
-            return Err(Error::Config(format!(
-                "xidlc CLI does not accept --mock for the '{}' generator",
-                spec.lang
-            )));
-        }
-        if spec.openapi_version.is_some() && spec.lang != "openapi" {
-            return Err(Error::Config(format!(
-                "xidlc CLI only accepts --version for the 'openapi' generator, not \
-                 the '{}' generator",
-                spec.lang
-            )));
-        }
+        spec.validate()?;
+        let client_server_lang = spec.has_client_server_sides();
+        let openapi_version = spec.option("openapi_version");
 
         let mut command = Command::new("xidlc");
         command.arg("gen");
@@ -57,7 +45,7 @@ impl CliBackend {
             command.arg("--api-versions").arg(versions);
         }
         command.arg(&spec.lang);
-        if let Some(version) = &spec.openapi_version {
+        if let Some(version) = openapi_version {
             command.arg("--version").arg(version);
         }
         if client_server_lang {

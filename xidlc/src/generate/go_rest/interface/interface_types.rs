@@ -1,7 +1,7 @@
 use crate::error::IdlcResult;
 use crate::generate::go_rest::{MethodMeta, ParamMeta, definition};
 use serde::Serialize;
-use xidl_parser::hir::HttpParameterLocation;
+use xidl_parser::rest_hir::HttpParameterLocation;
 use xidl_parser::rest_hir::semantics::HttpSecurityRequirement;
 
 use super::GoRestRenderer;

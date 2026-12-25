@@ -42,8 +42,11 @@ pub struct UnitImport {
     #[serde(default)]
     pub versions: Vec<String>,
     /// Imported declarations that contribute dynamic keys when flattened.
-    #[serde(default, skip_serializing_if = "crate::units::MapSources::is_empty")]
-    pub maps: crate::units::MapSources,
+    #[serde(
+        default,
+        skip_serializing_if = "xidl_parser::semantic::MapSources::is_empty"
+    )]
+    pub maps: xidl_parser::semantic::MapSources,
 }
 
 /// A typed semantic input and its selected version identity.

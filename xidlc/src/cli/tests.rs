@@ -289,19 +289,31 @@ fn parses_openapi_version_selection() {
     let args = args.into_driver_args().expect("args should convert");
 
     assert_eq!(args.lang, "openapi");
-    assert_eq!(args.openapi_version.as_deref(), Some("3.1"));
+    assert_eq!(args.files, vec![PathBuf::from("demo.idl")]);
+    assert_eq!(
+        args.target_props
+            .get("openapi_version")
+            .and_then(serde_json::Value::as_str),
+        Some("3.1")
+    );
 }
 
 #[test]
 fn openapi_defaults_to_auto_version() {
-    let cli = Cli::try_parse_from(["xidlc", "gen", "openapi", "demo.idl"])
-        .expect("openapi command should parse");
-    let Command::Gen(args) = cli.command else {
-        panic!("expected gen command");
-    };
-    let args = args.into_driver_args().expect("args should convert");
+    for argv in [
+        vec!["xidlc", "gen", "openapi", "demo.idl"],
+        vec!["xidlc", "gen", "openapi", "--version", "auto", "demo.idl"],
+    ] {
+        let cli = Cli::try_parse_from(argv).expect("openapi command should parse");
+        let Command::Gen(args) = cli.command else {
+            panic!("expected gen command");
+        };
+        let args = args.into_driver_args().expect("args should convert");
 
-    assert!(args.openapi_version.is_none());
+        assert_eq!(args.lang, "openapi");
+        assert_eq!(args.files, vec![PathBuf::from("demo.idl")]);
+        assert!(!args.target_props.contains_key("openapi_version"));
+    }
 }
 
 #[test]

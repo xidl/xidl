@@ -48,7 +48,7 @@ pub(crate) fn render_typedef_with_config(
             for decl in &def.decl {
                 let base = renderer.type_name(ty)?;
                 let mut typedef = typedef_json(&base, decl);
-                typedef["rust_attrs"] = json!(typedef_attrs(def));
+                typedef["rust_attrs"] = json!(typedef_attrs(def, renderer, module_path));
                 let ctx = renderer.enrich_ctx(typedef, &doc);
                 out.extend(renderer.render_source_template("typedef.rs.j2", &ctx)?);
             }
@@ -71,7 +71,7 @@ pub(crate) fn render_typedef_with_config(
             let base = rust_scoped_name(&constr_type_scoped_name(constr));
             for decl in &def.decl {
                 let mut typedef = typedef_json(&base, decl);
-                typedef["rust_attrs"] = json!(typedef_attrs(def));
+                typedef["rust_attrs"] = json!(typedef_attrs(def, renderer, module_path));
                 let ctx = renderer.enrich_ctx(typedef, &doc);
                 out.extend(renderer.render_source_template("typedef.rs.j2", &ctx)?);
             }
@@ -81,9 +81,16 @@ pub(crate) fn render_typedef_with_config(
 }
 
 /// Passthrough attributes plus the alias's `deprecated` reference flag.
-fn typedef_attrs(def: &hir::TypedefDcl) -> Vec<String> {
+fn typedef_attrs(
+    def: &hir::TypedefDcl,
+    renderer: &RustRenderer,
+    module_path: &[String],
+) -> Vec<String> {
     let mut attrs = rust_passthrough_attrs_from_annotations(&def.annotations);
-    if def.references_deprecated {
+    if renderer
+        .deprecated()
+        .typedef_references_deprecated(module_path, def)
+    {
         attrs.push("allow(deprecated)".to_string());
     }
     attrs

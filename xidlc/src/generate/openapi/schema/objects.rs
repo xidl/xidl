@@ -24,7 +24,7 @@ impl ObjectFields {
         name: &hir::ScopedName,
         annotate: impl FnOnce(RefOr<Schema>) -> RefOr<Schema>,
     ) -> IdlcResult<()> {
-        use crate::units::MapKind;
+        use xidl_parser::semantic::MapKind;
         let Some((kind, mut reference)) = scope.map_source(name) else {
             self.named.push(annotate(scope.schema_reference(name)?));
             return Ok(());

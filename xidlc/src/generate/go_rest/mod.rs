@@ -158,7 +158,7 @@ impl GoRestRenderContext<'_> {
 
 #[derive(Clone)]
 pub(crate) struct VersionParameterMeta {
-    pub(crate) location: xidl_parser::hir::HttpParameterLocation,
+    pub(crate) location: xidl_parser::rest_hir::HttpParameterLocation,
     pub(crate) name: String,
     pub(crate) value: String,
 }

@@ -55,7 +55,7 @@ fn generate(
         mock: false,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        target_props: Default::default(),
         files: vec![manifest.to_path_buf()],
     })
 }

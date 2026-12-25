@@ -10,7 +10,7 @@ Specification(
             ),
         ),
         Pragma(
-            XidlcOpenApiVersion(
+            XidlcVersion(
                 "2.0",
             ),
         ),

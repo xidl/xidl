@@ -25,7 +25,7 @@ files = ["api.idl"]
         mock: false,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        target_props: Default::default(),
     })
     .unwrap_or_else(|err| panic!("{target}: failed to generate the importing API: {err}"));
 

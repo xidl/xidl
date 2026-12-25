@@ -21,7 +21,7 @@ fn imported_complements_use_idl_widths_and_omit_unused_packages() {
             mock: false,
             api_version: None,
             api_versions: None,
-            openapi_version: None,
+            target_props: Default::default(),
             files: vec![source],
         },
         HashMap::from([

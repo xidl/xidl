@@ -105,10 +105,10 @@ impl IdlPrinter {
                 None => value.directive.clone(),
             },
             Pragma::XidlcPackage(value) => format!("#pragma xidlc package {}", Self::quote(value)),
-            Pragma::XidlcOpenApiVersion(value) => {
+            Pragma::XidlcVersion(value) => {
                 format!("#pragma xidlc version {}", Self::quote(value))
             }
-            Pragma::XidlcOpenApiService {
+            Pragma::XidlcService {
                 base_url,
                 description,
             } => match description {

@@ -6,7 +6,7 @@ use crate::generate::typescript::definition::names::ts_ident;
 use method::OperationModelInput;
 use render_types::{render_request_types, render_response_types};
 use xidl_parser::hir;
-use xidl_parser::rest_hir::RestHirDocument;
+use xidl_parser::rest_hir::{HttpParameterLocation, RestHirDocument};
 
 mod client;
 mod exceptions;
@@ -68,7 +68,7 @@ pub(crate) fn render_interface(
             api_version: api_version.clone(),
             cookie_version: version_parameter
                 .as_ref()
-                .is_some_and(|parameter| parameter.location == hir::HttpParameterLocation::Cookie),
+                .is_some_and(|parameter| parameter.location == HttpParameterLocation::Cookie),
         },
     )?);
     let (ws_client_helpers, ws_server_helpers) = websocket_helpers::WebsocketHelpers::render(
@@ -81,7 +81,7 @@ pub(crate) fn render_interface(
     let fixed_response_headers = version_parameter
         .as_ref()
         .zip(api_version.as_ref())
-        .filter(|(parameter, _)| parameter.location == hir::HttpParameterLocation::Header)
+        .filter(|(parameter, _)| parameter.location == HttpParameterLocation::Header)
         .map(|(parameter, value)| (parameter.name.clone(), value.clone()))
         .into_iter()
         .collect();

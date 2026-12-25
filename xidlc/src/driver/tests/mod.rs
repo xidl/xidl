@@ -270,7 +270,7 @@ fn driver_returns_structured_syntax_diagnostics_from_the_unit_parse() {
         mock: false,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        target_props: HashMap::new(),
         files: vec![input],
     }) else {
         panic!("invalid syntax must fail");
@@ -309,4 +309,60 @@ fn rejects_invalid_and_incompatible_plugin_engine_requirements() {
             "{error:?}"
         );
     }
+}
+
+#[test]
+fn args_generate_forwards_target_options_into_generator_props() {
+    let args = ArgsGenerate {
+        lang: "openapi".into(),
+        out_dir: "out".into(),
+        client: true,
+        server: false,
+        dry_run: true,
+        mock: true,
+        api_version: Some("v1".into()),
+        api_versions: Some("v1,v2".into()),
+        target_props: HashMap::new(),
+        files: Vec::new(),
+    }
+    .with_target_option("openapi_version", "3.1");
+
+    assert_eq!(
+        args.generator_props(),
+        HashMap::from([
+            ("enable_client".into(), serde_json::json!(true)),
+            ("enable_server".into(), serde_json::json!(false)),
+            ("mock".into(), serde_json::json!(true)),
+            ("openapi_version".into(), serde_json::json!("3.1")),
+            (
+                xidl_parser::versioning::API_VERSION_PROPERTY.into(),
+                serde_json::json!("v1"),
+            ),
+            (
+                xidl_parser::versioning::API_VERSIONS_PROPERTY.into(),
+                serde_json::json!("v1,v2"),
+            ),
+        ])
+    );
+
+    let minimal = ArgsGenerate {
+        lang: "rust".into(),
+        out_dir: "out".into(),
+        client: false,
+        server: true,
+        dry_run: true,
+        mock: false,
+        api_version: None,
+        api_versions: None,
+        target_props: HashMap::new(),
+        files: Vec::new(),
+    };
+    assert_eq!(
+        minimal.generator_props(),
+        HashMap::from([
+            ("enable_client".into(), serde_json::json!(false)),
+            ("enable_server".into(), serde_json::json!(true)),
+            ("mock".into(), serde_json::json!(false)),
+        ])
+    );
 }

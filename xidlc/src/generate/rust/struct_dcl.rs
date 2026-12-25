@@ -75,7 +75,9 @@ pub(crate) fn render_struct_with_config(
     // impls: field types, `#[default]` variants and derive expansions all
     // resolve to deprecated items, so the whole struct silences the lint
     // while consumer code outside stays warned.
-    let allow_deprecated = def.member.iter().any(|member| member.references_deprecated)
+    let allow_deprecated = renderer
+        .deprecated()
+        .struct_references_deprecated(module_path, def)
         || rust_deprecated_attr(&[&def.annotations])?.is_some();
     let mut rust_attrs = rust_passthrough_attrs_from_annotations(&def.annotations);
     if allow_deprecated {

@@ -63,16 +63,7 @@ impl VersionVisitor for DiscoverVisitor {
                         continue;
                     }
                     marker = true;
-                    match value.validate() {
-                        Ok(()) => parameter = Some(value.clone()),
-                        Err(reason) => self.push(
-                            &site.path,
-                            VersioningError::MalformedVersionParameter {
-                                decl: site.path.clone(),
-                                reason,
-                            },
-                        ),
-                    }
+                    parameter = Some(value.clone());
                 }
                 Annotation::Added { .. } => lifecycle.push("@added".to_string()),
                 Annotation::Removed { .. } => lifecycle.push("@removed".to_string()),

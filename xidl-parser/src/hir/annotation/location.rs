@@ -1,17 +1,17 @@
 use serde::{Deserialize, Serialize};
 
-/// Locations supported by named API key and API version parameters.
+/// Wire locations supported by named request parameters such as API keys and version selectors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HttpParameterLocation {
-    /// An HTTP request header; names ignore ASCII case.
+pub enum ParameterLocation {
+    /// A request header; names ignore ASCII case.
     Header,
-    /// A URL query parameter; names are case-sensitive.
+    /// A query parameter; names are case-sensitive.
     Query,
-    /// An HTTP cookie; names are case-sensitive.
+    /// A cookie parameter; names are case-sensitive.
     Cookie,
 }
 
-impl HttpParameterLocation {
+impl ParameterLocation {
     /// Recognizes the annotation spelling, ignoring ASCII case.
     pub fn parse(value: &str) -> Option<Self> {
         match value.to_ascii_lowercase().as_str() {
@@ -22,7 +22,7 @@ impl HttpParameterLocation {
         }
     }
 
-    /// Returns the spelling used by HTTP annotations and OpenAPI parameters.
+    /// Returns the canonical annotation spelling for this parameter location.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Header => "header",
@@ -31,7 +31,7 @@ impl HttpParameterLocation {
         }
     }
 
-    /// Compares wire names using this location's protocol rule.
+    /// Compares wire names using this location's case-sensitivity rule.
     pub fn names_equal(self, first: &str, second: &str) -> bool {
         match self {
             Self::Header => first.eq_ignore_ascii_case(second),
@@ -44,7 +44,7 @@ impl HttpParameterLocation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VersionParameter {
     /// Where generated clients carry their module's version value.
-    pub location: HttpParameterLocation,
+    pub location: ParameterLocation,
     /// The parameter's name at that location.
     pub name: String,
 }

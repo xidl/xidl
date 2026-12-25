@@ -25,7 +25,7 @@ impl OpenRpcContext {
             hir::Pragma::XidlcPackage(value) if !value.is_empty() => {
                 self.info_title = Some(value.clone());
             }
-            hir::Pragma::XidlcOpenApiVersion(value) if !value.is_empty() => {
+            hir::Pragma::XidlcVersion(value) if !value.is_empty() => {
                 self.info_version = Some(value.clone());
             }
             _ => {}

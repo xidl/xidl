@@ -36,7 +36,7 @@ fn generate_package(target: &str, output: &Path, files: Vec<PathBuf>) -> Result<
         mock: false,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        target_props: Default::default(),
         files,
     })
     .map_err(|error| error.to_string())

@@ -34,7 +34,6 @@ fn schema_for_struct_applies_doc_to_fields() {
         default: None,
         field_id: None,
         recursive: false,
-        references_deprecated: false,
     };
     let schema = schema::schema_for_struct(&[member]).expect("schema");
     let RefOr::T(Schema::Object(object)) = schema else {

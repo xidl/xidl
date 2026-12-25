@@ -86,6 +86,9 @@ pub enum ArgumentShape {
     Grammar,
 }
 
+/// Target prefixes accepted for pass-through annotations.
+pub const PASSTHROUGH_TARGETS: &[&str] = &["rust", "ts"];
+
 /// A built-in annotation's public completion and validation metadata.
 #[derive(Debug, Clone, Copy)]
 pub struct AnnotationDefinition {
@@ -124,10 +127,12 @@ impl AnnotationDefinition {
 
     /// Whether the name is a supported target-specific pass-through attribute.
     pub fn is_passthrough(name: &str) -> bool {
-        let name = name.to_ascii_lowercase();
-        ["rust-", "rust_", "ts-", "ts_"]
+        let Some((target, _)) = name.split_once(['-', '_']) else {
+            return false;
+        };
+        PASSTHROUGH_TARGETS
             .iter()
-            .any(|prefix| name.starts_with(prefix))
+            .any(|prefix| target.eq_ignore_ascii_case(prefix))
     }
 }
 
