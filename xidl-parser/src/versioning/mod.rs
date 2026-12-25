@@ -15,7 +15,6 @@
 //! version-free.
 
 mod claims;
-mod error;
 mod lifecycle;
 pub mod map;
 mod paths;
@@ -25,8 +24,8 @@ mod timeline;
 #[cfg(test)]
 mod tests;
 
+pub use crate::error::VersioningError;
 pub use crate::hir::VersionDef;
-pub use error::VersioningError;
 pub(crate) use timeline::VersionSelection;
 pub use timeline::{VersionId, VersionTimeline};
 

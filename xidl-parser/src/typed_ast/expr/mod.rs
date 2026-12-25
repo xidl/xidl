@@ -101,10 +101,10 @@ impl BooleanLiteral {
     }
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for BooleanLiteral {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for BooleanLiteral {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         match ctx.node_text(&node)?.to_ascii_lowercase().as_str() {
             "true" => Ok(Self::True),
@@ -133,10 +133,10 @@ pub struct FloatingPtLiteral {
     pub fraction: DecNumber,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for FloatingPtLiteral {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for FloatingPtLiteral {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -148,10 +148,10 @@ impl<'a> crate::parser::FromTreeSitter<'a> for FloatingPtLiteral {
         for ch in node.children(&mut node.walk()) {
             match ch.kind_id() {
                 xidl_parser_derive::node_id!("integer_sign") => {
-                    sign = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    sign = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 xidl_parser_derive::node_id!("dec_number") => {
-                    let inter = crate::parser::FromTreeSitter::from_node(ch, ctx)?;
+                    let inter = crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?;
                     if integer.is_none() {
                         integer = Some(inter);
                     } else {
@@ -195,10 +195,10 @@ impl IntegerSign {
     }
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for IntegerSign {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for IntegerSign {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         let text = ctx.node_text(&node)?;
         match text {

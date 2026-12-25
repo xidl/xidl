@@ -3,12 +3,12 @@ use crate::generate::go::GoRenderContext;
 use xidl_parser::hir::{self, effective_wire_name};
 
 use super::definition_names::{go_capitalize, go_export_name, go_field_name, pointer_type};
-use super::definition_support::declarator_name;
 use super::definition_templates::{
     EnumMemberTemplate, EnumTemplate, ExceptionTemplate, FieldTemplate, StructTemplate,
     TypeDeclTemplate, render_enum_member_block, render_field_block,
 };
 use super::definition_types::{constr_type_name, type_with_decl};
+use crate::generate::utils::declarator_name;
 
 pub(super) fn render_type_dcl(
     ctx: &mut GoRenderContext,

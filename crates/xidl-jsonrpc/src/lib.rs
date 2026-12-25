@@ -5,6 +5,7 @@ mod codec;
 mod error;
 #[cfg(feature = "tokio")]
 mod pending;
+#[cfg(feature = "tokio")]
 mod protocol;
 #[cfg(feature = "tokio")]
 mod rpc;
@@ -13,27 +14,34 @@ mod server;
 /// Stream helpers for client-driven server streams and bidirectional sessions.
 #[cfg(feature = "tokio")]
 pub mod stream;
+/// Transport listeners, framing options, and endpoint helpers.
+pub mod transport;
 
+#[cfg(feature = "tokio")]
+pub use async_stream;
+#[cfg(feature = "tokio")]
+pub use async_trait;
 #[cfg(feature = "tokio")]
 pub use client::{Client, ConcurrentClient};
 pub use error::{Error, ErrorCode};
 #[cfg(feature = "tokio")]
-pub(crate) use pending::{Pending, PendingRequest};
-pub use protocol::FrameKind;
+pub use futures_util;
 #[cfg(feature = "tokio")]
-pub(crate) use protocol::{JSONRPC_VERSION, RpcError, RpcRequest, RpcResponse};
+pub(crate) use pending::{DispatcherConfig, RequestDispatcher, RpcReader, RpcWriter};
+#[cfg(feature = "tokio")]
+pub(crate) use protocol::{JSONRPC_VERSION, RpcError, RpcNotification, RpcRequest, RpcResponse};
 #[cfg(feature = "tokio")]
 pub use rpc::RpcClient;
+pub use serde_json;
 #[cfg(feature = "tokio")]
 pub use server::{Handler, Server, ServerBuilder};
-/// Transport listeners and endpoint helpers.
 #[cfg(feature = "tokio")]
-pub mod transport;
-pub use futures_util;
+pub use tokio;
 #[cfg(feature = "transport-tcp")]
 pub use transport::TcpListener;
 #[cfg(feature = "tokio")]
 pub use transport::{BoundListener, Listener, Stream, bind, connect, connect_inproc};
+pub use transport::{FrameKind, TransportOptions};
 #[cfg(feature = "tokio")]
 pub use transport::{InprocListener, IoListener};
 #[cfg(all(feature = "transport-ipc", unix))]

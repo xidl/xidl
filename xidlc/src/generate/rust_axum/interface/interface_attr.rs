@@ -7,7 +7,7 @@ use crate::generate::rust_axum::interface::interface_http::{
 use crate::generate::rust_axum::interface::interface_method_flags::MethodFlags;
 use crate::generate::rust_axum::interface::interface_method_params::find_input_binding;
 use crate::generate::rust_axum::interface::interface_method_support::{
-    method_struct_prefix, op_decode_expr, op_encode_expr, op_return_ty, param_source_code,
+    ReturnTransportContext, method_struct_prefix, param_source_code,
 };
 use crate::generate::rust_axum::interface::{MethodContext, ParamContext, ParamSource, RenderEnv};
 use crate::generate::rust_axum::transport::{
@@ -25,7 +25,7 @@ pub(crate) fn render_attr_operation_from_http(
     let rust_attrs = rust_passthrough_attrs_from_annotations(&http_op.meta.annotations);
     let deprecated = deprecated_context_from_http(http_op);
     let security = security_context(&http_op.meta.security);
-    let has_auth = security.has_basic_auth || security.has_bearer_auth;
+    let has_auth = security.has_auth();
 
     let has_inputs = !http_op.signature.params.is_empty()
         || matches!(
@@ -95,33 +95,36 @@ pub(crate) fn render_attr_operation_from_http(
                 optional: false,
                 inner_ty: ty.clone(),
                 flatten: false,
-                in_expr: decode_expr(&param_name, &p.ty, env.scope())?,
-                out_expr: encode_expr(&param_name, &p.ty, env.scope())?,
-                field_in_expr: decode_expr(&format!("value.{param_name}"), &p.ty, env.scope())?,
-                field_out_expr: encode_expr(&format!("value.{param_name}"), &p.ty, env.scope())?,
+                in_expr: decode_expr(&param_name, &p.ty, env.scope(), env.renderer)?,
+                out_expr: encode_expr(&param_name, &p.ty, env.scope(), env.renderer)?,
+                field_in_expr: decode_expr(
+                    &format!("value.{param_name}"),
+                    &p.ty,
+                    env.scope(),
+                    env.renderer,
+                )?,
+                field_out_expr: encode_expr(
+                    &format!("value.{param_name}"),
+                    &p.ty,
+                    env.scope(),
+                    env.renderer,
+                )?,
+                value_in_expr: decode_expr("value", &p.ty, env.scope(), env.renderer)?,
+                body_in_expr: decode_expr("body", &p.ty, env.scope(), env.renderer)?,
+                resp_out_expr: encode_expr("resp_value", &p.ty, env.scope(), env.renderer)?,
             };
             request_params.push(request_param.clone());
             body_params.push(request_param);
         }
     }
 
-    let return_type = http_op.signature.return_type.as_ref();
-    let ret = op_return_ty(return_type, env)?;
-    let ret_in_ty = match return_type {
-        Some(ty) => transport.map_type(ty, TransportDirection::In, env.scope())?,
-        None => "()".to_string(),
-    };
-    let ret_out_ty = match return_type {
-        Some(ty) => transport.map_type(ty, TransportDirection::Out, env.scope())?,
-        None => "()".to_string(),
-    };
-    let ret_in_expr = op_decode_expr(return_type, env)?;
-    let ret_out_expr = op_encode_expr(return_type, env)?;
-    let return_is_unit = return_type.is_none();
+    let ret_ctx = ReturnTransportContext::for_operation(
+        http_op.signature.return_type.as_ref(),
+        env,
+        transport,
+    )?;
     if has_auth {
-        let name = "xidl_auth".to_string();
-        server_params.push(format!("{name}: {}", security.auth_ty));
-        server_param_names.push(name);
+        server_param_names.push("xidl_auth".to_string());
     }
 
     Ok(MethodContext {
@@ -140,8 +143,8 @@ pub(crate) fn render_attr_operation_from_http(
         param_names,
         server_params,
         server_param_names,
-        ret: ret.clone(),
-        response_ty: ret.clone(),
+        ret: ret_ctx.ret.clone(),
+        response_ty: ret_ctx.ret,
         request_body_flatten: matches!(
             http_op.http.request.body.shape,
             xidl_parser::rest_hir::HttpRequestBodyShape::SingleValue { flatten, .. }
@@ -178,8 +181,8 @@ pub(crate) fn render_attr_operation_from_http(
         header_params: Vec::new(),
         cookie_params: Vec::new(),
         body_params,
-        request_ty: request_ty.clone(),
-        request_payload_ty: request_ty.clone(),
+        request_ty,
+        request_payload_kind: "direct",
         request_struct,
         auth_wrapper_struct: None,
         auth_in_request_struct: has_auth,
@@ -189,8 +192,7 @@ pub(crate) fn render_attr_operation_from_http(
         auth_source_interface: security.auth_source_interface,
         auth_source_method: security.auth_source_method,
         auth_param: None,
-        auth_param_ty: String::new(),
-        auth_ty: security.auth_ty,
+        auth_kind: security.auth_kind,
         basic_auth_realm: http_op.meta.basic_auth_realm.clone().unwrap_or_default(),
         request_params,
         response_struct: None,
@@ -198,9 +200,9 @@ pub(crate) fn render_attr_operation_from_http(
         response_body_params: Vec::new(),
         response_header_params: Vec::new(),
         response_cookie_params: Vec::new(),
-        response_include_return: !return_is_unit,
-        response_is_empty: return_is_unit,
-        return_is_unit,
+        response_include_return: !ret_ctx.return_is_unit,
+        response_is_empty: ret_ctx.return_is_unit,
+        return_is_unit: ret_ctx.return_is_unit,
         is_server_stream: matches!(http_op.meta.stream.kind, Some(HttpStreamKind::Server)),
         is_client_stream: matches!(http_op.meta.stream.kind, Some(HttpStreamKind::Client)),
         is_bidi_stream: matches!(http_op.meta.stream.kind, Some(HttpStreamKind::Bidi)),
@@ -214,10 +216,13 @@ pub(crate) fn render_attr_operation_from_http(
         handshake_params: Vec::new(),
         handshake_param_names: Vec::new(),
         request_item_ty: "()".to_string(),
-        ret_in_ty,
-        ret_out_ty,
-        ret_in_expr,
-        ret_out_expr,
+        ret_in_ty: ret_ctx.ret_in_ty,
+        ret_out_ty: ret_ctx.ret_out_ty,
+        ret_in_expr: ret_ctx.ret_in_expr,
+        ret_out_expr: ret_ctx.ret_out_expr,
+        ret_field_out_expr: ret_ctx.ret_field_out_expr,
+        ret_value_in_expr: ret_ctx.ret_value_in_expr,
+        ret_field_in_expr: ret_ctx.ret_field_in_expr,
         request_content_type: http_op
             .http
             .request

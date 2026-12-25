@@ -9,6 +9,7 @@
 mod command;
 mod discovery;
 mod error;
+mod github;
 mod home;
 mod inputs;
 mod manifest;
@@ -37,7 +38,7 @@ pub use source::{LOCAL_HOST, PackageSource};
 pub use toolchain::{Toolchain, ToolchainSource};
 
 /// Generator property that carries dependency mounts into the parser.
-pub const MOUNT_PROPERTY: &str = "xidl_mounts";
+pub use crate::targets::MOUNT_PROPERTY;
 
 /// Builds the include resolver for `mounts`.
 ///

@@ -47,6 +47,7 @@ pub fn collect_diagnostics(
             }
         }
     }
+    super::validate::WebhookValidator::validate_into(&interfaces, bag);
     if let Some(parameter) = &options.version_parameter {
         let validator = super::validate::VersionParameterValidator::new(parameter);
         if let Err(err) = validator.validate() {

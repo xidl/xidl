@@ -32,19 +32,49 @@ fn parse_preserves_quic_tls_and_websocket_schemes() {
     }
 }
 
+#[cfg(feature = "transport-quic")]
 #[tokio::test]
 async fn bind_and_connect_quic_cover_feature_enabled_dispatch() {
-    let bind_err = super::bind("quic://127.0.0.1:7005")
-        .await
-        .err()
-        .expect("quic bind error");
-    assert!(!bind_err.to_string().is_empty());
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let connect_err = super::connect("quic://127.0.0.1:7005")
+    let certs = crate::transport::test_certs::generate();
+    let options = crate::TransportOptions::new();
+    let bind_url = format!(
+        "quic://127.0.0.1:0?cert={}&key={}",
+        certs.cert_path(),
+        certs.key_path()
+    );
+    let (listener, endpoint) = options
+        .bind(&bind_url)
         .await
-        .err()
-        .expect("quic connect error");
-    assert!(!connect_err.to_string().is_empty());
+        .expect("quic bind should succeed")
+        .into_parts();
+    assert!(endpoint.starts_with("quic://127.0.0.1:"));
+    assert_ne!(endpoint, "quic://127.0.0.1:0");
+
+    let server_task = tokio::spawn(async move {
+        let (mut stream, _peer) = listener.accept().await.expect("accept quic stream");
+        let mut buf = [0_u8; 4];
+        stream.read_exact(&mut buf).await.expect("read ping");
+        assert_eq!(&buf, b"ping");
+        stream.write_all(b"pong").await.expect("write pong");
+        stream.flush().await.expect("flush pong");
+        stream.shutdown().await.expect("shutdown quic server");
+        listener
+    });
+
+    let connect_url = format!("{endpoint}?ca={}&server_name=localhost", certs.ca_path());
+    let mut client = options
+        .connect(&connect_url)
+        .await
+        .expect("quic connect should succeed");
+    client.write_all(b"ping").await.expect("write ping");
+    client.flush().await.expect("flush ping");
+    client.shutdown().await.expect("shutdown quic client");
+    let mut reply = [0_u8; 4];
+    client.read_exact(&mut reply).await.expect("read pong");
+    assert_eq!(&reply, b"pong");
+    let _listener = server_task.await.expect("quic server task");
 }
 
 #[test]
@@ -57,14 +87,17 @@ fn parse_marks_unknown_schemes_as_unsupported() {
 
 #[tokio::test]
 async fn bind_and_connect_report_unsupported_schemes_as_invalid_input() {
-    let bind_err = super::bind("foo://bar")
+    let options = crate::TransportOptions::new();
+    let bind_err = options
+        .bind("foo://bar")
         .await
         .err()
         .expect("unsupported bind should fail");
     assert_eq!(bind_err.kind(), std::io::ErrorKind::InvalidInput);
     assert_eq!(bind_err.to_string(), "unsupported scheme: foo://bar");
 
-    let connect_err = super::connect("foo://bar")
+    let connect_err = options
+        .connect("foo://bar")
         .await
         .err()
         .expect("unsupported connect should fail");

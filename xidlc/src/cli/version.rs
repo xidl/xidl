@@ -1,9 +1,9 @@
-use crate::error::{IdlcError, IdlcResult};
+use super::{CliError, CliResult, ToolchainAction, switch_toolchain};
 use crate::version_lock::VersionArtifact;
 use clap::{Args, Subcommand, ValueEnum};
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
 pub(super) struct ArgsVersion {
@@ -87,7 +87,7 @@ pub(super) struct ArgsVersionCheck {
 
 impl ArgsVersion {
     /// Executes the selected `xidlc version` subcommand.
-    pub(super) fn execute(self) -> IdlcResult<()> {
+    pub(super) fn execute(self) -> CliResult<()> {
         match self.command {
             VersionCommand::Diff(args) => Self::run_diff(args),
             VersionCommand::Lock(args) => Self::run_lock(args),
@@ -95,7 +95,29 @@ impl ArgsVersion {
         }
     }
 
-    fn run_diff(args: ArgsVersionDiff) -> IdlcResult<()> {
+    fn switch_toolchain_for(label: &str, idl: &Path) -> CliResult<ToolchainAction> {
+        let manifests = crate::library::LibraryLoader::new()
+            .discover(&[idl.to_path_buf()])
+            .map_err(|error| {
+                CliError::exit(
+                    2,
+                    Some(format!("{label}: contract '{}': {error}", idl.display())),
+                )
+            })?;
+        match switch_toolchain(&manifests) {
+            Ok(action) => Ok(action),
+            Err(CliError::Exit { code, message }) => Err(CliError::exit(code, message)),
+            Err(CliError::Idlc(error)) => Err(CliError::exit(
+                2,
+                Some(format!("{label}: contract '{}': {error}", idl.display())),
+            )),
+        }
+    }
+
+    fn run_diff(args: ArgsVersionDiff) -> CliResult<()> {
+        if Self::switch_toolchain_for("version diff", &args.idl)? == ToolchainAction::Delegated {
+            return Ok(());
+        }
         match crate::version_diff::VersionDiff::from_file(&args.idl)
             .and_then(|diff| diff.compare(&args.from, &args.to))
         {
@@ -104,30 +126,32 @@ impl ArgsVersion {
                 output
                     .write_all(diff.as_bytes())
                     .and_then(|_| output.flush())
-                    .map_err(|error| IdlcError::CliExit {
-                        code: 2,
-                        message: Some(format!(
-                            "version diff: cannot write output for '{}': {error}",
-                            args.idl.display()
-                        )),
+                    .map_err(|error| {
+                        CliError::exit(
+                            2,
+                            Some(format!(
+                                "version diff: cannot write output for '{}': {error}",
+                                args.idl.display()
+                            )),
+                        )
                     })?;
-                Err(IdlcError::CliExit {
-                    code: 1,
-                    message: None,
-                })
+                Err(CliError::exit(1, None))
             }
             Ok(None) => Ok(()),
-            Err(error) => Err(IdlcError::CliExit {
-                code: 2,
-                message: Some(format!(
+            Err(error) => Err(CliError::exit(
+                2,
+                Some(format!(
                     "version diff: contract '{}': {error}",
                     args.idl.display()
                 )),
-            }),
+            )),
         }
     }
 
-    fn run_lock(args: ArgsVersionLock) -> IdlcResult<()> {
+    fn run_lock(args: ArgsVersionLock) -> CliResult<()> {
+        if Self::switch_toolchain_for("version lock", &args.idl)? == ToolchainAction::Delegated {
+            return Ok(());
+        }
         let lock_path = args
             .lock_file
             .unwrap_or_else(|| crate::version_lock::VersionLock::default_lock_path(&args.idl));
@@ -137,21 +161,24 @@ impl ArgsVersion {
                 .write_lock(&lock_path, args.force)
         }) {
             Ok(report) if report.is_written() => Ok(()),
-            Ok(report) => Err(IdlcError::CliExit {
-                code: 1,
-                message: Some(report.render_drifts(&args.idl).trim_end().to_string()),
-            }),
-            Err(error) => Err(IdlcError::CliExit {
-                code: 2,
-                message: Some(format!(
+            Ok(report) => Err(CliError::exit(
+                1,
+                Some(report.render_drifts(&args.idl).trim_end().to_string()),
+            )),
+            Err(error) => Err(CliError::exit(
+                2,
+                Some(format!(
                     "version lock: contract '{}': {error}",
                     args.idl.display()
                 )),
-            }),
+            )),
         }
     }
 
-    fn run_check(args: ArgsVersionCheck) -> IdlcResult<()> {
+    fn run_check(args: ArgsVersionCheck) -> CliResult<()> {
+        if Self::switch_toolchain_for("version check", &args.idl)? == ToolchainAction::Delegated {
+            return Ok(());
+        }
         let lock_path = args
             .lock_file
             .unwrap_or_else(|| crate::version_lock::VersionLock::default_lock_path(&args.idl));
@@ -161,17 +188,17 @@ impl ArgsVersion {
                 .check(&lock_path)
         }) {
             Ok(report) if report.is_clean() => Ok(()),
-            Ok(report) => Err(IdlcError::CliExit {
-                code: 1,
-                message: Some(report.render(&args.idl, &lock_path).trim_end().to_string()),
-            }),
-            Err(error) => Err(IdlcError::CliExit {
-                code: 2,
-                message: Some(format!(
+            Ok(report) => Err(CliError::exit(
+                1,
+                Some(report.render(&args.idl, &lock_path).trim_end().to_string()),
+            )),
+            Err(error) => Err(CliError::exit(
+                2,
+                Some(format!(
                     "version check: contract '{}': {error}",
                     args.idl.display()
                 )),
-            }),
+            )),
         }
     }
 }

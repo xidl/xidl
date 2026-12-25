@@ -1,41 +1,97 @@
 use std::net::SocketAddr;
 
+use tokio::sync::{Mutex, mpsc};
+use tokio::task::{JoinHandle, JoinSet};
+
 use super::tls_config::{TransportUrl, build_client_connector, build_server_acceptor, server_name};
-use super::{Listener, Stream};
+use super::{AcceptError, Listener, Stream};
 
 #[cfg(test)]
 mod tests;
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
+type AcceptItem = std::io::Result<(DynStream, SocketAddr)>;
 
-/// TLS transport listener.
+const ACCEPT_CHANNEL_CAPACITY: usize = 128;
+
+/// TLS transport listener backed by a background accept and handshake loop.
 pub struct TlsListener {
-    listener: tokio::net::TcpListener,
-    acceptor: tokio_rustls::TlsAcceptor,
+    endpoint: String,
+    rx: Mutex<mpsc::Receiver<AcceptItem>>,
+    accept_task: JoinHandle<()>,
 }
 
 impl TlsListener {
     /// Binds a TLS listener to `endpoint`.
     pub async fn bind(endpoint: &str) -> std::io::Result<Self> {
-        let endpoint = TransportUrl::parse(endpoint, &["tls"])?;
-        let cert = endpoint.required_param("cert", "XIDL_TLS_CERT")?;
-        let key = endpoint.required_param("key", "XIDL_TLS_KEY")?;
-        let listener = tokio::net::TcpListener::bind(endpoint.bind_addr()?).await?;
+        let url = TransportUrl::parse(endpoint, &["tls"])?;
+        let cert = url.required_param("cert", "XIDL_TLS_CERT")?;
+        let key = url.required_param("key", "XIDL_TLS_KEY")?;
         let acceptor = build_server_acceptor(&cert, &key)?;
-        Ok(Self { listener, acceptor })
+        let listener = tokio::net::TcpListener::bind(url.bind_addr()?).await?;
+        let resolved_endpoint = url.resolved_endpoint(listener.local_addr()?);
+        let (tx, rx) = mpsc::channel(ACCEPT_CHANNEL_CAPACITY);
+        let accept_task = tokio::spawn(Self::run_accept_loop(listener, acceptor, tx));
+        Ok(Self {
+            endpoint: resolved_endpoint,
+            rx: Mutex::new(rx),
+            accept_task,
+        })
+    }
+
+    async fn run_accept_loop(
+        listener: tokio::net::TcpListener,
+        acceptor: tokio_rustls::TlsAcceptor,
+        tx: mpsc::Sender<AcceptItem>,
+    ) {
+        let mut handshakes = JoinSet::new();
+        loop {
+            tokio::select! {
+                accepted = listener.accept() => {
+                    match accepted {
+                        Ok((tcp, peer)) => {
+                            let tx = tx.clone();
+                            let acceptor = acceptor.clone();
+                            handshakes.spawn(async move {
+                                if let Ok(tls) = acceptor.accept(tcp).await {
+                                    let _ = tx.send(Ok((Box::new(tls) as DynStream, peer))).await;
+                                }
+                            });
+                        }
+                        Err(err) if AcceptError::is_transient(&err) => continue,
+                        Err(err) => {
+                            let _ = tx.send(Err(err)).await;
+                            break;
+                        }
+                    }
+                }
+                Some(_) = handshakes.join_next(), if !handshakes.is_empty() => {}
+                _ = tx.closed() => break,
+            }
+        }
+    }
+}
+
+impl Drop for TlsListener {
+    fn drop(&mut self) {
+        self.accept_task.abort();
     }
 }
 
 #[async_trait::async_trait]
 impl Listener for TlsListener {
     async fn accept(&self) -> std::io::Result<(DynStream, SocketAddr)> {
-        loop {
-            let (tcp, peer) = self.listener.accept().await?;
-            match self.acceptor.accept(tcp).await {
-                Ok(tls) => return Ok((Box::new(tls), peer)),
-                Err(_) => continue,
-            }
-        }
+        let mut rx = self.rx.lock().await;
+        rx.recv().await.unwrap_or_else(|| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "tls listener closed",
+            ))
+        })
+    }
+
+    fn endpoint(&self) -> Option<String> {
+        Some(self.endpoint.clone())
     }
 }
 

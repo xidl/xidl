@@ -1,17 +1,17 @@
 //! Schema declarations shared by document renderers.
 
-use super::naming::{declarator_name, scoped_name};
 use super::schema::{
     apply_deprecation, apply_deprecation_note, apply_schema_description, doc_text,
     schema_deprecation,
 };
 use super::scope::SchemaScope;
 use crate::error::IdlcResult;
+use crate::generate::utils::{declarator_name, dotted_scoped_name as scoped_name};
 use crate::openapi::RefOr;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use xidl_parser::hir;
-use xidl_parser::rest_hir::semantics::has_annotation;
+use xidl_parser::rest_hir::HttpException;
 
 /// Schemas keyed by their canonical, module-qualified names.
 #[derive(Default)]
@@ -25,11 +25,12 @@ impl ComponentSchemas {
         &mut self,
         def: &hir::Definition,
         scope: SchemaScope<'_>,
+        exceptions: &[HttpException],
     ) -> IdlcResult<()> {
         match def {
             hir::Definition::TypeDcl(hir::TypeDcl::TypedefDcl(typedef)) => {
                 for decl in &typedef.decl {
-                    let name = scoped_name(scope.module_path, &declarator_name(decl));
+                    let name = scoped_name(scope.module_path, declarator_name(decl));
                     let schema = match &typedef.ty {
                         hir::TypedefType::TypeSpec(ty) => scope.schema_for_type(ty)?,
                         hir::TypedefType::ConstrTypeDcl(constr) => {
@@ -43,7 +44,9 @@ impl ComponentSchemas {
             }
             hir::Definition::TypeDcl(hir::TypeDcl::ConstrTypeDcl(constr))
             | hir::Definition::ConstrTypeDcl(constr) => self.collect_constr_type(constr, scope)?,
-            hir::Definition::ExceptDcl(except) => self.collect_exception(except, scope)?,
+            hir::Definition::ExceptDcl(except) => {
+                self.collect_exception(except, scope, exceptions)?
+            }
             _ => {}
         }
         Ok(())
@@ -107,18 +110,39 @@ impl ComponentSchemas {
         &mut self,
         except: &hir::ExceptDcl,
         scope: SchemaScope<'_>,
+        exceptions: &[HttpException],
     ) -> IdlcResult<()> {
         let name = scoped_name(scope.module_path, &except.ident);
-        // `@header`/`@cookie` members travel as response metadata, not body.
-        let body_members: Vec<hir::Member> = except
-            .member
+        // Projected HTTP exceptions split `@header`/`@cookie` metadata from body fields.
+        let projected = exceptions
             .iter()
-            .filter(|member| {
-                !has_annotation(&member.annotations, "header")
-                    && !has_annotation(&member.annotations, "cookie")
-            })
-            .cloned()
-            .collect();
+            .find(|item| item.ident == except.ident && item.module_path == scope.module_path);
+        let body_members: Vec<hir::Member> = match projected {
+            Some(exception) => {
+                let body_fields: HashSet<&str> = exception
+                    .body
+                    .iter()
+                    .map(|field| field.field.as_str())
+                    .collect();
+                except
+                    .member
+                    .iter()
+                    .filter_map(|member| {
+                        let ident = member
+                            .ident
+                            .iter()
+                            .filter(|decl| body_fields.contains(declarator_name(decl)))
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        (!ident.is_empty()).then(|| hir::Member {
+                            ident,
+                            ..member.clone()
+                        })
+                    })
+                    .collect()
+            }
+            None => except.member.clone(),
+        };
         let schema = scope.schema_for_fields(&body_members, &except.annotations, &[])?;
         self.schemas.insert(
             name,

@@ -4,7 +4,7 @@ mod render;
 mod spec;
 
 use crate::error::{IdlcError, IdlcResult};
-use crate::generate::go::{GoFile, GoImport, GoNames, GoPackages, GoScope};
+use crate::generate::go::{GoFile, GoGeneratorOptions, GoImport, GoNames, GoPackages, GoScope};
 use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir};
 use crate::macros::hashmap;
 pub use render::GoRestRenderer;
@@ -42,19 +42,18 @@ pub fn generate(
     }
 
     let enable_metadata = props
-        .get("enable_metadata")
+        .get(crate::targets::ENABLE_METADATA_PROPERTY)
         .cloned()
         .unwrap_or_else(|| serde_json::Value::from(true));
 
     let models = crate::generate::utils::strip_interface_operations(spec);
     if !models.0.is_empty() {
-        let props = hashmap! {
-            "enable_interfaces" => false,
-            "enable_render_header" => false,
-            "enable_metadata" => enable_metadata,
-            "allow_versioned_modules" => serde_json::Value::Bool(true),
-            "package" => serde_json::Value::from(package)
-        };
+        let props = GoGeneratorOptions {
+            enable_interfaces: false,
+            allow_versioned_modules: true,
+            package: Some(package),
+        }
+        .into_properties(enable_metadata);
         artifacts.push(Artifact::new_hir(ArtifactHir {
             lang: "go".into(),
             hir: models,
@@ -75,18 +74,17 @@ fn has_empty_package(definitions: &[hir::Definition]) -> bool {
 
 pub(crate) struct GoRestCodegen;
 
-impl crate::jsonrpc::Codegen for GoRestCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for GoRestCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(hashmap! {
-            "hir_kind" => "http",
-            "enable_client" => true,
-            "enable_server" => true,
-            "enable_render_header" => true,
-            "enable_metadata" => true
+            crate::targets::HIR_KIND_PROPERTY => "http",
+            crate::targets::ENABLE_CLIENT_PROPERTY => true,
+            crate::targets::ENABLE_SERVER_PROPERTY => true,
+            crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }
 
@@ -95,10 +93,9 @@ impl crate::jsonrpc::Codegen for GoRestCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         input: String,
         props: ::xidl_parser::hir::ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let rest_hir = input_hir.try_into_rest_hir()?;
         generate(rest_hir, Path::new(&input), props)
-            .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
 }
 

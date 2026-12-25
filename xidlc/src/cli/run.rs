@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 impl Cli {
     /// Executes the selected compiler command and preserves its exit contract.
-    pub fn run(self) -> IdlcResult<()> {
+    pub fn run(self) -> CliResult<()> {
         match self.command {
             Command::Lint(args) => args.execute(),
             Command::Gen(args) => {
@@ -14,12 +14,16 @@ impl Cli {
                     println!();
                     return Ok(());
                 }
+                let manifests = crate::library::LibraryLoader::new().discover(&args.files)?;
+                if switch_toolchain(&manifests)? == ToolchainAction::Delegated {
+                    return Ok(());
+                }
                 let resolved = crate::library::LibraryLoader::new().resolve(&args.files)?;
-                switch_toolchain(&resolved)?;
-                driver::Driver::run_resolved(args, resolved)
+                driver::Driver::run_resolved(args, resolved)?;
+                Ok(())
             }
             Command::Version(args) => args.execute(),
-            Command::Fmt(args) => args.execute(),
+            Command::Fmt(args) => Ok(args.execute()?),
             Command::Import(args) => {
                 let out_dir = PathBuf::from(&args.out_dir);
                 if !out_dir.exists() {

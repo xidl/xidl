@@ -2,6 +2,14 @@ use super::ContentType;
 
 #[test]
 fn shared_discriminators_preserve_wire_values() {
+    assert_eq!(
+        ContentType::ALL,
+        &[
+            ContentType::Json,
+            ContentType::OctetStream,
+            ContentType::Text
+        ]
+    );
     for (value, name, media) in [
         (ContentType::Json, "Json", "application/json"),
         (

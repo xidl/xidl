@@ -53,3 +53,20 @@ interface Clock {
             .all(|r| r.qualified() == "timestamp::v1::Instant")
     );
 }
+
+#[test]
+fn tree_sitter_normalization_preserves_one_to_one_byte_length() {
+    let samples = [
+        "struct Plain { string id; };\n",
+        "// 中文注释\n@client-stream\n@oauth2(scopes = [\"read\", \"write\"])\ninterface Clock { void tick(); };\n",
+        "@server-stream\n@cors(allow_origins = [\"https://a.example\", \"https://b.example\"])\ninterface Stream { string watch(); };\n",
+    ];
+    for source in samples {
+        let normalized = xidl_parser::parser::normalize_source_for_tree_sitter(source);
+        assert_eq!(
+            normalized.len(),
+            source.len(),
+            "normalization must preserve 1:1 byte length for:\n{source}"
+        );
+    }
+}

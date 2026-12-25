@@ -1,5 +1,5 @@
-use crate::library::command::CommandRunner;
 use crate::library::error::LibraryError;
+use crate::library::github::GithubReleases;
 use crate::library::manifest::PluginRepo;
 
 /// Archive bytes and the `.sha256` sidecar for one plugin release.
@@ -82,33 +82,34 @@ pub trait PluginSource: Send + Sync {
 
 /// Reads plugin release assets from GitHub.
 pub struct GithubPluginSource {
-    base_url: String,
-    api_url: String,
+    releases: GithubReleases,
 }
 
 impl GithubPluginSource {
     /// Source that uses the public GitHub host.
     pub fn new() -> Self {
-        Self::with_endpoints(
-            "https://github.com".to_string(),
-            "https://api.github.com".to_string(),
-        )
+        Self {
+            releases: GithubReleases::new(),
+        }
     }
 
     /// Source whose release and API hosts are `base_url` and `api_url`.
     pub fn with_endpoints(base_url: String, api_url: String) -> Self {
-        Self { base_url, api_url }
+        Self {
+            releases: GithubReleases::with_endpoints(base_url, api_url),
+        }
+    }
+
+    fn repo_path(repo: &PluginRepo) -> String {
+        format!("{}/{}", repo.owner(), repo.repo())
     }
 
     /// Download URL of one release asset.
     fn asset_url(&self, request: &PluginDownload) -> String {
-        format!(
-            "{}/{}/{}/releases/download/{}/{}",
-            self.base_url.trim_end_matches('/'),
-            request.repo.owner(),
-            request.repo.repo(),
-            request.tag,
-            request.archive
+        self.releases.asset_url(
+            &Self::repo_path(&request.repo),
+            &request.tag,
+            &request.archive,
         )
     }
 
@@ -118,22 +119,22 @@ impl GithubPluginSource {
     /// archive, while some third-party releases append `.sha256` directly to
     /// the archive file name.
     pub(crate) fn checksum_urls(&self, request: &PluginDownload) -> Vec<String> {
-        let base = format!(
-            "{}/{}/{}/releases/download/{}",
-            self.base_url.trim_end_matches('/'),
-            request.repo.owner(),
-            request.repo.repo(),
-            request.tag
-        );
+        let repo = Self::repo_path(&request.repo);
         let archive = request.archive();
         let stem = archive
             .strip_suffix(".tar.gz")
             .or_else(|| archive.strip_suffix(".zip"));
         let mut urls = Vec::with_capacity(2);
         if let Some(stem) = stem {
-            urls.push(format!("{base}/{stem}.sha256"));
+            urls.push(
+                self.releases
+                    .asset_url(&repo, &request.tag, &format!("{stem}.sha256")),
+            );
         }
-        urls.push(format!("{base}/{archive}.sha256"));
+        urls.push(
+            self.releases
+                .asset_url(&repo, &request.tag, &format!("{archive}.sha256")),
+        );
         urls
     }
 }
@@ -144,54 +145,22 @@ impl Default for GithubPluginSource {
     }
 }
 
-/// The only part of a release payload this source reads.
-#[derive(serde::Deserialize)]
-struct ReleasePayload {
-    tag_name: String,
-}
-
 impl PluginSource for GithubPluginSource {
     fn release_tags(&self, repo: &PluginRepo) -> Result<Vec<String>, LibraryError> {
-        let url = format!(
-            "{}/repos/{}/{}/releases?per_page=100",
-            self.api_url.trim_end_matches('/'),
-            repo.owner(),
-            repo.repo()
-        );
-        let body = CommandRunner::output(
-            "curl",
-            &[
-                "-fsSL".to_string(),
-                "-H".to_string(),
-                "Accept: application/vnd.github+json".to_string(),
-                url,
-            ],
-        )
-        .map_err(|err| {
-            LibraryError::plugin(&repo.slug(), format!("cannot list releases: {err}"))
-        })?;
-        let payload: Vec<ReleasePayload> = serde_json::from_str(&body).map_err(|err| {
-            LibraryError::plugin(
-                &repo.slug(),
-                format!("cannot read the release listing: {err}"),
-            )
-        })?;
-        Ok(payload
-            .into_iter()
-            .map(|release| release.tag_name)
-            .collect())
+        self.releases
+            .release_tags(&Self::repo_path(repo))
+            .map_err(|err| LibraryError::plugin(&repo.slug(), err.to_string()))
     }
 
     fn fetch(&self, request: &PluginDownload) -> Result<PluginArchive, LibraryError> {
         let url = self.asset_url(request);
-        let bytes =
-            CommandRunner::bytes("curl", &["-fsSL".to_string(), url.clone()]).map_err(|err| {
-                LibraryError::plugin(request.plugin(), format!("cannot download `{url}`: {err}"))
-            })?;
+        let bytes = self.releases.download_bytes(&url).map_err(|err| {
+            LibraryError::plugin(request.plugin(), format!("cannot download `{url}`: {err}"))
+        })?;
         let checksum_urls = self.checksum_urls(request);
         let mut last_error = None;
         for checksum_url in &checksum_urls {
-            match CommandRunner::output("curl", &["-fsSL".to_string(), checksum_url.clone()]) {
+            match self.releases.download_text(checksum_url) {
                 Ok(checksum) => return Ok(PluginArchive::new(bytes, checksum)),
                 Err(err) => last_error = Some((checksum_url, err)),
             }

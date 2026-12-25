@@ -8,48 +8,22 @@ pub(super) fn parse_raw_annotation_params(raw: &str) -> Vec<(String, String)> {
         .filter(|part| !part.trim().is_empty())
         .map(|part| {
             if let Some((key, value)) = part.split_once('=') {
-                let value = trim_annotation_quotes(value.trim())
-                    .unwrap_or_else(|| value.trim().to_string());
-                (key.trim().to_string(), unescape_param_value(&value))
+                (
+                    key.trim().to_string(),
+                    crate::annotations::RawArguments::unquote_unescape(value),
+                )
             } else {
-                let value =
-                    trim_annotation_quotes(part.trim()).unwrap_or_else(|| part.trim().to_string());
-                ("value".to_string(), unescape_param_value(&value))
+                (
+                    "value".to_string(),
+                    crate::annotations::RawArguments::unquote_unescape(part),
+                )
             }
         })
         .collect()
 }
 
-fn unescape_param_value(value: &str) -> String {
-    let mut out = String::new();
-    let mut escaped = false;
-    for ch in value.chars() {
-        if escaped {
-            out.push(ch);
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' {
-            escaped = true;
-            continue;
-        }
-        out.push(ch);
-    }
-    out
-}
-
 pub(crate) fn trim_annotation_quotes(value: &str) -> Option<String> {
-    let value = value.trim();
-    if value.len() < 2 {
-        return None;
-    }
-    let first = value.chars().next()?;
-    let last = value.chars().last()?;
-    if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-        Some(value[1..value.len() - 1].to_string())
-    } else {
-        None
-    }
+    crate::annotations::RawArguments::trim_quotes(value)
 }
 
 impl super::VersionParameter {

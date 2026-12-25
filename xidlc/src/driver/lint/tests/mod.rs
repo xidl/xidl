@@ -236,3 +236,75 @@ fn lint_handles_missing_files_invalid_imports_and_graph_syntax_errors() {
         unresolved.findings()
     );
 }
+
+#[test]
+fn full_lint_without_plugins_resolves_library_manifests_and_mounts() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let dep_dir = dir.path().join("shared");
+    std::fs::create_dir_all(&dep_dir).expect("create shared dir");
+    std::fs::write(
+        dep_dir.join("types.idl"),
+        "const unsigned long MAX_ITEMS = 4;\nstruct Shared { string id; };\n",
+    )
+    .expect("write shared types");
+    std::fs::write(
+        dep_dir.join("common.idl"),
+        "struct Included { long count; };\n",
+    )
+    .expect("write included file");
+
+    let app_dir = dir.path().join("app");
+    std::fs::create_dir_all(&app_dir).expect("create app dir");
+    std::fs::write(
+        app_dir.join("xidl.toml"),
+        "name = \"app\"\nversion = \"1.0.0\"\nfiles = [\"api.idl\"]\n\n\
+         [dependencies]\nshared = { path = \"../shared\" }\n",
+    )
+    .expect("write xidl.toml");
+    std::fs::write(
+        app_dir.join("api.idl"),
+        "#include \"shared/common.idl\"\n\
+         import \"shared/types.idl\";\n\
+         struct Envelope {\n\
+             Included meta;\n\
+             types::Shared item;\n\
+             sequence<long, types::MAX_ITEMS> slots;\n\
+         };\n",
+    )
+    .expect("write valid api.idl");
+
+    let clean = LintDriver::new(LintOptions {
+        full: true,
+        files: vec![app_dir.join("xidl.toml")],
+        ..Default::default()
+    })
+    .run()
+    .expect("full lint on valid library manifest");
+    assert!(!clean.failed(), "{:?}", clean.findings());
+    assert!(clean.findings().is_empty(), "{:?}", clean.findings());
+
+    std::fs::write(
+        app_dir.join("api.idl"),
+        "#include \"shared/common.idl\"\n\
+         import \"shared/types.idl\";\n\
+         struct Bad {\n\
+             Included meta;\n\
+             sequence<long, 0> invalid_slots;\n\
+         };\n",
+    )
+    .expect("write invalid api.idl");
+
+    let invalid = LintDriver::new(LintOptions {
+        full: true,
+        files: vec![app_dir.join("xidl.toml")],
+        ..Default::default()
+    })
+    .run()
+    .expect("full lint on invalid library manifest");
+    assert!(invalid.failed());
+    assert!(invalid.findings().iter().any(|finding| matches!(
+        finding,
+        LintFinding::Compiler { diagnostic, .. }
+            if diagnostic.code == DiagnosticCode::SemanticError
+    )));
+}

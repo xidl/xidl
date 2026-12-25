@@ -1,22 +1,22 @@
 // xidlc codegen and lint plugin contracts
 //
 // This file documents the semantic payload and methods exchanged between the
-// xidlc driver and a generator or linter.
+// xidlc driver and an external generator or linter plugin.
 //
 // Wire protocol (external plugins): newline-delimited JSON on stdio,
 // strictly request/response, one call in flight.
 //
-//   → {"id":1,"method":"get_engine_version"}
-//   ← {"id":1,"result":"*"}
-//   → {"id":2,"method":"get_properties"}
-//   ← {"id":2,"result":{...}}
-//   → {"id":3,"method":"generate","params":{"input":{...},"path":"a.idl","props":{...}}}
-//   ← {"id":3,"result":[...]}
-//   ← {"id":3,"error":{"message":"..."}}
+//   -> {"id":1,"method":"get_engine_version"}
+//   <- {"id":1,"result":"*"}
+//   -> {"id":2,"method":"get_properties"}
+//   <- {"id":2,"result":{...}}
+//   -> {"id":3,"method":"generate","params":{"input":{...},"path":"a.idl","props":{...}}}
+//   <- {"id":3,"result":[...]}
+//   <- {"id":3,"error":{"message":"..."}}
 //
 // Linters use the same version handshake, followed by a single lint request.
-//   → {"id":2,"method":"lint","params":{"compilation":{"format":1,"units":[...]}}}
-//   ← {"id":2,"result":[{"unit_id":"a","code":"rule","severity":"warning","message":"..."}]}
+//   -> {"id":2,"method":"lint","params":{"compilation":{"format":1,"units":[...]}}}
+//   <- {"id":2,"result":[{"unit_id":"a","code":"rule","severity":"warning","message":"..."}]}
 //
 // Discriminated payloads use serde's adjacent tagging:
 //   #[serde(tag = "kind", content = "value")]
@@ -26,18 +26,17 @@ enum ArtifactKind {
     Hir,
     RestHir,
     JsonRpcHir,
-    File,
-
+    File
 };
 
 enum CodegenInputKind {
     RpcHir,
     RestHir,
     JsonRpcHir,
-    Compilation,
-
+    Compilation
 };
 
+@derive(Debug, Clone, Default, Serialize, Deserialize)
 struct RpcError {
     string message;
 };
@@ -88,9 +87,44 @@ union CodegenInput switch (CodegenInputKind) {
     case CodegenInputKind::JsonRpcHir:
         ::xidl_parser::jsonrpc_hir::JsonRpcHirDocument jsonrpc_hir;
     case CodegenInputKind::Compilation:
-        ::xidlc::jsonrpc::CompilationInput compilation;
+        CompilationInput compilation;
+};
+// One resolved import's logical identity and optional version binding.
+@derive(Debug, Clone, Serialize, Deserialize)
+struct UnitImport {
+    string prefix;
+    @optional
+    string version;
+    sequence<string> versions;
+    ::xidl_parser::semantic::MapSources maps;
+};
+// A typed semantic input and its selected version identity.
+@derive(Debug, Clone, Serialize, Deserialize)
+struct VersionInput {
+    @optional
+    string version;
+    CodegenInput input;
+};
+// One compilation unit with logical identity and compiler-owned version facts.
+@derive(Debug, Clone, Serialize, Deserialize)
+struct CompilationUnit {
+    string id;
+    boolean is_root;
+    sequence<UnitImport> imports;
+    @optional
+    ::xidl_parser::versioning::map::VersionMap version_map;
+    sequence<VersionInput> inputs;
+};
+// Compilation format 1 carries logical unit identities, resolved import aliases,
+// version-map facts, and all selected typed inputs. Absolute source paths are
+// not identities. See jsonrpc/compilation.rs for the authoritative Rust models.
+@derive(Debug, Clone, Serialize, Deserialize)
+struct CompilationInput {
+    uint32 format;
+    sequence<CompilationUnit> units;
 };
 
+@derive(Debug, Clone, Serialize, Deserialize)
 struct GenerateParams {
     CodegenInput input;
     string path;
@@ -109,20 +143,15 @@ interface Codegen {
     );
 
 };
-// Compilation-scoped generators advertise generation_scope = "compilation" through
-// get_properties. The compiler then calls generate exactly once with a Compilation
-// CodegenInput (kind = "Compilation", value = CompilationInput) and expects File artifacts.
-// Existing generators remain unit-scoped and keep their existing input shape.
-// Compilation format 1 carries logical unit identities, resolved import aliases,
-// version-map facts and all selected typed inputs. Absolute source paths
-// are not identities. See jsonrpc/compilation.rs for the authoritative wire models.
 // Half-open byte offsets into the unit source, encoded as {"start":N,"end":M}.
+@derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)
 struct LintSpan {
     uint64 start;
     uint64 end;
 };
 // unit_id is the logical CompilationUnit.id. Severity is "error" or "warning".
 // Optional fields may be omitted. location names a symbol when there is no span.
+@derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)
 struct LintDiagnostic {
     string unit_id;
     string code;
@@ -136,15 +165,16 @@ struct LintDiagnostic {
     string suggestion;
 };
 
+@derive(Debug, Clone, Serialize, Deserialize)
 struct LintParams {
-    ::xidlc::jsonrpc::CompilationInput compilation;
+    CompilationInput compilation;
 };
 
 interface Linter {
     string get_engine_version();
 
     sequence<LintDiagnostic> lint(
-        in ::xidlc::jsonrpc::CompilationInput compilation
+        in CompilationInput compilation
     );
 
 };

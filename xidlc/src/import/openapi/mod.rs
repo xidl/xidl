@@ -402,23 +402,105 @@ fn fix_ident(s: &str) -> String {
     if s.is_empty() {
         return "empty".to_string();
     }
-    // Handle Rust keywords by adding _ suffix
-    match s.as_str() {
-        "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" | "false"
-        | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" | "mod" | "move"
-        | "mut" | "pub" | "ref" | "return" | "self" | "Self" | "static" | "struct" | "super"
-        | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while" | "async" | "await"
-        | "dyn" | "abstract" | "become" | "box" | "do" | "final" | "macro" | "override"
-        | "priv" | "typeof" | "unsized" | "virtual" | "yield" | "try" => {
-            return format!("{}_", s);
-        }
-        _ => {}
+    if ImportCtx::is_idl_keyword(&s) {
+        return format!("{s}_");
     }
     // Ensure it doesn't start with a number
     if s.starts_with(|ch: char| ch.is_ascii_digit()) {
-        return format!("_{}", s);
+        return format!("_{s}");
     }
     s
+}
+
+impl ImportCtx {
+    fn is_idl_keyword(ident: &str) -> bool {
+        matches!(
+            ident.to_ascii_lowercase().as_str(),
+            "abstract"
+                | "alias"
+                | "any"
+                | "attribute"
+                | "bitfield"
+                | "bitmask"
+                | "bitset"
+                | "boolean"
+                | "case"
+                | "char"
+                | "component"
+                | "connector"
+                | "const"
+                | "consumes"
+                | "context"
+                | "custom"
+                | "default"
+                | "double"
+                | "emits"
+                | "enum"
+                | "eventtype"
+                | "exception"
+                | "factory"
+                | "false"
+                | "finder"
+                | "fixed"
+                | "float"
+                | "getraises"
+                | "home"
+                | "import"
+                | "in"
+                | "inout"
+                | "int8"
+                | "int16"
+                | "int32"
+                | "int64"
+                | "interface"
+                | "local"
+                | "long"
+                | "manages"
+                | "map"
+                | "mirrorport"
+                | "module"
+                | "multiple"
+                | "native"
+                | "object"
+                | "octet"
+                | "oneway"
+                | "out"
+                | "port"
+                | "porttype"
+                | "primarykey"
+                | "private"
+                | "provides"
+                | "public"
+                | "publishes"
+                | "raises"
+                | "readonly"
+                | "sequence"
+                | "setraises"
+                | "short"
+                | "string"
+                | "struct"
+                | "supports"
+                | "switch"
+                | "true"
+                | "truncatable"
+                | "typedef"
+                | "typeid"
+                | "typename"
+                | "typeprefix"
+                | "uint8"
+                | "uint16"
+                | "uint32"
+                | "uint64"
+                | "union"
+                | "unsigned"
+                | "uses"
+                | "valuebase"
+                | "valuetype"
+                | "void"
+                | "wchar"
+                | "wstring"
+        )
+    }
 }
 
 fn to_camel_case(s: &str) -> String {

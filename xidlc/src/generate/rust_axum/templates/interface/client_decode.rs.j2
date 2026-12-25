@@ -7,11 +7,11 @@
 {%- endmacro %}
 
 {#- Shared ClientAuth conversion helper for interface-level auth constructors. -#}
-{% macro build_client_auth(auth_ty, binding) -%}
+{% macro build_client_auth(auth_kind, binding) -%}
     ::xidl_rust_axum::ClientAuth {
-        basic: {% if auth_ty == "xidl_rust_axum::auth::basic::BasicAuth" %}Some({{ binding }}){% else %}None{% endif %},
-        bearer: {% if auth_ty == "xidl_rust_axum::auth::bearer::BearerAuth" %}Some({{ binding }}.token){% else %}None{% endif %},
-        api_keys: {% if auth_ty == "xidl_rust_axum::ApiKeyAuth" %}::std::vec![{{ binding }}]{% else %}::std::vec![]{% endif %},
+        basic: {% if auth_kind == "basic" %}Some({{ binding }}){% else %}None{% endif %},
+        bearer: {% if auth_kind == "bearer" %}Some({{ binding }}.token){% else %}None{% endif %},
+        api_keys: {% if auth_kind == "api_key" %}::std::vec![{{ binding }}]{% else %}::std::vec![]{% endif %},
     }
 {%- endmacro %}
 

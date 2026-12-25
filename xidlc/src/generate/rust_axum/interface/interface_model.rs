@@ -52,7 +52,7 @@ pub(crate) struct MethodContext {
     pub(crate) cookie_params: Vec<ParamContext>,
     pub(crate) body_params: Vec<ParamContext>,
     pub(crate) request_ty: String,
-    pub(crate) request_payload_ty: String,
+    pub(crate) request_payload_kind: &'static str,
     pub(crate) request_struct: Option<String>,
     pub(crate) auth_wrapper_struct: Option<String>,
     pub(crate) auth_in_request_struct: bool,
@@ -62,8 +62,7 @@ pub(crate) struct MethodContext {
     pub(crate) auth_source_interface: bool,
     pub(crate) auth_source_method: bool,
     pub(crate) auth_param: Option<String>,
-    pub(crate) auth_param_ty: String,
-    pub(crate) auth_ty: String,
+    pub(crate) auth_kind: &'static str,
     pub(crate) basic_auth_realm: String,
     pub(crate) request_params: Vec<ParamContext>,
     pub(crate) response_struct: Option<String>,
@@ -83,6 +82,9 @@ pub(crate) struct MethodContext {
     pub(crate) ret_out_ty: String,
     pub(crate) ret_in_expr: String,
     pub(crate) ret_out_expr: String,
+    pub(crate) ret_field_out_expr: String,
+    pub(crate) ret_value_in_expr: String,
+    pub(crate) ret_field_in_expr: String,
     pub(crate) request_content_type: String,
     pub(crate) response_content_type: String,
     pub(crate) response_status: String,
@@ -196,6 +198,9 @@ pub(crate) struct ParamContext {
     pub(crate) out_expr: String,
     pub(crate) field_in_expr: String,
     pub(crate) field_out_expr: String,
+    pub(crate) value_in_expr: String,
+    pub(crate) body_in_expr: String,
+    pub(crate) resp_out_expr: String,
 }
 
 #[derive(Serialize, Clone)]

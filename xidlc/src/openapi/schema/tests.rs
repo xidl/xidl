@@ -735,3 +735,13 @@ fn anyof_with_extensions() {
     let value = serde_json::to_value(&json_value).unwrap();
     assert_eq!(value.get("x-some-extension"), Some(&expected));
 }
+
+#[test]
+fn try_from_ref_or_schema_rejects_ref_without_panicking() {
+    let reference = Ref::from_schema_name("Widget");
+    let ref_or = RefOr::<Schema>::Ref(reference.clone());
+    assert!(Schema::try_from(ref_or) == Err(reference));
+
+    let inline = Schema::Object(Object::with_type(Type::String));
+    assert!(Schema::try_from(RefOr::T(inline.clone())) == Ok(inline));
+}

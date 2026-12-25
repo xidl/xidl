@@ -57,13 +57,12 @@ fn project_params_infers_kinds_and_tracks_bindings() {
         query_params: vec!["r".into()],
     }];
     let sources = ParameterSources::new(HttpMethod::Post, None, &routes);
-    let (request, response, path_counts, query_counts) =
-        project_params(&op, &sources).expect("project params");
-    assert!(response.is_empty());
-    assert_eq!(request[0].kind, HttpParamKind::Path);
-    assert_eq!(request[1].kind, HttpParamKind::Query);
-    assert_eq!(request[2].kind, HttpParamKind::Body);
-    assert!(request[2].flatten);
-    assert_eq!(path_counts.get("cityId"), Some(&1));
-    assert_eq!(query_counts.get("r"), Some(&1));
+    let projected = project_params(&op, &sources).expect("project params");
+    assert!(projected.response_params.is_empty());
+    assert_eq!(projected.request_params[0].kind, HttpParamKind::Path);
+    assert_eq!(projected.request_params[1].kind, HttpParamKind::Query);
+    assert_eq!(projected.request_params[2].kind, HttpParamKind::Body);
+    assert!(projected.request_params[2].flatten);
+    assert_eq!(projected.path_binding_count.get("cityId"), Some(&1));
+    assert_eq!(projected.query_binding_count.get("r"), Some(&1));
 }

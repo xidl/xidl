@@ -2,15 +2,7 @@ use http::HeaderMap;
 use http::Uri;
 
 /// Location of an API key credential in an HTTP request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ApiKeyLocation {
-    /// Read the API key from a request header.
-    Header,
-    /// Read the API key from the query string.
-    Query,
-    /// Read the API key from the `Cookie` header.
-    Cookie,
-}
+pub type ApiKeyLocation = xidl_http::ParameterLocation;
 
 /// Extracted API key credential.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -71,26 +63,18 @@ fn extract_query_key(uri: &Uri, name: &str) -> Result<ApiKeyAuth, ApiKeyAuthErro
 }
 
 fn extract_cookie_key(headers: &HeaderMap, name: &str) -> Result<ApiKeyAuth, ApiKeyAuthError> {
-    let cookie_header = headers
-        .get(http::header::COOKIE)
-        .ok_or(ApiKeyAuthError::Missing)?;
-    let cookie_str = cookie_header
-        .to_str()
-        .map_err(|_| ApiKeyAuthError::InvalidHeaderValue)?;
-    for part in cookie_str.split(';') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        let mut iter = part.splitn(2, '=');
-        let cookie_name = iter.next().unwrap_or("").trim();
-        if cookie_name == name {
-            let value = iter.next().unwrap_or("").trim().to_string();
-            return Ok(ApiKeyAuth {
-                location: ApiKeyLocation::Cookie,
-                name: name.to_string(),
-                value,
-            });
+    for cookie_header in headers.get_all(http::header::COOKIE) {
+        let cookie_str = cookie_header
+            .to_str()
+            .map_err(|_| ApiKeyAuthError::InvalidHeaderValue)?;
+        for cookie in cookie::Cookie::split_parse_encoded(cookie_str).flatten() {
+            if cookie.name() == name {
+                return Ok(ApiKeyAuth {
+                    location: ApiKeyLocation::Cookie,
+                    name: name.to_string(),
+                    value: cookie.value().to_string(),
+                });
+            }
         }
     }
     Err(ApiKeyAuthError::Missing)

@@ -11,8 +11,8 @@
 
 //! Choose `router` without default features to mount generated HTTP routes in
 //! an existing host, including WebAssembly hosts. `server` adds native TCP
-//! serving and connection upgrades. `stream` remains a separate capability;
-//! its WebSocket dependencies require native networking.
+//! serving and connection upgrades. `stream` enables SSE, NDJSON, byte, and
+//! server WebSocket transport; `ws-client` adds client WebSocket dialing.
 
 mod error;
 /// Error and result types used throughout the runtime.
@@ -57,6 +57,10 @@ pub mod auth;
 pub use auth::ClientAuth;
 /// API key auth types, available without the `client` feature for server use.
 pub use auth::api_key::{ApiKeyAuth, ApiKeyAuthError, ApiKeyLocation, extract_api_key};
+/// HTTP Basic auth credential and error types.
+pub use auth::basic::{BasicAuth, BasicAuthError};
+/// HTTP Bearer auth credential and typed header types.
+pub use auth::bearer::{BearerAuth, BearerHeader};
 
 #[cfg(feature = "server")]
 /// HTTP connection upgrade helpers.
@@ -70,6 +74,7 @@ pub use axum;
 pub use axum_extra;
 /// Cookie encoding shared by generated HTTP clients and servers.
 pub use cookie;
+#[cfg(feature = "stream")]
 /// Re-export of `futures-util` for generated stream code.
 pub use futures_util;
 #[cfg(feature = "client")]
@@ -77,6 +82,7 @@ pub use futures_util;
 pub use reqwest;
 /// Re-export of `serde` for generated request/response models.
 pub use serde;
+#[cfg(feature = "client")]
 /// Re-export of the repeated-value query serializer used by generated clients.
 pub use serde_html_form;
 /// Re-export of `serde_json` for generated JSON handling.
@@ -87,7 +93,7 @@ pub use serde_urlencoded;
 /// Re-export of `tokio` for generated async runtime integration.
 pub use tokio;
 /// Re-export of `tokio-tungstenite` for generated WebSocket clients.
-#[cfg(feature = "stream")]
+#[cfg(feature = "ws-client")]
 pub use tokio_tungstenite;
 #[cfg(feature = "router")]
 /// Re-export of `tower-http` for generated middleware wiring.

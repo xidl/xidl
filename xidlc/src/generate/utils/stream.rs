@@ -1,11 +1,94 @@
 use crate::error::{IdlcError, IdlcResult};
 use xidl_parser::rest_hir::{
     HttpOperation,
-    semantics::{
-        HttpStreamCodec, HttpStreamKind, HttpStreamTargetSupport, UpgradeMode, WebSocketCodec,
-        validate_http_stream_target,
-    },
+    semantics::{HttpStreamCodec, HttpStreamConfig, HttpStreamKind, UpgradeMode, WebSocketCodec},
 };
+
+/// Stream codec and HTTP verb requirements supported by one REST generator target.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HttpStreamTargetSupport<'a> {
+    /// Target name used in validation errors.
+    pub(crate) target: &'a str,
+    /// Whether the target supports `@bidi_stream`.
+    pub(crate) supports_bidi: bool,
+    /// Required wire codec for `@server_stream`.
+    pub(crate) server_codec: HttpStreamCodec,
+    /// Required wire codec for `@client_stream`.
+    pub(crate) client_codec: HttpStreamCodec,
+    /// Required HTTP method for `@server_stream`.
+    pub(crate) server_method: &'a str,
+    /// Required HTTP method for `@client_stream`.
+    pub(crate) client_method: &'a str,
+    /// Required HTTP method for `@bidi_stream`.
+    pub(crate) bidi_method: &'a str,
+}
+
+/// Validates an operation's stream direction and codec against `support`.
+pub(crate) fn validate_http_stream_target(
+    op_name: &str,
+    config: HttpStreamConfig,
+    support: HttpStreamTargetSupport<'_>,
+) -> Result<(), String> {
+    match config.kind {
+        Some(HttpStreamKind::Server) if config.codec != support.server_codec => Err(format!(
+            "{} currently supports only {} for @server_stream methods: '{}'",
+            support.target,
+            stream_codec_name(support.server_codec),
+            op_name
+        )),
+        Some(HttpStreamKind::Client) if config.codec != support.client_codec => Err(format!(
+            "{} currently supports only {} for @client_stream methods: '{}'",
+            support.target,
+            stream_codec_name(support.client_codec),
+            op_name
+        )),
+        Some(HttpStreamKind::Bidi) if !support.supports_bidi => Err(format!(
+            "{} currently does not support @bidi_stream methods: '{}'",
+            support.target, op_name
+        )),
+        Some(HttpStreamKind::Client | HttpStreamKind::Bidi)
+            if config.codec == HttpStreamCodec::Sse =>
+        {
+            Err(format!(
+                "@stream_codec(\"sse\") requires @server_stream on method '{}'",
+                op_name
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Validates an operation's HTTP method against `support` for its stream direction.
+pub(crate) fn validate_http_stream_method(
+    op_name: &str,
+    kind: Option<HttpStreamKind>,
+    method: &str,
+    support: HttpStreamTargetSupport<'_>,
+) -> Result<(), String> {
+    let method = method.to_ascii_uppercase();
+    match kind {
+        Some(HttpStreamKind::Server) if method != support.server_method => Err(format!(
+            "@server_stream method '{}' must use {}",
+            op_name, support.server_method
+        )),
+        Some(HttpStreamKind::Client) if method != support.client_method => Err(format!(
+            "@client_stream method '{}' must use {}",
+            op_name, support.client_method
+        )),
+        Some(HttpStreamKind::Bidi) if method != support.bidi_method => Err(format!(
+            "@bidi_stream method '{}' must use {}",
+            op_name, support.bidi_method
+        )),
+        _ => Ok(()),
+    }
+}
+
+fn stream_codec_name(codec: HttpStreamCodec) -> &'static str {
+    match codec {
+        HttpStreamCodec::Sse => "SSE",
+        HttpStreamCodec::Ndjson => "NDJSON",
+    }
+}
 
 /// Transport capabilities a REST target exposes for stream operations.
 pub(crate) struct RestStreamSupport<'a> {
@@ -35,6 +118,13 @@ pub(crate) fn validate_rest_stream_target(
     };
     validate_http_stream_target(&op.meta.name, op.meta.stream, target_support)
         .map_err(IdlcError::rpc)?;
+    validate_http_stream_method(
+        &op.meta.name,
+        op.meta.stream.kind,
+        op.meta.method.as_str(),
+        target_support,
+    )
+    .map_err(IdlcError::rpc)?;
     if support.requires_json_websocket
         && matches!(op.meta.stream.kind, Some(HttpStreamKind::Bidi))
         && matches!(op.meta.websocket.as_ref().map(|config| config.codec), Some(codec) if codec != WebSocketCodec::Json)

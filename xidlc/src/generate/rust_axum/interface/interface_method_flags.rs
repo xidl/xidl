@@ -24,8 +24,6 @@ pub(crate) struct MethodFlags {
     pub(crate) trait_return_kind: &'static str,
     /// Client method return category.
     pub(crate) client_return_kind: &'static str,
-    /// Server auth extraction category.
-    pub(crate) auth_kind: &'static str,
     /// Server response construction category.
     pub(crate) response_render_kind: &'static str,
     /// Client request setup category.
@@ -64,7 +62,6 @@ impl MethodFlags {
                     || !method.api_key_requirements.is_empty()),
             trait_return_kind: Self::trait_return_kind(method),
             client_return_kind: Self::client_return_kind(method),
-            auth_kind: Self::auth_kind(method),
             response_render_kind: Self::response_render_kind(method),
             client_request_kind: Self::client_request_kind(method, is_binary_body),
             client_response_kind: Self::client_response_kind(method),
@@ -109,20 +106,6 @@ impl MethodFlags {
             "upgraded"
         } else {
             "plain"
-        }
-    }
-
-    fn auth_kind(method: &MethodContext) -> &'static str {
-        if method.auth_ty.ends_with("BasicAuth") {
-            "basic"
-        } else if method.auth_ty.ends_with("BearerAuth") {
-            "bearer"
-        } else if method.auth_ty.ends_with("ApiKeyAuth") {
-            "api_key"
-        } else if method.auth_ty.ends_with("ClientAuth") {
-            "client"
-        } else {
-            "none"
         }
     }
 

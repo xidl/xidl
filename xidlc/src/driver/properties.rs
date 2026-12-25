@@ -1,6 +1,9 @@
 //! Shared generator-property assembly for unit and compilation generation.
 
 use crate::error::IdlcResult;
+use crate::targets::{
+    IDL_PROPERTY, TARGET_LANG_PROPERTY, XIDLC_SHORTHASH_PROPERTY, XIDLC_VERSION_PROPERTY,
+};
 use crate::units::{IMPORT_PROPERTY, UNIT_PATH_PROPERTY, Unit, UnitGraph};
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::semantic::{INTEGER_IMPORTS_PROPERTY, STRUCT_FIELDS_PROPERTY};
@@ -28,16 +31,16 @@ impl GenerationProperties {
     /// Adds the compiler and target metadata to `props`.
     pub(super) fn metadata(lang: &str, source: &str, props: ParserProperties) -> ParserProperties {
         let mut metadata = ParserProperties::from([
-            ("idl".to_owned(), source.into()),
-            ("target_lang".to_owned(), lang.into()),
+            (IDL_PROPERTY.to_owned(), source.into()),
+            (TARGET_LANG_PROPERTY.to_owned(), lang.into()),
             (
-                "xidlc_version".to_owned(),
+                XIDLC_VERSION_PROPERTY.to_owned(),
                 option_env!("XIDLC_VERSION")
                     .unwrap_or(env!("CARGO_PKG_VERSION"))
                     .into(),
             ),
             (
-                "xidlc_shorthash".to_owned(),
+                XIDLC_SHORTHASH_PROPERTY.to_owned(),
                 option_env!("XIDLC_GIT_HASH").unwrap_or("unknown").into(),
             ),
         ]);

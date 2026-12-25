@@ -1,5 +1,5 @@
-use super::{SseStream, StreamException};
-use crate::Error;
+use super::SseStream;
+use crate::{Error, stream::StreamException};
 use axum::response::{IntoResponse, Sse, sse::Event};
 use futures_util::StreamExt;
 use serde::Serialize;

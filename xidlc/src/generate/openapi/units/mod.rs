@@ -38,13 +38,7 @@ impl DocumentUnits {
                 .unwrap_or_default(),
             ..Default::default()
         };
-        for import in properties
-            .get(crate::units::IMPORT_PROPERTY)
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let import: crate::jsonrpc::UnitImport = serde_json::from_value(import.clone())?;
+        for import in crate::units::UnitImportMeta::try_from_properties(properties)? {
             let versions: BTreeSet<_> = import.versions.into_iter().collect();
             units
                 .maps

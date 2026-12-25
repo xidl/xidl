@@ -1,20 +1,18 @@
 use super::File;
+use super::frontend::{CompileUnitInput, FrontendStage, HirGen, TypedAstGen};
 use super::properties::GenerationProperties;
 use super::session_pool::SessionPool;
-use crate::error::{IdlcError, IdlcResult};
-use crate::generate::hir_gen::HirGen;
-use crate::generate::typed_ast_gen::TypedAstGen;
-use crate::jsonrpc::{
-    Artifact, ArtifactHir, ArtifactJsonRpcHir, ArtifactRestHir, Codegen, CodegenInput, Plugin,
-};
+use crate::error::IdlcResult;
+use crate::jsonrpc::{Artifact, ArtifactHir, ArtifactJsonRpcHir, ArtifactRestHir, CodegenInput};
 use crate::library::PluginSession;
 use crate::macros::log_info;
+use crate::targets::Plugin;
 use crate::units::{Unit, UnitGraph};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use xidl_parser::hir::ParserProperties;
 
-/// Coordinates the built-in HIR stage and target generator sessions.
+/// Coordinates the built-in frontend stages and target generator sessions.
 pub struct Generator {
     lang: String,
     sessions: SessionPool,
@@ -85,25 +83,19 @@ impl Generator {
         props: HashMap<String, serde_json::Value>,
     ) -> IdlcResult<Vec<File>> {
         if Plugin::from(self.lang.as_str()) == Plugin::TypedAst {
-            crate::generate::versioning::reject_version_selection("typed-ast", &props)
-                .map_err(|err| IdlcError::rpc(err.to_string()))?;
-            let file = TypedAstGen
-                .emit(&typed_ast, path.to_string_lossy().into_owned())
-                .map_err(|err| IdlcError::rpc(err.to_string()))?;
+            let file = TypedAstGen.emit(&typed_ast, path.to_string_lossy().into_owned(), &props)?;
             return Ok(vec![File::from_artifact(file)]);
         }
         let mut target_props = self.get_properties_for_lang()?;
         target_props.extend(self.metadata(source, props));
-        let mut hir_props = HirGen
-            .get_properties()
-            .map_err(|err| IdlcError::rpc(err.to_string()))?;
+        let mut hir_props = HirGen.default_properties();
         hir_props.extend(target_props);
-        let artifacts = HirGen.generate_typed_ast(
-            typed_ast,
+        let artifacts = HirGen.compile_typed_ast(CompileUnitInput {
+            typed: typed_ast,
             source,
-            path.to_string_lossy().into_owned(),
-            hir_props.clone(),
-        )?;
+            input: path.to_string_lossy().into_owned(),
+            props: hir_props.clone(),
+        })?;
         let mut files = Vec::new();
         for artifact in artifacts {
             files.extend(self.expand_artifact(artifact, path, &hir_props)?);
@@ -146,10 +138,10 @@ impl Generator {
         let properties = self.merge_properties(session_properties, base);
 
         let mut lease = self.sessions.checkout(lang)?;
-        let artifacts: Vec<Artifact> = lease
-            .session_mut()?
-            .generate(input_hir, input_str.to_string(), properties.clone())
-            .map_err(|err| IdlcError::rpc(err.to_string()))?;
+        let artifacts: Vec<Artifact> =
+            lease
+                .session_mut()?
+                .generate(input_hir, input_str.to_string(), properties.clone())?;
         self.sessions.reclaim(lease);
 
         let mut ret = Vec::new();
@@ -234,6 +226,10 @@ impl Generator {
         &mut self,
     ) -> IdlcResult<HashMap<String, serde_json::Value>> {
         log_info!("get properties for {}", self.lang);
+        let plugin = Plugin::from(self.lang.as_str());
+        if let Some(properties) = FrontendStage::properties(&plugin) {
+            return Ok(properties);
+        }
         self.sessions.properties(&self.lang)
     }
 

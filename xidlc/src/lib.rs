@@ -8,7 +8,8 @@ pub mod generate;
 pub mod import;
 pub mod jsonrpc;
 pub mod library;
-pub mod macros;
+pub(crate) mod macros;
+#[cfg(feature = "gen-openapi")]
 pub mod openapi;
 pub mod targets;
 pub mod units;

@@ -3,8 +3,8 @@
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::{ParseError, ParserResult};
 use crate::hir::{
-    self, Annotation, ConstrTypeDcl, Declaration, DeclarationNames, Declarator, ElementSpecTy,
-    ScopedName, Specification, TypeSpec, TypedefType,
+    self, ConstrTypeDcl, Declaration, DeclarationNames, Declarator, ElementSpecTy, ScopedName,
+    Specification, TypeSpec, TypedefType,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,16 +26,9 @@ impl hir::UnionDef {
         let annotation = self
             .annotations
             .iter()
-            .find(|annotation| annotation.is_discriminator())?;
+            .find(|annotation| annotation.is_unqualified("discriminator"))?;
         let mut params = hir::normalize_annotation_params(hir::annotation_params(annotation)?);
         params.remove("name").or_else(|| params.remove("value"))
-    }
-}
-
-impl Annotation {
-    fn is_discriminator(&self) -> bool {
-        !matches!(self, Self::ScopedName { name, .. } if name.is_root || name.name.len() != 1)
-            && hir::annotation_name(self) == Some("discriminator")
     }
 }
 
@@ -77,7 +70,7 @@ impl StructFields {
         };
         let mut bag = DiagnosticBag::new();
         imports.check(spec, &mut bag);
-        bag.check_errors()
+        ParseError::check_diagnostics(&bag)
     }
 
     pub(crate) fn check(&self, spec: &Specification, bag: &mut DiagnosticBag) {
@@ -99,7 +92,10 @@ impl StructFields {
             };
             let union = match ty {
                 ConstrTypeDcl::UnionForwardDcl(def)
-                    if def.annotations.iter().any(Annotation::is_discriminator) =>
+                    if def
+                        .annotations
+                        .iter()
+                        .any(|annotation| annotation.is_unqualified("discriminator")) =>
                 {
                     report("@discriminator requires a complete union".into());
                     return;
@@ -110,10 +106,6 @@ impl StructFields {
             let Some(tag) = union.discriminator() else {
                 return;
             };
-            if hir::has_annotation(&union.annotations, "http") {
-                report("@discriminator cannot be combined with @http".into());
-                return;
-            }
             for case in &union.case {
                 let element = &case.element;
                 let name = element.value.name();

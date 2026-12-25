@@ -4,7 +4,6 @@ mod tests;
 mod annotations;
 mod context;
 mod methods;
-mod names;
 mod schema;
 mod schema_types;
 mod units;
@@ -13,21 +12,23 @@ use serde_json::{Value, json};
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::jsonrpc_hir::JsonRpcHirDocument;
 
+use crate::error::IdlcResult;
 use crate::jsonrpc::{Artifact, ArtifactFile};
+use crate::targets::HIR_KIND_PROPERTY;
 use context::OpenRpcContext;
 use units::DocumentUnits;
 
 pub(crate) struct OpenRpcCodegen;
 
-impl crate::jsonrpc::Codegen for OpenRpcCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for OpenRpcCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(std::collections::HashMap::from([
             (
-                "hir_kind".to_string(),
+                HIR_KIND_PROPERTY.to_string(),
                 serde_json::Value::String("jsonrpc".to_string()),
             ),
             (
@@ -42,9 +43,9 @@ impl crate::jsonrpc::Codegen for OpenRpcCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         _path: String,
         props: ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let hir = input_hir.try_into_jsonrpc_hir()?;
-        let units = DocumentUnits::of(&props);
+        let units = DocumentUnits::of(&props)?;
         let openrpc = render_openrpc(&hir, &units);
         let content = serde_json::to_string_pretty(&openrpc)?;
         // Each unit is a document of its own, so the file carries its name.

@@ -1,7 +1,7 @@
 use super::builder::UnitBuilder;
 use super::error::ImportError;
 use super::interface::UnitInterface;
-use super::spec::Unit;
+use super::spec::{Unit, UnitImportMeta};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use xidl_parser::semantic::{IntegerImports, MapSources, StructFields};
@@ -72,23 +72,23 @@ impl UnitGraph {
         self.interfaces.contains_key(unit.prefix())
     }
 
-    /// Generator import metadata, including declared member identities.
-    pub fn import_property(&self, unit: &Unit) -> serde_json::Value {
-        let mut property = unit.import_property();
-        if let Some(imports) = property.as_array_mut() {
-            for import in imports {
-                let interface = import
-                    .get("prefix")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|prefix| self.interfaces.get(prefix));
-                if let Some(interface) = interface
-                    && let Some(import) = import.as_object_mut()
-                {
-                    interface.enrich_import(import);
+    /// Typed generator import metadata, including declared member and version identities.
+    pub fn import_meta(&self, unit: &Unit) -> Vec<UnitImportMeta> {
+        unit.import_meta()
+            .into_iter()
+            .map(|mut meta| {
+                if let Some(interface) = self.interfaces.get(&meta.prefix) {
+                    interface.enrich_import(&mut meta);
                 }
-            }
-        }
-        property
+                meta
+            })
+            .collect()
+    }
+
+    /// Generator import metadata serialized for [`crate::units::IMPORT_PROPERTY`].
+    pub fn import_property(&self, unit: &Unit) -> serde_json::Value {
+        serde_json::to_value(self.import_meta(unit))
+            .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
     }
 
     /// Supplies only the imported declaration contexts reachable from `unit`.

@@ -4,6 +4,8 @@ mod cors;
 mod security;
 mod source;
 pub(crate) use source::SourceBinding;
+mod status;
+pub(crate) use status::StatusSite;
 mod stream;
 mod upgrade;
 
@@ -21,16 +23,14 @@ pub use self::security::{
     HttpSecurityOrigin, HttpSecurityProfile, HttpSecurityRequirement, effective_security,
     effective_security_with_origin,
 };
-pub use self::stream::{
-    HttpStreamCodec, HttpStreamConfig, HttpStreamKind, HttpStreamTargetSupport, http_stream_config,
-    validate_http_stream_method, validate_http_stream_target,
-};
+pub use self::stream::{HttpStreamCodec, HttpStreamConfig, HttpStreamKind, http_stream_config};
 pub use self::upgrade::{
     UpgradeMode, WebSocketCodec, WebSocketConfig, classify_upgrade_protocol, parse_duration_ms,
     parse_upgrade_protocol, parse_websocket_config, validate_websocket_subprotocol,
 };
 pub use crate::hir::{DeprecatedInfo, deprecated_info, effective_deprecated};
 
+/// Validates HTTP CORS, deprecation, security, and media-type annotations on `target`.
 pub fn validate_http_annotations(
     target: &str,
     annotations: &[hir::Annotation],

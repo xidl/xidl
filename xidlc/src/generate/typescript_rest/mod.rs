@@ -3,6 +3,7 @@ mod model;
 mod renderer;
 mod server;
 mod spec;
+mod types;
 
 use crate::error::{IdlcError, IdlcResult};
 use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir};
@@ -75,9 +76,7 @@ pub fn generate(
         artifacts.push(Artifact::new_hir(ArtifactHir {
             lang: "typescript".into(),
             hir: non_interface,
-            props: hashmap! {
-                "typescript_mode" => "types_only"
-            },
+            props: HashMap::new(),
         }));
     } else {
         artifacts.push(Artifact::new_file(ArtifactFile {
@@ -91,17 +90,17 @@ pub fn generate(
 
 pub(crate) struct TypescriptRestCodegen;
 
-impl crate::jsonrpc::Codegen for TypescriptRestCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for TypescriptRestCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(hashmap! {
-            "hir_kind" => "http",
-            "enable_client" => true,
-            "enable_server" => false,
-            "enable_metadata" => true
+            crate::targets::HIR_KIND_PROPERTY => "http",
+            crate::targets::ENABLE_CLIENT_PROPERTY => true,
+            crate::targets::ENABLE_SERVER_PROPERTY => false,
+            crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }
 
@@ -110,9 +109,8 @@ impl crate::jsonrpc::Codegen for TypescriptRestCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         path: String,
         props: ::xidl_parser::hir::ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let rest_hir = input_hir.try_into_rest_hir()?;
         generate(rest_hir, Path::new(&path), props)
-            .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
 }

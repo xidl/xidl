@@ -1,6 +1,6 @@
 #[cfg(feature = "client")]
 use super::NdjsonSendStream;
-use super::{NdjsonStream, StreamException};
+use super::{NdjsonStream, StreamException, StreamFailure};
 use crate::{Error, Result};
 #[cfg(feature = "router")]
 use axum::body::Body;
@@ -9,15 +9,11 @@ use futures_util::TryStreamExt;
 use futures_util::{Stream, StreamExt};
 #[cfg(feature = "client")]
 use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tokio::io::AsyncRead;
+use tokio_util::codec::{FramedRead, LinesCodec};
 #[cfg(feature = "router")]
 use tokio_util::io::StreamReader;
-#[cfg(any(feature = "router", test))]
-use {
-    super::StreamFailure,
-    serde::de::DeserializeOwned,
-    tokio::io::AsyncRead,
-    tokio_util::codec::{FramedRead, LinesCodec},
-};
 
 /// Boxes an NDJSON stream for runtime consumption.
 pub fn boxed_ndjson<T, S>(stream: S) -> NdjsonStream<T>
@@ -81,8 +77,8 @@ where
     reqwest::Body::wrap_stream(frames)
 }
 
-#[cfg(any(feature = "router", test))]
-pub(super) fn decode_ndjson_reader<T, R>(reader: R) -> NdjsonStream<T>
+/// Decodes a line-delimited JSON frame stream from an [`AsyncRead`] source.
+pub fn decode_ndjson_reader<T, R>(reader: R) -> NdjsonStream<T>
 where
     T: DeserializeOwned + Send + 'static,
     R: AsyncRead + Unpin + Send + 'static,
@@ -111,14 +107,12 @@ where
     Box::pin(out.fuse())
 }
 
-#[cfg(any(feature = "router", test))]
 enum NdjsonFrame<T> {
     Next(T),
     Complete,
     Heartbeat,
 }
 
-#[cfg(any(feature = "router", test))]
 impl<T> NdjsonFrame<T> {
     fn decode(line: &str) -> Result<Self>
     where

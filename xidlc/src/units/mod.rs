@@ -23,7 +23,7 @@ pub use error::ImportError;
 pub use graph::UnitGraph;
 pub use path::ImportPath;
 pub use refs::UnitRef;
-pub use spec::{ImportSpec, Unit};
+pub use spec::{ImportSpec, Unit, UnitImportMeta};
 pub use xidl_parser::semantic::MapSources;
 
 /// Generator property that carries a unit's resolved imports into its target.

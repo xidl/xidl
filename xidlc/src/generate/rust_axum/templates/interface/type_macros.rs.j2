@@ -1,0 +1,25 @@
+{%- macro auth_type(kind) -%}
+    {%- if kind == "basic" -%}
+        xidl_rust_axum::auth::basic::BasicAuth
+    {%- elif kind == "bearer" -%}
+        xidl_rust_axum::auth::bearer::BearerAuth
+    {%- elif kind == "api_key" -%}
+        xidl_rust_axum::ApiKeyAuth
+    {%- elif kind == "client" -%}
+        xidl_rust_axum::ClientAuth
+    {%- endif -%}
+{%- endmacro -%}
+
+{%- macro request_payload_ty(method) -%}
+    {%- if method.request_payload_kind == "auth_wrapper" -%}
+        {{ method.auth_wrapper_struct }}
+    {%- elif method.request_payload_kind == "byte_stream" -%}
+        xidl_rust_axum::stream::ByteStream
+    {%- elif method.request_payload_kind == "ndjson_stream" -%}
+        xidl_rust_axum::stream::NdjsonStream<{{ method.request_ty }}>
+    {%- elif method.request_payload_kind == "bidi_stream" -%}
+        xidl_rust_axum::stream::BidiServerStream<{{ method.request_ty }}, {{ method.response_ty }}>
+    {%- else -%}
+        {{ method.request_ty }}
+    {%- endif -%}
+{%- endmacro -%}

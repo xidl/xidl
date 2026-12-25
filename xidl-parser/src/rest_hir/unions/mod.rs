@@ -14,7 +14,7 @@ impl HttpUnion {
     pub(crate) fn collect(definitions: &[hir::Definition]) -> ParserResult<Vec<HttpUnion>> {
         let mut bag = DiagnosticBag::new();
         let unions = Self::analyze_into(definitions, false, &mut bag);
-        bag.check_errors()?;
+        ParseError::check_diagnostics(&bag)?;
         Ok(unions)
     }
 
@@ -36,17 +36,7 @@ impl HttpUnion {
         if types.http_unions().next().is_none() {
             return Vec::new();
         }
-        let builtins = match crate::rest_hir::builtins::HttpBuiltins::load() {
-            Ok(builtins) => builtins,
-            Err(err) => {
-                bag.push(Diagnostic::error(
-                    DiagnosticCode::ProtocolError,
-                    0..0,
-                    err.to_string(),
-                ));
-                return Vec::new();
-            }
-        };
+        let builtins = crate::rest_hir::builtins::HttpBuiltins::load();
         if let Err(err) = types.add_builtins(&builtins) {
             bag.push(Diagnostic::error(
                 DiagnosticCode::ProtocolError,
@@ -79,6 +69,21 @@ impl HttpUnion {
         bag: &mut DiagnosticBag,
     ) -> Vec<HttpRepresentation> {
         let location = Self::union_location(module_path, &union.ident);
+        if union
+            .annotations
+            .iter()
+            .any(|annotation| annotation.is_unqualified("discriminator"))
+        {
+            Self::push_error(
+                bag,
+                &location,
+                format!(
+                    "@http union '{}': @discriminator cannot be combined with @http",
+                    union.ident
+                ),
+            );
+            return Vec::new();
+        }
         let hir::SwitchTypeSpec::ScopedName(scoped) = &union.switch_type_spec else {
             Self::push_error(
                 bag,

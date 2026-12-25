@@ -1,7 +1,7 @@
 //! Diagnostic passes executed by the parser compilation pipeline.
 
 use crate::annotations::AnnotationKind;
-use crate::diagnostic::{DiagnosticBag, HirDiagnosticPass};
+use crate::diagnostic::DiagnosticBag;
 use crate::error::ParserResult;
 use crate::hir::Specification;
 use crate::jsonrpc_hir;
@@ -10,6 +10,24 @@ use crate::rest_hir::{self, HttpUnion, ProjectOptions};
 use crate::semantic::{ContractBounds, IntegerImports, StructInheritance, UnionCaseLabels};
 use crate::typed_ast;
 use crate::versioning::{self, VersioningRecord};
+
+/// A read-only diagnostic pass over a parsed [`typed_ast::Specification`].
+pub trait AstDiagnosticPass {
+    /// Inspects `ast` and appends findings into `bag`.
+    fn run(&self, ast: &typed_ast::Specification, bag: &mut DiagnosticBag);
+}
+
+/// A read-only diagnostic pass over a lowered [`Specification`].
+pub trait HirDiagnosticPass {
+    /// Inspects `spec` and appends findings into `bag`.
+    fn run(&self, spec: &Specification, bag: &mut DiagnosticBag);
+}
+
+impl AstDiagnosticPass for AnnotationLintPass {
+    fn run(&self, ast: &typed_ast::Specification, bag: &mut DiagnosticBag) {
+        AnnotationLintPass::run(self, ast, bag);
+    }
+}
 
 /// Runs core IDL source-required AST diagnostic passes before HIR lowering.
 pub(crate) struct SourceAstPasses;
@@ -134,19 +152,20 @@ impl HttpSourcePasses {
             return Ok(());
         };
         let decl = record.timeline().enum_ident().to_string();
-        rest_hir::validate_version_parameter(parameter).map_err(|reason| {
+        let validator = rest_hir::VersionParameterValidator::new(parameter);
+        validator.validate().map_err(|reason| {
             versioning::VersioningError::MalformedVersionParameter {
                 decl: decl.clone(),
                 reason,
             }
         })?;
         for (_, version) in record.timeline().iter() {
-            rest_hir::validate_version_parameter_value(parameter, &version.value).map_err(
-                |reason| versioning::VersioningError::MalformedVersionParameter {
+            validator.validate_value(&version.value).map_err(|reason| {
+                versioning::VersioningError::MalformedVersionParameter {
                     decl: format!("{decl}::{}", version.ident),
                     reason,
-                },
-            )?;
+                }
+            })?;
         }
         Ok(())
     }

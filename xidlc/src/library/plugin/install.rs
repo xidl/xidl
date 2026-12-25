@@ -166,9 +166,7 @@ impl<'a> PluginInstaller<'a> {
         if temporary.exists() {
             std::fs::remove_file(&temporary).map_err(|err| LibraryError::io(&temporary, err))?;
         }
-        let cleanup = scopeguard::guard(temporary.clone(), |path| {
-            let _ = std::fs::remove_file(path);
-        });
+        let cleanup = PartialFile::new(temporary.clone());
         if std::fs::rename(source, &temporary).is_err() {
             std::fs::copy(source, &temporary).map_err(|err| LibraryError::io(&temporary, err))?;
             std::fs::remove_file(source).map_err(|err| LibraryError::io(source, err))?;
@@ -180,7 +178,7 @@ impl<'a> PluginInstaller<'a> {
         }
         std::fs::rename(&temporary, destination)
             .map_err(|err| LibraryError::io(destination, err))?;
-        let _ = scopeguard::ScopeGuard::into_inner(cleanup);
+        cleanup.commit();
         Ok(())
     }
 
@@ -227,5 +225,28 @@ impl Staging {
 impl Drop for Staging {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Removes a partial installed binary unless [`Self::commit`] disarms it.
+struct PartialFile {
+    path: Option<PathBuf>,
+}
+
+impl PartialFile {
+    fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn commit(mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for PartialFile {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }

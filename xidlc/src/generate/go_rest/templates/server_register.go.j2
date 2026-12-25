@@ -1,8 +1,8 @@
 func Register{{ interface_name }}Handler(r gin.IRouter, svc {{ interface_name }}Service) {
 {%- for route in routes %}
-{%- if route.cors_mw %}
-	r.OPTIONS("{{ route.pattern }}", {{ route.cors_mw }})
-	r.{{ route.gin_method }}("{{ route.pattern }}", {{ route.cors_mw }}, func(c *gin.Context) {
+{%- if route.cors_origins %}
+	r.OPTIONS("{{ route.pattern }}", xidlgohttp.CORSMiddleware([]string{{ "{" }}{% for origin in route.cors_origins %}{{ origin | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}{{ "}" }}))
+	r.{{ route.gin_method }}("{{ route.pattern }}", xidlgohttp.CORSMiddleware([]string{{ "{" }}{% for origin in route.cors_origins %}{{ origin | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}{{ "}" }}), func(c *gin.Context) {
 {%- else %}
 	r.{{ route.gin_method }}("{{ route.pattern }}", func(c *gin.Context) {
 {%- endif %}

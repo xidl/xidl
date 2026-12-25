@@ -1,3 +1,4 @@
+pub mod frontend;
 mod generate;
 pub use generate::Generator;
 
@@ -19,11 +20,15 @@ pub use lint::{LintDriver, LintFinding, LintOptions, LintOutcome, LintReporter};
 #[cfg(test)]
 mod tests;
 
+use crate::diagnostic::DiagnosticRunner;
 use crate::driver::out_file::OutputTargetTrait;
 use crate::error::IdlcResult;
 use crate::fmt::WhitespaceFormatter;
 use crate::jsonrpc::ArtifactFile;
 use crate::library::{LibraryLoader, MOUNT_PROPERTY, PluginSession, ResolvedInputs};
+use crate::targets::{
+    ENABLE_CLIENT_PROPERTY, ENABLE_SERVER_PROPERTY, GENERATION_SCOPE_PROPERTY, MOCK_PROPERTY,
+};
 use crate::units::UnitGraph;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -54,6 +59,58 @@ pub struct ArgsGenerate {
 }
 
 impl ArgsGenerate {
+    /// Creates a generation request for `lang`, writing artifacts to `out_dir` from `files`.
+    pub fn new(lang: impl Into<String>, out_dir: impl Into<String>, files: Vec<PathBuf>) -> Self {
+        Self {
+            lang: lang.into(),
+            out_dir: out_dir.into(),
+            client: false,
+            server: true,
+            dry_run: false,
+            mock: false,
+            api_version: None,
+            api_versions: None,
+            target_props: HashMap::new(),
+            files,
+        }
+    }
+
+    /// Sets whether client code generation is enabled.
+    pub fn with_client(mut self, client: bool) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Sets whether server code generation is enabled.
+    pub fn with_server(mut self, server: bool) -> Self {
+        self.server = server;
+        self
+    }
+
+    /// Sets whether mock code generation is enabled.
+    pub fn with_mock(mut self, mock: bool) -> Self {
+        self.mock = mock;
+        self
+    }
+
+    /// Sets whether generation should skip writing output files.
+    pub fn with_dry_run(mut self, dry_run: bool) -> Self {
+        self.dry_run = dry_run;
+        self
+    }
+
+    /// Sets a single API version selector for versioned contracts.
+    pub fn with_api_version(mut self, version: Option<String>) -> Self {
+        self.api_version = version;
+        self
+    }
+
+    /// Sets a multi-version selector (`v1,v2` or `*`) for versioned contracts.
+    pub fn with_api_versions(mut self, versions: Option<String>) -> Self {
+        self.api_versions = versions;
+        self
+    }
+
     /// Attaches one target-specific string option to this generation request.
     pub fn with_target_option(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.target_props
@@ -64,9 +121,9 @@ impl ArgsGenerate {
     /// Builds the parser and generator properties map for these arguments.
     pub fn generator_props(&self) -> HashMap<String, serde_json::Value> {
         let mut props = HashMap::from([
-            ("enable_client".into(), self.client.into()),
-            ("enable_server".into(), self.server.into()),
-            ("mock".into(), self.mock.into()),
+            (ENABLE_CLIENT_PROPERTY.into(), self.client.into()),
+            (ENABLE_SERVER_PROPERTY.into(), self.server.into()),
+            (MOCK_PROPERTY.into(), self.mock.into()),
         ]);
         props.extend(self.target_props.clone());
         if let Some(version) = &self.api_version {
@@ -163,10 +220,11 @@ impl Driver {
 
         // Imports name other units, so the inputs are walked into a graph first
         // and every unit it reaches is generated exactly once.
-        let graph = UnitGraph::from_inputs(&resolved)?;
+        let graph = UnitGraph::from_inputs(&resolved)
+            .map_err(|err| DiagnosticRunner::new_idl().from_import_error(err))?;
         let properties = generator.get_properties_for_lang()?;
         if properties
-            .get("generation_scope")
+            .get(GENERATION_SCOPE_PROPERTY)
             .and_then(serde_json::Value::as_str)
             == Some("compilation")
         {

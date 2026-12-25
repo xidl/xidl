@@ -93,6 +93,7 @@ fn trims_quoted_and_unquoted_values() {
     assert_eq!(trim_pragma_value("\"demo\""), "demo");
     assert_eq!(trim_pragma_value("'demo'"), "demo");
     assert_eq!(trim_pragma_value(" demo "), "demo");
+    assert_eq!(trim_pragma_value("= \"2026.04\""), "2026.04");
 }
 
 #[test]

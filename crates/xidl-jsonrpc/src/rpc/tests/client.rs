@@ -146,15 +146,19 @@ async fn batch_responses_route_out_of_order() {
             .await
             .expect("second request")
             .expect("eof");
-        let id_a = first["id"].as_u64().expect("first request id");
-        let id_b = second["id"].as_u64().expect("second request id");
+        let response_for = |request: &Value| {
+            let id = request["id"].as_u64().expect("request id");
+            let result = match request["method"].as_str() {
+                Some("alpha") => "a",
+                Some("beta") => "b",
+                other => panic!("unexpected method: {other:?}"),
+            };
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        };
         codec
             .write(
                 &mut writer,
-                &json!([
-                    {"jsonrpc": "2.0", "id": id_b, "result": "b"},
-                    {"jsonrpc": "2.0", "id": id_a, "result": "a"},
-                ]),
+                &json!([response_for(&second), response_for(&first)]),
             )
             .await
             .expect("batch response");
@@ -215,6 +219,7 @@ async fn notify_write_failure_marks_closed_and_fails_pending() {
     let (request_seen_tx, request_seen_rx) = oneshot::channel::<()>();
     let response = tokio::spawn(async move {
         let _ = rx.recv().await;
+        drop(rx);
         let _ = request_seen_tx.send(());
         Ok::<(), Error>(())
     });
@@ -237,7 +242,7 @@ async fn notify_write_failure_marks_closed_and_fails_pending() {
         .await
         .expect_err("notify write must fail");
     assert!(matches!(error, Error::Protocol("stream writer is closed")));
-    assert!(rpc.closed.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(rpc.is_closed());
 
     let error = call
         .await

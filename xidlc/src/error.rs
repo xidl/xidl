@@ -1,9 +1,6 @@
 use std::error::Error;
 use std::fmt;
 
-#[cfg(feature = "cli")]
-use miette::{Diagnostic, NamedSource, SourceSpan};
-
 /// Result type for IDL compiler operations.
 pub type IdlcResult<T> = std::result::Result<T, IdlcError>;
 
@@ -34,8 +31,6 @@ pub enum IdlcError {
     Import(crate::units::ImportError),
     /// Collection of diagnostics.
     Diagnostics(DiagnosticListError),
-    /// A CLI subcommand requested a process exit with a specific status.
-    CliExit { code: u8, message: Option<String> },
 }
 
 impl fmt::Display for IdlcError {
@@ -53,13 +48,6 @@ impl fmt::Display for IdlcError {
             Self::Library(err) => write!(f, "{err}"),
             Self::Import(err) => write!(f, "{err}"),
             Self::Diagnostics(err) => write!(f, "{err}"),
-            Self::CliExit { message, .. } => {
-                if let Some(message) = message {
-                    f.write_str(message)
-                } else {
-                    Ok(())
-                }
-            }
         }
     }
 }
@@ -80,8 +68,7 @@ impl Error for IdlcError {
             | Self::Rpc(_)
             | Self::Contract(_)
             | Self::Lock(_)
-            | Self::Fmt(_)
-            | Self::CliExit { .. } => None,
+            | Self::Fmt(_) => None,
         }
     }
 }
@@ -112,18 +99,13 @@ impl From<crate::library::LibraryError> for IdlcError {
 
 impl From<crate::units::ImportError> for IdlcError {
     fn from(err: crate::units::ImportError) -> Self {
-        match err {
-            crate::units::ImportError::Diagnostics {
-                path,
-                source,
-                diagnostics,
-            } => crate::diagnostic::DiagnosticRunner::new_idl().from_diagnostics(
-                &source,
-                path.to_string_lossy().as_ref(),
-                diagnostics,
-            ),
-            err => Self::Import(err),
-        }
+        Self::Import(err)
+    }
+}
+
+impl From<crate::jsonrpc::RpcError> for IdlcError {
+    fn from(err: crate::jsonrpc::RpcError) -> Self {
+        Self::Rpc(err.message)
     }
 }
 
@@ -202,10 +184,6 @@ pub struct DiagnosticError {
     pub offset: usize,
     /// Byte length of the diagnostic span.
     pub len: usize,
-    #[cfg(feature = "cli")]
-    miette_source: NamedSource<String>,
-    #[cfg(feature = "cli")]
-    miette_span: SourceSpan,
 }
 
 impl fmt::Display for DiagnosticError {
@@ -221,59 +199,18 @@ impl DiagnosticError {
     pub fn from_span(
         filename: &str,
         source: &str,
-        offset: usize,
-        len: usize,
+        span: std::ops::Range<usize>,
         label: impl Into<String>,
     ) -> Self {
-        let label = label.into();
-        #[cfg(feature = "cli")]
-        {
-            let miette_source = NamedSource::new(filename, source.to_owned()).with_language("idl");
-            let miette_span: SourceSpan = (offset, len).into();
-            Self {
-                message: "Parse source error:".to_string(),
-                filename: filename.to_owned(),
-                src: source.to_owned(),
-                label: label.clone(),
-                offset,
-                len,
-                miette_source,
-                miette_span,
-            }
+        let offset = span.start;
+        let len = span.end.saturating_sub(offset);
+        Self {
+            message: "Parse source error:".to_string(),
+            filename: filename.to_owned(),
+            src: source.to_owned(),
+            label: label.into(),
+            offset,
+            len,
         }
-        #[cfg(not(feature = "cli"))]
-        {
-            Self {
-                message: "Parse source error:".to_string(),
-                filename: filename.to_owned(),
-                src: source.to_owned(),
-                label,
-                offset,
-                len,
-            }
-        }
-    }
-
-    /// Create a diagnostic from a `miette::LabeledSpan`.
-    #[cfg(feature = "cli")]
-    pub fn from_label(filename: &str, source: &str, label: miette::LabeledSpan) -> Self {
-        let offset = label.offset();
-        let len = label.len();
-        let label_text = label.label().unwrap_or("error").to_string();
-        Self::from_span(filename, source, offset, len, label_text)
-    }
-}
-
-#[cfg(feature = "cli")]
-impl Diagnostic for DiagnosticError {
-    fn source_code(&self) -> Option<&dyn miette::SourceCode> {
-        Some(&self.miette_source)
-    }
-
-    fn labels(&self) -> Option<Box<dyn Iterator<Item = miette::LabeledSpan> + '_>> {
-        Some(Box::new(std::iter::once(miette::LabeledSpan::at(
-            self.miette_span,
-            self.label.clone(),
-        ))))
     }
 }

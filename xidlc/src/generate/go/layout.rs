@@ -2,7 +2,7 @@
 use super::definition;
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::go_package_name;
-use crate::units::{FROM_MANIFEST_PROPERTY, IMPORT_PROPERTY, UNIT_PATH_PROPERTY};
+use crate::units::{FROM_MANIFEST_PROPERTY, UNIT_PATH_PROPERTY, UnitImportMeta};
 use std::borrow::Cow;
 use std::path::Path;
 use xidl_parser::hir::ParserProperties;
@@ -36,12 +36,10 @@ impl GoLayout {
     // An import-only REST unit never reaches either renderer.
     fn check_imports(&self, props: &ParserProperties) -> IdlcResult<()> {
         if let Self::Direct = self
-            && let Some(unit) = props
-                .get(IMPORT_PROPERTY)
-                .and_then(serde_json::Value::as_array)
+            && let Some(unit) = UnitImportMeta::from_properties(props)
                 .into_iter()
-                .flatten()
-                .filter_map(|item| item.get("unit")?.as_str())
+                .map(|item| item.unit)
+                .filter(|unit| !unit.is_empty())
                 .find(|unit| self.directory(unit).is_none())
         {
             return Err(IdlcError::rpc(format!(

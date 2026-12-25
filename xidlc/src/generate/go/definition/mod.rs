@@ -10,17 +10,11 @@ mod union;
 use crate::error::IdlcResult;
 use xidl_parser::hir;
 
-#[allow(unused_imports)]
 pub(crate) use self::definition_names::{
-    go_capitalize, go_export_name, go_field_name, is_package_identifier, pointer_type,
+    go_capitalize, go_export_name, go_field_name, is_package_identifier,
 };
-#[allow(unused_imports)]
-pub(crate) use self::definition_support::{
-    declarator_name, is_out_param, operation_params, param_direction,
-};
-#[allow(unused_imports)]
 pub(crate) use self::definition_types::{
-    constr_type_name, go_const_type, go_literal, go_type, render_const_expr, type_with_decl,
+    constr_type_name, go_const_type, go_literal, go_type, render_const_expr,
 };
 use super::GoRenderContext;
 

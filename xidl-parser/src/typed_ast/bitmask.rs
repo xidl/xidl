@@ -77,10 +77,10 @@ pub struct BitValue {
     pub ident: Identifier,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for BitValue {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for BitValue {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("bit_value"));
         let mut annotations = Vec::new();

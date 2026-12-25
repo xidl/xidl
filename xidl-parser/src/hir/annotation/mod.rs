@@ -7,12 +7,14 @@ mod deprecation;
 mod location;
 pub(super) mod params;
 mod query;
+mod stream;
 #[cfg(test)]
 mod tests;
 
 pub use deprecation::{DeprecatedInfo, deprecated_info, effective_deprecated};
 pub use location::{ParameterLocation, VersionParameter};
 pub use query::{find_annotation, has_annotation, has_optional_annotation};
+pub use stream::{StreamAnnotationError, StreamKind};
 
 #[cfg(test)]
 use convert::apply_rename_rule;

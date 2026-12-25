@@ -1,14 +1,15 @@
 //! Build the same whole-compilation input for generators and external linters.
 
 use super::File;
+use super::frontend::{CompileUnitInput, HirGen};
 use super::properties::GenerationProperties;
 use super::session_pool::SessionPool;
 use crate::error::{IdlcError, IdlcResult};
-use crate::generate::hir_gen::HirGen;
 use crate::jsonrpc::{
     Artifact, COMPILATION_FORMAT, CodegenInput, CompilationInput, CompilationUnit, UnitImport,
     VersionInput,
 };
+use crate::targets::VERSION_MAP_PROPERTY;
 use crate::units::{Unit, UnitGraph};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -36,14 +37,11 @@ impl<'a> CompilationBuilder<'a> {
     ) -> IdlcResult<Vec<File>> {
         let compilation = self.build(graph, &props)?;
         let mut lease = sessions.checkout(self.lang)?;
-        let artifacts = lease
-            .session_mut()?
-            .generate(
-                CodegenInput::Compilation(Box::new(compilation)),
-                String::new(),
-                props,
-            )
-            .map_err(|err| IdlcError::rpc(err.to_string()))?;
+        let artifacts = lease.session_mut()?.generate(
+            CodegenInput::new_compilation(compilation),
+            String::new(),
+            props,
+        )?;
         sessions.reclaim(lease);
         artifacts
             .into_iter()
@@ -85,8 +83,12 @@ impl<'a> CompilationBuilder<'a> {
         let props = GenerationProperties::for_unit(graph, unit, props);
         let mut props = GenerationProperties::metadata(self.lang, unit.source(), props);
         GenerationProperties::apply_unit_imports(graph, unit, &mut props)?;
-        let artifacts =
-            HirGen.generate_typed_ast(unit.typed_ast().clone(), unit.source(), path, props)?;
+        let artifacts = HirGen.compile_typed_ast(CompileUnitInput {
+            typed: unit.typed_ast().clone(),
+            source: unit.source(),
+            input: path,
+            props,
+        })?;
         let mut version_map = None;
         let mut inputs = Vec::new();
         for artifact in artifacts {
@@ -100,7 +102,7 @@ impl<'a> CompilationBuilder<'a> {
                     return Err(IdlcError::rpc("compilation HIR stage returned a file"));
                 }
             };
-            if let Some(map) = properties.get("version_map") {
+            if let Some(map) = properties.get(VERSION_MAP_PROPERTY) {
                 version_map = Some(serde_json::from_value(map.clone())?);
             }
             inputs.push(VersionInput {
@@ -111,10 +113,20 @@ impl<'a> CompilationBuilder<'a> {
                 input,
             });
         }
+        let imports = graph
+            .import_meta(unit)
+            .into_iter()
+            .map(|meta| UnitImport {
+                prefix: meta.prefix,
+                version: meta.version,
+                versions: meta.versions,
+                maps: meta.maps,
+            })
+            .collect();
         Ok(CompilationUnit {
             id: unit.prefix().to_owned(),
             is_root,
-            imports: serde_json::from_value::<Vec<UnitImport>>(graph.import_property(unit))?,
+            imports,
             version_map,
             inputs,
         })

@@ -86,7 +86,7 @@ pub(crate) fn parse_xidlc_pragma(call: &crate::typed_ast::PreprocCall) -> Option
 }
 
 pub(crate) fn trim_pragma_value(value: &str) -> String {
-    let value = value.trim();
+    let value = value.trim().trim_start_matches('=').trim();
     trim_annotation_quotes(value).unwrap_or_else(|| value.to_string())
 }
 

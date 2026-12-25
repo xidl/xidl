@@ -3,7 +3,7 @@ use super::wire::WireContract;
 use crate::driver::{File, Generator};
 use crate::error::{IdlcError, IdlcResult};
 use crate::library::{MOUNT_PROPERTY, ResolvedInputs};
-use crate::openapi::OpenApiFilename;
+use crate::targets::OpenApiFilename;
 use crate::units::UnitGraph;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};

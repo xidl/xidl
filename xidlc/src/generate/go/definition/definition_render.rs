@@ -1,9 +1,9 @@
 use crate::error::IdlcResult;
-use crate::generate::go::{GoRenderContext, ParamDirection};
+use crate::generate::go::{GoGeneratorOptions, GoNames, GoRenderContext, ParamDirection};
 use xidl_parser::hir;
 
 use super::definition_attr::render_attr_types;
-use super::definition_names::{go_capitalize, go_export_name, go_field_name};
+use super::definition_names::go_capitalize;
 use super::definition_support::{is_out_param, operation_params, param_direction};
 use super::definition_templates::{
     ConstTemplate, FieldTemplate, InterfaceTemplate, MethodTemplate, OperationTypesTemplate,
@@ -23,7 +23,7 @@ pub(super) fn render_const(
     def: &hir::ConstDcl,
     prefix: &[String],
 ) -> IdlcResult<()> {
-    let name = go_export_name(prefix, &def.ident);
+    let name = GoNames::export_name(prefix, &def.ident);
     let ty = super::go_const_type(&def.ty, ctx.scope(prefix));
     let value = match ctx.integer_constant(def, &name)? {
         Some(value) => value,
@@ -41,13 +41,9 @@ pub(super) fn render_interface(
     let hir::InterfaceDclInner::InterfaceDef(def) = &def.decl else {
         return Ok(());
     };
-    let enabled = ctx
-        .properties
-        .get("enable_interfaces")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(true);
+    let enabled = GoGeneratorOptions::from_properties(&ctx.properties).enable_interfaces;
     ctx.state.uses_context |= enabled;
-    let interface_name = go_export_name(prefix, &def.header.ident);
+    let interface_name = GoNames::export_name(prefix, &def.header.ident);
     let mut scope = prefix.to_vec();
     scope.push(def.header.ident.clone());
     let interface = InterfaceContext {
@@ -102,7 +98,7 @@ fn render_operation_types(
 
     for param in in_params {
         let raw_name = &param.declarator.0;
-        let mut field = go_field_name(raw_name);
+        let mut field = GoNames::field_name(raw_name);
         let mut wire_name = if hir::is_skipped(&param.annotations) {
             "-".to_string()
         } else {
@@ -155,7 +151,7 @@ fn render_operation_types(
     }
     for param in out_params {
         let raw_name = &param.declarator.0;
-        let mut field = go_field_name(raw_name);
+        let mut field = GoNames::field_name(raw_name);
         let mut wire_name = if hir::is_skipped(&param.annotations) {
             "-".to_string()
         } else {
@@ -189,7 +185,7 @@ fn render_operation_types(
         },
     )?;
     Ok(MethodTemplate {
-        name: go_field_name(&op.ident),
+        name: GoNames::field_name(&op.ident),
         request_name,
         response_name,
     })

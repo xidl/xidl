@@ -1,15 +1,13 @@
+use super::interface::RenderInterfaceInput;
+use super::model::{TsHttpBlocks, TsRaisesContext};
+use super::renderer::TypescriptRestRenderer;
+use super::types::RestNames;
 use crate::error::IdlcResult;
-use crate::generate::typescript::definition::TypeRefTarget;
 use crate::generate::typescript::definition::annotations::ts_doc_lines;
 use crate::generate::typescript::definition::contexts::TsType;
-use crate::generate::typescript::definition::type_expr::ts_type_for_type_spec;
 use serde::Serialize;
 use xidl_parser::hir;
 use xidl_parser::rest_hir::RestHirDocument;
-
-use super::interface::render_interface;
-use super::model::{TsHttpBlocks, TsRaisesContext};
-use super::renderer::TypescriptRestRenderer;
 use zod_imports::ZodImportCollector;
 
 #[cfg(test)]
@@ -180,11 +178,7 @@ pub(crate) fn render_spec(
                 .map(|member| ErrorsExceptionMemberContext {
                     field: member.field.clone(),
                     optional: member.optional,
-                    ty: ts_type_for_type_spec(
-                        &member.ty,
-                        &exception.module_path,
-                        TypeRefTarget::Client,
-                    ),
+                    ty: RestNames::client_ts_type(&member.ty, &exception.module_path),
                 })
                 .collect(),
             cookies: exception
@@ -193,11 +187,7 @@ pub(crate) fn render_spec(
                 .map(|member| ErrorsExceptionMemberContext {
                     field: member.field.clone(),
                     optional: member.optional,
-                    ty: ts_type_for_type_spec(
-                        &member.ty,
-                        &exception.module_path,
-                        TypeRefTarget::Client,
-                    ),
+                    ty: RestNames::client_ts_type(&member.ty, &exception.module_path),
                 })
                 .collect(),
             body: exception
@@ -206,11 +196,7 @@ pub(crate) fn render_spec(
                 .map(|field| ErrorsExceptionFieldContext {
                     field: field.field.clone(),
                     optional: field.optional,
-                    ty: ts_type_for_type_spec(
-                        &field.ty,
-                        &exception.module_path,
-                        TypeRefTarget::Client,
-                    ),
+                    ty: RestNames::client_ts_type(&field.ty, &exception.module_path),
                 })
                 .collect(),
         })
@@ -321,13 +307,16 @@ fn render_defs(input: RenderDefsInput<'_>) -> IdlcResult<TsHttpBlocks> {
                 }
             }
             hir::Definition::InterfaceDcl(interface) => {
-                out.extend(render_interface(
-                    interface,
-                    module_path,
-                    renderer,
-                    rest_hir,
-                    text_aliases,
-                )?);
+                out.extend(
+                    RenderInterfaceInput {
+                        interface,
+                        module_path,
+                        renderer,
+                        rest_hir,
+                        text_aliases,
+                    }
+                    .render()?,
+                );
             }
             _ => {}
         }

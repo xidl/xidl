@@ -10,8 +10,8 @@ categories.workspace = true
 repository.workspace = true
 
 [features]
-default = ["client", "server", "stream"]
-client = ["dep:reqwest"]
+default = ["client", "server", "stream", "ws-client"]
+client = ["dep:reqwest", "dep:serde_html_form"]
 router = ["dep:axum", "dep:axum-extra", "dep:tower-http"]
 server = [
   "router",
@@ -26,12 +26,16 @@ server = [
 ]
 msgpack = ["dep:rmp-serde"]
 stream = [
-  "dep:tokio-tungstenite",
+  "dep:bytes",
+  "dep:futures-util",
   "dep:tokio",
   "dep:tokio-util",
+  "tokio/macros",
+  "tokio/rt",
   "tokio/sync",
   "axum?/ws",
 ]
+ws-client = ["client", "stream", "dep:tokio-tungstenite"]
 
 [lints]
 workspace = true
@@ -41,14 +45,14 @@ xidl-http.workspace = true
 xidl-rust.workspace = true
 cookie = { version = "0.18.2", features = ["percent-encode"] }
 http.workspace = true
-bytes.workspace = true
+bytes = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, optional = true }
 base64 = "0.23"
 serde_urlencoded = "0.7"
-serde_html_form = "0.2"
+serde_html_form = { version = "0.2", optional = true }
 serde_plain = "1.0"
 
 axum = { version = "0.8", default-features = false, features = [
@@ -65,8 +69,10 @@ axum-extra = { version = "0.12", features = [
   "query",
 ], optional = true }
 tower-http = { version = "0.7", features = ["cors"], optional = true }
-hyper = { version = "1.8", features = ["server"], optional = true }
-hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+hyper = { version = "1.8", default-features = false, optional = true }
+hyper-util = { version = "0.1", default-features = false, features = [
+  "tokio",
+], optional = true }
 reqwest = { workspace = true, features = ["json", "stream"], optional = true }
 tokio = { workspace = true, optional = true }
 tokio-util = { version = "0.7", features = ["codec", "io"], optional = true }

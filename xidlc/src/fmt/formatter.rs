@@ -57,7 +57,7 @@ impl<'a> Formatter<'a> {
                 || token_text.starts_with("//")
                 || token_text.starts_with("/*");
             if let Some(comment_end) = comment_end {
-                append_comment(&mut output, source, token.start, comment_end, indent_level);
+                append_comment(&mut output, source, token.start..comment_end, indent_level);
                 prev_token = Some(Token {
                     start: token.start,
                     end: comment_end,

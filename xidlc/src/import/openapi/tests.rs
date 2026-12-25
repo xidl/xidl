@@ -53,11 +53,12 @@ fn test_import_openapi_with_refs_and_digit_prefixed_schemas() {
             "schemas": {
                 "123_item": {
                     "type": "object",
-                    "required": ["meta", "type"],
+                    "required": ["meta", "type", "module"],
                     "properties": {
                         "meta": { "$ref": "#/components/schemas/42_meta" },
                         "1st-field": { "type": "string" },
-                        "type": { "type": ["string", "null"] }
+                        "type": { "type": ["string", "null"] },
+                        "module": { "type": "string" }
                     }
                 },
                 "42_meta": {
@@ -122,7 +123,7 @@ fn test_import_openapi_with_refs_and_digit_prefixed_schemas() {
     );
     assert!(
         idl.contains(
-            "struct _123Item {\n    @optional\n    @rename(\"1st-field\")\n    string _1st_field;\n    _42Meta meta;\n    @optional\n    @rename(\"type\")\n    string type_;\n};\n"
+            "struct _123Item {\n    @optional\n    @rename(\"1st-field\")\n    string _1st_field;\n    _42Meta meta;\n    @rename(\"module\")\n    string module_;\n    @optional\n    string type;\n};\n"
         ),
         "{idl}"
     );
@@ -184,5 +185,11 @@ fn test_resolve_ref_and_fix_ident_edge_cases() {
     assert_eq!(resolve_ref_name("#/components/schemas/"), "empty");
     assert_eq!(fix_ident(""), "empty");
     assert_eq!(fix_ident("9lives"), "_9lives");
-    assert_eq!(fix_ident("match"), "match_");
+    // Rust-only keywords stay unescaped in language-neutral IDL.
+    assert_eq!(fix_ident("match"), "match");
+    assert_eq!(fix_ident("type"), "type");
+    // IDL reserved keywords are escaped for valid IDL output.
+    assert_eq!(fix_ident("module"), "module_");
+    assert_eq!(fix_ident("in"), "in_");
+    assert_eq!(fix_ident("default"), "default_");
 }

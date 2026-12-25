@@ -21,7 +21,6 @@ pub(super) fn schema_for_type(ty: &hir::TypeSpec) -> Value {
                 && let Some(size) = xidl_parser::hir::const_expr_to_i64(&len.0)
                 && size >= 0
             {
-                out["minItems"] = Value::Number((size as u64).into());
                 out["maxItems"] = Value::Number((size as u64).into());
             }
             out
@@ -57,9 +56,10 @@ pub(super) fn schema_for_type(ty: &hir::TypeSpec) -> Value {
 
 fn integer_schema(value: &hir::IntegerType) -> Value {
     match value {
-        hir::IntegerType::U64 => json!({ "type": "integer", "format": "int64", "minimum": 0 }),
-        hir::IntegerType::U32
-        | hir::IntegerType::U16
+        hir::IntegerType::U64 | hir::IntegerType::U32 => {
+            json!({ "type": "integer", "format": "int64", "minimum": 0 })
+        }
+        hir::IntegerType::U16
         | hir::IntegerType::U8
         | hir::IntegerType::UChar
         | hir::IntegerType::Octet => {

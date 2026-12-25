@@ -3,8 +3,8 @@ use crate::hir::{self, Specification};
 use std::collections::HashMap;
 
 #[test]
-fn runtime_declaration_uses_the_ordinary_idl_parser() {
-    let definitions = super::HttpBuiltins::load().expect("parse shared runtime declaration");
+fn runtime_declaration_builds_builtin_enum_from_xidl_http() {
+    let definitions = super::HttpBuiltins::load();
     let [
         hir::Definition::TypeDcl(hir::TypeDcl::ConstrTypeDcl(hir::ConstrTypeDcl::EnumDcl(
             enumeration,

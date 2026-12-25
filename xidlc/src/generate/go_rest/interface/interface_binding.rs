@@ -28,7 +28,7 @@ pub(super) fn render_client_build_request(
     let ctx = ClientBuildRequestTemplate {
         method: ClientBuildRequestMethod {
             struct_prefix: &method.struct_prefix,
-            http_method_name: definition::http_method_name(method.http_method),
+            http_method_name: method.http_method.as_str(),
             request_body_struct: method.request_body_struct.as_deref(),
             request_body_direct_field: method.request_body_direct_field.as_deref(),
             request_body_direct_ty: method.request_body_direct_ty.as_deref(),

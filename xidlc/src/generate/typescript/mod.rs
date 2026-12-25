@@ -14,6 +14,7 @@ use xidl_parser::hir::ParserProperties;
 
 pub use render::{TypescriptRender, TypescriptRenderOutput, TypescriptRenderer};
 
+/// Generates TypeScript type definitions and Zod schemas from `spec`.
 pub fn generate(
     spec: hir::Specification,
     input_path: &Path,
@@ -41,14 +42,14 @@ pub fn generate(
 
 pub(crate) struct TypescriptCodegen;
 
-impl crate::jsonrpc::Codegen for TypescriptCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for TypescriptCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(hashmap! {
-            "enable_metadata" => true
+            crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }
 
@@ -57,9 +58,8 @@ impl crate::jsonrpc::Codegen for TypescriptCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         path: String,
         props: ::xidl_parser::hir::ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let hir = input_hir.try_into_rpc_hir()?;
         generate(hir, Path::new(&path), props)
-            .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
 }

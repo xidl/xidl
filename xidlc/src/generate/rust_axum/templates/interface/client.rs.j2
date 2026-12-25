@@ -1,4 +1,5 @@
 {% from "interface/client_decode.rs.j2" import build_client_auth %}
+{% from "interface/type_macros.rs.j2" import auth_type %}
 {% if doc %}{{ "/// " ~ (doc | join("\n/// ")) ~ "\n" }}{% endif %}pub struct {{ ident }}Client {
     client: ::xidl_rust_axum::Client,
 }
@@ -27,14 +28,14 @@ impl {{ ident }}Client {
     {% if has_interface_security %}
         pub fn with_auth(
             base_url: impl Into<String>,
-            auth: {{ interface_auth_ty }},
+            auth: {{ auth_type(interface_auth_kind) }},
         ) -> Self {
-            {% if interface_auth_ty == "xidl_rust_axum::ClientAuth" %}
+            {% if interface_auth_kind == "client" %}
                 Self {
                     client: ::xidl_rust_axum::Client::with_auth(base_url, auth),
                 }
             {% else %}
-                let client_auth = {{ build_client_auth(interface_auth_ty, "auth") }};
+                let client_auth = {{ build_client_auth(interface_auth_kind, "auth") }};
                 Self {
                     client: ::xidl_rust_axum::Client::with_auth(base_url, client_auth),
                 }
@@ -55,14 +56,14 @@ impl {{ ident }}Client {
         pub fn with_http_and_auth(
             base_url: impl Into<String>,
             http: ::xidl_rust_axum::reqwest::Client,
-            auth: {{ interface_auth_ty }},
+            auth: {{ auth_type(interface_auth_kind) }},
         ) -> Self {
-            {% if interface_auth_ty == "xidl_rust_axum::ClientAuth" %}
+            {% if interface_auth_kind == "client" %}
                 Self {
                     client: ::xidl_rust_axum::Client::with_http_and_auth(base_url, http, auth),
                 }
             {% else %}
-                let client_auth = {{ build_client_auth(interface_auth_ty, "auth") }};
+                let client_auth = {{ build_client_auth(interface_auth_kind, "auth") }};
                 Self {
                     client: ::xidl_rust_axum::Client::with_http_and_auth(base_url, http, client_auth),
                 }
@@ -71,14 +72,14 @@ impl {{ ident }}Client {
 
         pub fn with_auth_override(
             &self,
-            auth: Option<{{ interface_auth_ty }}>,
+            auth: Option<{{ auth_type(interface_auth_kind) }}>,
         ) -> Self {
-            {% if interface_auth_ty == "xidl_rust_axum::ClientAuth" %}
+            {% if interface_auth_kind == "client" %}
                 Self {
                     client: self.client.with_auth_override(auth),
                 }
             {% else %}
-                let client_auth = auth.map(|a| {{ build_client_auth(interface_auth_ty, "a") }});
+                let client_auth = auth.map(|a| {{ build_client_auth(interface_auth_kind, "a") }});
                 Self {
                     client: self.client.with_auth_override(client_auth),
                 }

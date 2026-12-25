@@ -11,21 +11,23 @@ impl BundleBackend {
     /// Executes the compiler driver for the request and maps errors.
     pub(crate) fn run(&self, spec: &GenerateSpec) -> Result<(), Error> {
         spec.validate()?;
-        let args = spec.target_options.iter().fold(
-            xidlc::driver::ArgsGenerate {
-                lang: spec.lang.clone(),
-                out_dir: spec.out_dir.to_string_lossy().into_owned(),
-                client: spec.client,
-                server: spec.server,
-                mock: spec.mock,
-                dry_run: false,
-                api_version: spec.api_version.clone(),
-                api_versions: spec.api_versions.clone(),
-                target_props: Default::default(),
-                files: spec.inputs.clone(),
-            },
-            |args, (key, value)| args.with_target_option(key.clone(), value.clone()),
-        );
+        let base_args = xidlc::driver::ArgsGenerate::new(
+            spec.canonical_lang(),
+            spec.out_dir.to_string_lossy().into_owned(),
+            spec.inputs.clone(),
+        )
+        .with_client(spec.client)
+        .with_server(spec.server)
+        .with_mock(spec.mock)
+        .with_dry_run(false)
+        .with_api_version(spec.api_version.clone())
+        .with_api_versions(spec.api_versions.clone());
+        let args = spec
+            .target_options
+            .iter()
+            .fold(base_args, |args, (key, value)| {
+                args.with_target_option(key.clone(), value.clone())
+            });
         xidlc::driver::Driver::run(args).map_err(Self::map_error)
     }
 

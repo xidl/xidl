@@ -9,6 +9,9 @@ macro_rules! content_types {
         }
 
         impl ContentType {
+            /// Every supported built-in HTTP union representation in declaration order.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
             /// The ordinary IDL declaration used to resolve HTTP discriminators.
             /// This declaration describes the shared runtime type, not a user model.
             pub const IDL: &'static str = concat!(

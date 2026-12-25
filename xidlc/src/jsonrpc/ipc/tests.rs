@@ -165,3 +165,9 @@ fn linter_accepts_ndjson_and_preserves_request_ids() -> Result<(), Box<dyn std::
     assert_eq!(serde_json::to_value(decoded)?, *finding);
     Ok(())
 }
+
+#[test]
+fn ipc_idl_contract_parses_cleanly() {
+    let source = include_str!("../ipc.idl");
+    xidl_parser::parser::parser_text(source).expect("ipc.idl must parse cleanly");
+}

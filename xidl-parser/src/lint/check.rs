@@ -89,14 +89,7 @@ impl<'a> Checker<'a> {
         };
         let name = match &annotation.name {
             AnnotationName::Builtin(name) => name.clone(),
-            AnnotationName::ScopedName(name) => {
-                let name: crate::hir::ScopedName = name.clone().into();
-                format!(
-                    "{}{}",
-                    if name.is_root { "::" } else { "" },
-                    name.name.join("::")
-                )
-            }
+            AnnotationName::ScopedName(name) => Self::format_scoped_name(name),
         };
         if AnnotationDefinition::is_passthrough(&name) {
             return;
@@ -149,6 +142,19 @@ impl<'a> Checker<'a> {
             return;
         }
         self.unknown(name, span);
+    }
+
+    fn format_scoped_name(name: &crate::typed_ast::ScopedName) -> String {
+        fn collect<'b>(parts: &mut Vec<&'b str>, value: &'b crate::typed_ast::ScopedName) {
+            if let Some(parent) = &value.scoped_name {
+                collect(parts, parent);
+            }
+            parts.push(&value.identifier.0);
+        }
+        let is_root = name.node_text.starts_with("::");
+        let mut parts = Vec::new();
+        collect(&mut parts, name);
+        format!("{}{}", if is_root { "::" } else { "" }, parts.join("::"))
     }
 
     fn declared_annotation(&self, name: &str) -> Option<&DeclaredAnnotation> {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::Error;
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 use axum::body::{self, Body};
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ async fn reader_reads_items_from_boxed_stream() {
     assert_eq!(reader.outcome(), Some(StreamOutcome::Cancelled));
 }
 
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 #[tokio::test]
 async fn bidi_server_stream_write_close_and_error_sender_follow_state() {
     let (in_tx, in_rx) = mpsc::channel(1);
@@ -58,15 +58,32 @@ async fn bidi_server_stream_write_close_and_error_sender_follow_state() {
     assert_eq!(err.code, 500);
 }
 
+#[cfg(feature = "ws-client")]
 #[tokio::test]
 async fn bidi_client_stream_write_read_close_and_cancel_follow_state() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct DropFlag(Arc<AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
     let (writer_tx, mut writer_rx) = mpsc::channel(1);
     let (reader_tx, reader_rx) = mpsc::channel(1);
+    let write_aborted = Arc::new(AtomicBool::new(false));
+    let read_aborted = Arc::new(AtomicBool::new(false));
+    let write_flag = DropFlag(Arc::clone(&write_aborted));
+    let read_flag = DropFlag(Arc::clone(&read_aborted));
     let write_task = tokio::spawn(async move {
-        tokio::task::yield_now().await;
+        let _flag = write_flag;
+        std::future::pending::<()>().await;
     });
     let read_task = tokio::spawn(async move {
-        tokio::task::yield_now().await;
+        let _flag = read_flag;
+        std::future::pending::<()>().await;
     });
     let mut stream = BidiClientStream {
         writer: Some(writer_tx),
@@ -88,7 +105,16 @@ async fn bidi_client_stream_write_read_close_and_cancel_follow_state() {
     let err = stream.write(Payload { value: 3 }).await.unwrap_err();
     assert_eq!(err.code, 500);
 
+    assert!(!write_aborted.load(Ordering::Acquire));
+    assert!(!read_aborted.load(Ordering::Acquire));
     stream.cancel();
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while !(write_aborted.load(Ordering::Acquire) && read_aborted.load(Ordering::Acquire)) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("cancel must abort both background tasks");
 }
 
 #[tokio::test]
@@ -103,18 +129,37 @@ async fn client_stream_writer_close_and_cancel_handle_state() {
     assert_eq!(rx.recv().await.unwrap().unwrap(), Payload { value: 7 });
     assert_eq!(writer.close().await.unwrap(), Payload { value: 42 });
 
-    let (tx, _rx) = mpsc::channel(1);
+    let (tx, mut rx) = mpsc::channel(1);
+    let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel();
+    struct DropSignal(Option<tokio::sync::oneshot::Sender<()>>);
+    impl Drop for DropSignal {
+        fn drop(&mut self) {
+            if let Some(tx) = self.0.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+    let guard = DropSignal(Some(dropped_tx));
     let writer = ClientStreamWriter::<Payload, Payload>::new(
         tx,
         tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let _guard = guard;
+            std::future::pending::<()>().await;
             Ok::<_, Error>(Payload { value: 0 })
         }),
     );
     writer.cancel().await.unwrap();
+    assert!(
+        rx.recv().await.is_none(),
+        "cancel must close outbound channel"
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(1), dropped_rx)
+        .await
+        .expect("cancel must abort response task")
+        .expect("drop signal must fire");
 }
 
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 #[tokio::test]
 async fn sse_response_stops_after_the_error_without_completing() {
     let response = sse_response(boxed_sse(stream::iter(vec![
@@ -133,7 +178,7 @@ async fn sse_response_stops_after_the_error_without_completing() {
     assert!(!text.contains("event: complete"));
 }
 
-#[cfg(feature = "server")]
+#[cfg(feature = "router")]
 #[tokio::test]
 async fn decode_ndjson_body_decodes_valid_and_invalid_lines() {
     let body = Body::from("{\"t\":\"next\",\"data\":{\"value\":1}}\nnot-json\n");
@@ -142,8 +187,10 @@ async fn decode_ndjson_body_decodes_valid_and_invalid_lines() {
     assert_eq!(stream.next().await.unwrap().unwrap(), Payload { value: 1 });
     let err = stream.next().await.unwrap().unwrap_err();
     assert_eq!(err.code, 400);
+    assert!(err.message.starts_with("NDJSON frame:"), "{}", err.message);
 }
 
+#[cfg(feature = "client")]
 #[test]
 fn sse_decode_state_ignores_comments_and_decodes_terminal_payloads() {
     let mut state = SseDecodeState::default();
@@ -203,28 +250,45 @@ async fn decode_ndjson_reader_surfaces_io_errors() {
     let mut stream = decode_ndjson_reader::<Payload, _>(BrokenReader);
     let err = stream.next().await.unwrap().unwrap_err();
     assert_eq!(err.code, 400);
+    assert!(
+        err.message.starts_with("NDJSON transport:") && err.message.contains("broken reader"),
+        "expected transport IO error, got: {}",
+        err.message
+    );
     assert!(stream.next().await.is_none());
 }
 
-#[test]
-fn open_bidi_client_rejects_invalid_urls_before_connecting() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let err = match runtime.block_on(open_bidi_client::<Payload, Payload>("not a url")) {
+#[cfg(feature = "ws-client")]
+#[tokio::test]
+async fn open_bidi_client_rejects_invalid_urls_before_connecting() {
+    let err = match open_bidi_client::<Payload, Payload>("not a url").await {
         Err(err) => err,
         Ok(_) => panic!("expected invalid url error"),
     };
     assert_eq!(err.code, 500);
+    assert!(
+        err.message.contains("invalid uri character"),
+        "expected URI parse error, got: {}",
+        err.message
+    );
 }
 
-#[test]
-fn open_bidi_client_with_headers_rejects_invalid_urls_before_connecting() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let err = match runtime.block_on(open_bidi_client_with_headers::<Payload, Payload>(
+#[cfg(feature = "ws-client")]
+#[tokio::test]
+async fn open_bidi_client_with_headers_rejects_invalid_urls_before_connecting() {
+    let err = match open_bidi_client_with_headers::<Payload, Payload>(
         "not a url",
         http::HeaderMap::new(),
-    )) {
+    )
+    .await
+    {
         Err(err) => err,
         Ok(_) => panic!("expected invalid url error"),
     };
     assert_eq!(err.code, 500);
+    assert!(
+        err.message.contains("invalid uri character"),
+        "expected URI parse error, got: {}",
+        err.message
+    );
 }

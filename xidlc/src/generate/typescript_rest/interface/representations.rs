@@ -1,11 +1,7 @@
 use super::super::model::TsRepresentationContext;
-use crate::generate::typescript::definition::TypeRefTarget;
-use crate::generate::typescript::definition::contexts::{
-    FieldTypeContext, ParamDeclContext, TsType, ZodSchema,
-};
-use crate::generate::typescript::definition::type_expr::{
-    ts_type_for_type_spec, zod_schema_for_type_spec_with_prefix,
-};
+use super::super::types::{ParamDeclContext, RestNames, RestZodSchema};
+use crate::generate::typescript::definition::contexts::{FieldTypeContext, TsType};
+use crate::generate::typescript::definition::names::ts_prop_name;
 use xidl_parser::rest_hir::HttpOperation;
 
 impl TsRepresentationContext {
@@ -17,23 +13,17 @@ impl TsRepresentationContext {
             .map(|repr| TsRepresentationContext {
                 kind: repr.content_type.idl_name().to_string(),
                 content_type: repr.content_type.as_str().to_string(),
-                value_ty: ts_type_for_type_spec(&repr.ty, module_path, TypeRefTarget::Client),
+                value_ty: RestNames::client_ts_type(&repr.ty, module_path),
                 schema: if repr.is_byte {
-                    ZodSchema::ByteBuffer {
-                        maximum: match &repr.ty {
-                            xidl_parser::hir::TypeSpec::SequenceType(sequence) => sequence
-                                .len
-                                .as_ref()
-                                .and_then(|bound| xidl_parser::hir::const_expr_to_i64(&bound.0)),
-                            _ => None,
-                        },
-                    }
+                    RestZodSchema::byte_buffer(match &repr.ty {
+                        xidl_parser::hir::TypeSpec::SequenceType(sequence) => sequence
+                            .len
+                            .as_ref()
+                            .and_then(|bound| xidl_parser::hir::const_expr_to_i64(&bound.0)),
+                        _ => None,
+                    })
                 } else {
-                    zod_schema_for_type_spec_with_prefix(
-                        &repr.ty,
-                        module_path,
-                        Some("ifaceSchemas.models"),
-                    )
+                    RestZodSchema::strict(&repr.ty, module_path, "ifaceSchemas.models")
                 },
                 is_byte: repr.is_byte,
             })
@@ -46,32 +36,26 @@ impl TsRepresentationContext {
         response_fields: &[ParamDeclContext],
     ) -> Option<TsType> {
         (!representations.is_empty()).then(|| {
-            let metadata_fields: Vec<FieldTypeContext> =
-                op.http
-                    .response
-                    .header
-                    .iter()
-                    .chain(&op.http.response.cookie)
-                    .filter_map(|binding| match &binding.source {
-                        xidl_parser::rest_hir::HttpOutputSource::Param { name } => {
-                            Some(FieldTypeContext {
-                                prop: name.clone(),
-                                ty: ts_type_for_type_spec(
-                                    &binding.ty,
-                                    module_path,
-                                    TypeRefTarget::Client,
-                                ),
-                                optional: response_fields.iter().any(|field| {
-                                    field.prop
-                            == crate::generate::typescript::definition::names::ts_prop_name(name)
-                            && field.optional
-                                }),
-                                doc: Vec::new(),
-                            })
-                        }
-                        xidl_parser::rest_hir::HttpOutputSource::ReturnValue => None,
-                    })
-                    .collect();
+            let metadata_fields: Vec<FieldTypeContext> = op
+                .http
+                .response
+                .header
+                .iter()
+                .chain(&op.http.response.cookie)
+                .filter_map(|binding| match &binding.source {
+                    xidl_parser::rest_hir::HttpOutputSource::Param { name } => {
+                        Some(FieldTypeContext {
+                            prop: name.clone(),
+                            ty: RestNames::client_ts_type(&binding.ty, module_path),
+                            optional: response_fields
+                                .iter()
+                                .any(|field| field.prop == ts_prop_name(name) && field.optional),
+                            doc: Vec::new(),
+                        })
+                    }
+                    xidl_parser::rest_hir::HttpOutputSource::ReturnValue => None,
+                })
+                .collect();
             TsType::Union(
                 representations
                     .iter()

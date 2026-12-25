@@ -42,10 +42,10 @@ pub enum FormalParameterType {
     SimpleTypeSpec(SimpleTypeSpec),
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for FormalParameterType {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for FormalParameterType {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -54,18 +54,18 @@ impl<'a> crate::parser::FromTreeSitter<'a> for FormalParameterType {
         for ch in node.children(&mut node.walk()) {
             match ch.kind_id() {
                 xidl_parser_derive::node_id!("const_type") => {
-                    return Ok(Self::ConstType(crate::parser::FromTreeSitter::from_node(
-                        ch, ctx,
-                    )?));
+                    return Ok(Self::ConstType(
+                        crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?,
+                    ));
                 }
                 xidl_parser_derive::node_id!("sequence_type") => {
                     return Ok(Self::SequenceType(
-                        crate::parser::FromTreeSitter::from_node(ch, ctx)?,
+                        crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?,
                     ));
                 }
                 xidl_parser_derive::node_id!("simple_type_spec") => {
                     return Ok(Self::SimpleTypeSpec(
-                        crate::parser::FromTreeSitter::from_node(ch, ctx)?,
+                        crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?,
                     ));
                 }
                 _ => {}

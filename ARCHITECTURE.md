@@ -86,9 +86,12 @@ and prevents language-specific divergence.
 
 - `xidlc` uses a plugin architecture.
 - Built-in generators and external generators follow the same driver model.
-- Generator stages share the `Codegen` contract defined in
-  `xidlc/src/jsonrpc/ipc.idl` (built-ins implement it in-process; external
-  plugins speak a small NDJSON stdio protocol).
+- Built-in generators implement the in-process `BuiltinCodegen` trait
+  (instantiated by `BuiltinRegistry` in `xidlc/src/generate/`) so typed compiler
+  errors are preserved with no serialization overhead; external `xidl-<lang>`
+  plugins speak the NDJSON stdio `Codegen` contract defined in
+  `xidlc/src/jsonrpc/ipc.idl`. Both exchange the same `CodegenInput` and
+  `Artifact` types behind `CodegenSession`.
 - External generators replace the rendering stage, not parsing or HIR creation.
 
 ### 7. Tests protect semantics, not just code paths
@@ -122,8 +125,9 @@ The normal generation path is:
 2. Build `typed_ast`.
 3. Lower `typed_ast` into `hir`.
 4. Start a generator session in `xidlc`.
-5. Run a built-in generator (direct call) or an external plugin (NDJSON stdio
-   RPC) through the same `Codegen` contract.
+5. Run a built-in generator (in-process `BuiltinCodegen` via `BuiltinRegistry`)
+   or an external plugin (NDJSON stdio `Codegen` RPC) through the same
+   `CodegenSession` abstraction.
 6. Either emit files directly, or emit another intermediate artifact and
    continue the pipeline.
 7. Write the final artifacts to disk.
@@ -131,8 +135,8 @@ The normal generation path is:
 The driver in `xidlc/src/driver/generate.rs` makes this explicit:
 
 - generation starts from IDL text
-- the initial stage is `hir`, which compiles the source once and emits a typed
-  projection
+- the initial frontend stages live in `xidlc/src/driver/frontend/` (`HirGen`,
+  `TypedAstGen`), which compile the source once and emit a typed projection
 - stage inputs are `CodegenInput::{RpcHir, RestHir, JsonRpcHir, Compilation}`
 - stage outputs are `Artifact::{Hir, RestHir, JsonRpcHir, File}`
 - the driver recursively expands semantic artifacts until only files remain
@@ -183,37 +187,53 @@ The built-in target set is:
 - Go: `go`, `go-rest`
 - Specifications: `openapi`, `openrpc`
 
-The driver also exposes the internal IR and inspection stages `hir`, `rest-hir`,
-`jsonrpc-hir`, `typed-ast`, and `version-map`. External plugins such as
-`xidl-http-docs` live outside this workspace in `xidl/xidl-community`.
+The compiler frontend (`xidlc/src/driver/frontend/`) also exposes the internal
+IR and inspection stages `hir`, `rest-hir`, `jsonrpc-hir`, `typed-ast`, and
+`version-map` through `HirGen`, `TypedAstGen`, and `FrontendStage`. External
+plugins such as `xidl-http-docs` live outside this workspace in
+`xidl/xidl-community`.
 
-Target names and aliases are resolved by `Plugin` in
-`xidlc/src/driver/lang/mod.rs`; the CLI exposes the user-facing targets and
-passes unrecognized names through as external `xidl-<lang>` plugins.
+Target names, aliases, and shared property keys are resolved by `Plugin` in
+`xidlc/src/targets/`; the CLI exposes the user-facing targets and passes
+unrecognized names through as external `xidl-<lang>` plugins.
 
 ## Diagnostics and Compilation Pipeline
 
-`xidl-parser` separates syntax, AST, HIR, and protocol validation into layered
-passes coordinated by `xidl-parser/src/pipeline/`:
+`xidl-parser` enforces a strictly acyclic module DAG coordinated by
+`xidl-parser/src/pipeline/`:
+
+```text
+annotations -> diagnostic -> error -> typed_ast -> parser -> hir -> semantic -> versioning -> rest_hir / jsonrpc_hir -> lint -> pipeline
+```
 
 - `xidl-parser/src/annotations/` owns the pure built-in annotation vocabulary:
   `Site`, `ArgumentShape`, `AnnotationDefinition`, `AnnotationKind`, and
   `BUILTIN_ANNOTATIONS`. It has no dependency on parsing, AST, diagnostics, HIR,
   or lint code, so low-level parser modules and semantic projections share one
   vocabulary without importing the lint layer.
-- `xidl-parser/src/diagnostic/` defines `Diagnostic`, `DiagnosticCode`,
-  `Severity`, `DiagnosticBag`, `SyntaxPass`, `AstDiagnosticPass`, and
-  `HirDiagnosticPass`.
-- `xidl-parser/src/lint/` consumes the shared vocabulary to diagnose annotation
-  names, placement, and arguments. Its existing public paths, including
-  `xidl_parser::lint::BUILTIN_ANNOTATIONS`, remain available through re-exports.
-- `xidl-parser/src/parser/` runs `SyntaxPass` on the parsed tree-sitter tree so
-  syntax diagnostics are collected without a redundant parse pass.
-- `xidl-parser/src/pipeline/` orchestrates single-pass compilation from IDL
-  source to `ProjectedHir` (`Rpc`, `Http`, `JsonRpc`) and `VersionMap`, keeping
-  `hir`, `rest_hir`, and `jsonrpc_hir` free of cyclic dependencies.
+- `xidl-parser/src/diagnostic/` defines the pure diagnostic data types:
+  `Diagnostic`, `DiagnosticCode`, `Severity`, and `DiagnosticBag`.
+- `xidl-parser/src/error/` owns `ParseError`, `ParserResult`, and
+  `VersioningError`.
+- `xidl-parser/src/typed_ast/` defines the syntax-shaped typed AST alongside
+  `FromTreeSitter` and `ParseContext`.
+- `xidl-parser/src/parser/` parses tree-sitter trees, resolves `#include`
+  directives, and owns `SyntaxPass` so syntax diagnostics are collected without
+  a redundant parse pass.
+- `xidl-parser/src/hir/`, `semantic/`, `versioning/`, `rest_hir/`, and
+  `jsonrpc_hir/` perform semantic lowering, validation, API version projection,
+  and shared HTTP / JSON-RPC projections, reusing HTTP protocol primitives from
+  `crates/xidl-http/`.
+- `xidl-parser/src/lint/` runs `AnnotationLintPass` purely over `typed_ast`
+  using the shared vocabulary to diagnose annotation names, placement, and
+  arguments (re-exporting `xidl_parser::lint::BUILTIN_ANNOTATIONS`).
+- `xidl-parser/src/pipeline/` owns `AstDiagnosticPass` and `HirDiagnosticPass`
+  and orchestrates single-pass compilation from IDL source to `ProjectedHir`
+  (`Rpc`, `Http`, `JsonRpc`) and `VersionMap`, keeping every lower layer free of
+  cyclic dependencies.
 - `xidlc/src/diagnostic/` renders diagnostics uniformly across `gen`, `fmt`, and
-  `lint`.
+  `lint`, keeping `DiagnosticError` feature-independent while gating terminal
+  `miette` rendering behind the `cli` feature.
 
 ## API Versioning Flow
 
@@ -412,45 +432,71 @@ Important subtrees:
 
 - `xidl-parser/src/annotations/`: pure built-in annotation vocabulary shared by
   parsing, lint, semantic analysis, and protocol projections
-- `xidl-parser/src/diagnostic/`: unified diagnostics and syntax/AST/HIR pass
-  traits
-- `xidl-parser/src/typed_ast/`: syntax-shaped typed AST
+- `xidl-parser/src/diagnostic/`: pure diagnostic data types (`Diagnostic`,
+  `DiagnosticCode`, `Severity`, `DiagnosticBag`)
+- `xidl-parser/src/error/`: `ParseError`, `ParserResult`, and `VersioningError`
+- `xidl-parser/src/typed_ast/`: syntax-shaped typed AST, `FromTreeSitter`, and
+  `ParseContext`
+- `xidl-parser/src/parser/`: tree-sitter entry points, include resolution, and
+  `SyntaxPass`
 - `xidl-parser/src/hir/`: semantic HIR and shared annotation helpers
 - `xidl-parser/src/semantic/`: constant, bound, inheritance, recursion, and
   union analyses
-- `xidl-parser/src/rest_hir/`: shared HTTP semantic projection
-- `xidl-parser/src/jsonrpc_hir/`: shared JSON-RPC semantic projection
 - `xidl-parser/src/versioning/`: `@version` timeline, lifecycle validation,
   per-version projection, and version-map facts
-- `xidl-parser/src/pipeline/`: unidirectional compilation orchestration
+- `xidl-parser/src/rest_hir/`: shared HTTP semantic projection built on
+  `crates/xidl-http/`
+- `xidl-parser/src/jsonrpc_hir/`: shared JSON-RPC semantic projection
+- `xidl-parser/src/lint/`: pure `AnnotationLintPass` over `typed_ast`
+- `xidl-parser/src/pipeline/`: `AstDiagnosticPass`, `HirDiagnosticPass`, and
+  unidirectional compilation orchestration
 - `xidl-parser/tests/`: parser and lowering tests
 
 ### Compiler Driver and Built-In Generators
 
+`xidlc/` keeps a strictly acyclic top-level module layout:
+
+```text
+targets -> error -> diagnostic -> jsonrpc -> driver/frontend/ -> generate/ -> cli
+```
+
 - `xidlc/`
-  - owns the CLI (`gen`, `lint`, `fmt`, `import`, `version diff/lock/check`)
-  - owns diagnostics presentation
+  - owns built-in target descriptors and property keys (`targets/`)
+  - owns typed compiler errors (`error.rs`) and feature-independent diagnostics
+    (`diagnostic/`)
+  - owns the external plugin RPC contract and shared artifact types (`jsonrpc/`)
   - owns library discovery, input expansion, dependency mounts, and compiler
     checks (`library/`)
   - owns the unit import graph (`units/`)
-  - owns the generation driver (unit-scoped and `CompilationInput`
-    whole-compilation scope)
-  - owns built-in generators under `generate/`
-  - owns the plugin RPC contract (`jsonrpc/`)
+  - owns the generation and lint driver, including compiler frontend stages
+    (`driver/frontend/`) and unit/compilation orchestration (`driver/`)
+  - owns built-in in-process `BuiltinCodegen` backends and `BuiltinRegistry`
+    under `generate/`
+  - owns the CLI (`gen`, `lint`, `fmt`, `import`, `version diff/lock/check`)
+    under `cli/` with typed `CliError` exit mapping
 
 Important subtrees:
 
-- `xidlc/src/driver/`: language resolution, generator orchestration, staging,
-  compilation output
+- `xidlc/src/targets/`: `Plugin` target/alias resolution, shared property key
+  constants, `TemplateProperties`, and OpenAPI filename conventions
+- `xidlc/src/error.rs` and `xidlc/src/diagnostic/`: typed `IdlcError` and
+  `DiagnosticError`, with CLI-only `MietteDiagnostic` terminal rendering
+- `xidlc/src/jsonrpc/`: shared `Artifact` / `CodegenInput` / `CompilationInput`
+  types and external NDJSON stdio `Codegen` / `Linter` RPC (`ipc.idl`)
+- `xidlc/src/driver/`: generator and lint orchestration, session pooling,
+  compilation output, and `driver/frontend/` (`HirGen`, `TypedAstGen`,
+  `FrontendStage`)
 - `xidlc/src/library/`: `xidl.toml` discovery and loading, input expansion,
   dependency fetch/mount, and compiler-range checks
 - `xidlc/src/units/`: multi-file `import` graph built once per run, with
   resolved sources, imports, cross-unit references, and interface facts; each
   reached unit is generated once even when several importers reference it
-- `xidlc/src/generate/`: built-in target generators and shared render helpers
-- `xidlc/src/jsonrpc/ipc.idl`: generator IPC contract
+- `xidlc/src/generate/`: built-in `BuiltinCodegen` backends, `BuiltinRegistry`,
+  and shared render helpers
+- `xidlc/src/openapi/`: OpenAPI document model (gated behind `gen-openapi`)
 - `xidlc/src/version_diff/` and `xidlc/src/version_lock/`: contract diffing and
   frozen-version lock checks
+- `xidlc/src/cli/`: command-line parsing, toolchain delegation, and exit codes
 - `xidlc/tests/`: codegen snapshot and integration tests
 
 ### Library Manifests
@@ -467,13 +513,20 @@ reparsing.
 
 ### Runtime and Support Crates
 
-- `xidl-build/`: `build.rs` integration for generation during Cargo builds
-- `crates/xidl-http/`: shared HTTP protocol types for compilers and runtimes
+- `crates/xidl-http/`: zero-runtime shared HTTP protocol definitions
+  (`ContentType`, `HttpMethod`, `ParameterLocation`, MIME constants, deprecation
+  header constants, `EXCEPTION_STATUS_RANGE`, and `canonical_media_type`) shared
+  by `xidl-parser`, `xidlc`, and `crates/xidl-rust-axum` with no parser,
+  network, or async runtime dependencies
+- `xidl-build/`: `build.rs` integration supporting default CLI mode (no compiler
+  dependency) and optional `bundle` mode (in-process `xidlc::driver::Driver`),
+  with canonical target and alias resolution shared across both backends
 - `crates/xidl-jsonrpc/`: runtime and transport support for generated JSON-RPC
   clients and servers (not used by the xidlc compiler itself)
 - `crates/xidl-rust/`: core runtime bounded container and string types shared by
   plain Rust, Axum, and JSON-RPC generated code
-- `crates/xidl-rust-axum/`: runtime support for generated Rust Axum code
+- `crates/xidl-rust-axum/`: runtime support for generated Rust Axum code built
+  on `crates/xidl-http/`
 
 These crates exist to support generated code, documentation plugins, and
 transport/runtime behavior. They are not alternate compilers.
@@ -590,7 +643,9 @@ Examples of this pattern appear throughout `xidlc/src/generate/`:
 - Rust, Rust Axum, Rust JSON-RPC, Go, Go REST, TypeScript, and TypeScript REST
   define renderers around `minijinja`
 - templates are embedded with `include_dir` and loaded by template name
-- generator properties are exposed to templates through the `opt` global
+- generator properties are exposed to templates through the `opt` global after
+  `TemplateProperties::sanitize` strips compiler-internal keys (`idl`,
+  `target_lang`, `xidl_mounts`)
 - formatting helpers are added as Jinja filters/functions where needed
 
 ### Template responsibilities
@@ -614,18 +669,19 @@ should prepare a better context first.
 
 ## Plugin Architecture
 
-`xidlc` treats generators as uniform codegen stages behind the `Codegen`
-contract.
+`xidlc` treats generators as uniform codegen stages exchanging typed
+`CodegenInput` and `Artifact` values.
 
 Stable properties of the plugin model:
 
-- generator selection happens in the driver
-- built-ins implement `Codegen` and are called directly in-process; no transport
-  is created for them
-- external plugins are started as `xidl-<lang>` child processes
-- both expose the same methods from `xidlc/src/jsonrpc/ipc.idl`:
-  `get_engine_version`, `get_properties`, and `generate`
-- built-ins use direct trait calls; external plugins use NDJSON over stdio
+- generator selection happens in the driver via `Plugin` (`xidlc/src/targets/`)
+- built-in backends implement the in-process `BuiltinCodegen` trait (preserving
+  typed `IdlcError` failures with no transport) and are created through
+  `BuiltinRegistry` in `xidlc/src/generate/`
+- external plugins are started as `xidl-<lang>` child processes speaking the
+  NDJSON stdio `Codegen` contract from `xidlc/src/jsonrpc/ipc.idl`
+- both expose the same operations: `get_engine_version`, `get_properties`, and
+  `generate`
 - artifacts are passed forward as `Hir`, `RestHir`, `JsonRpcHir`, or `File`
 
 This means a plugin can:
@@ -639,13 +695,13 @@ isolated monoliths.
 
 ### Session model
 
-`CodegenSession` is the driver's single handle for one generator stage
-invocation.
+`CodegenSession` (`xidlc/src/driver/generate_session/`) is the driver's single
+handle for one generator stage invocation.
 
-- built-in generators are hosted in-process and called directly through the
-  `Codegen` trait (no transport)
+- built-in generators are hosted in-process and called directly through
+  `BuiltinCodegen` (no transport)
 - external plugins are started as child processes such as `xidl-<lang>` and
-  speak newline-delimited JSON request/response on stdio
+  speak newline-delimited JSON request/response on stdio (`Codegen`)
 - both kinds of generators are wrapped as the same `CodegenSession` from the
   driver's point of view
 - version compatibility is checked through `get_engine_version()`

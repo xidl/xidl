@@ -1,7 +1,7 @@
 //! Shared plugin discovery and compiler compatibility checks.
 
 use crate::error::{IdlcError, IdlcResult};
-use crate::jsonrpc::{PluginClient, RpcError};
+use crate::jsonrpc::PluginClient;
 use semver::{Version, VersionReq};
 
 pub(super) fn spawn_plugin(name: &str) -> IdlcResult<PluginClient> {
@@ -27,8 +27,8 @@ pub(super) fn spawn_plugin_at(
     })
 }
 
-pub(super) fn verify_engine_version(requirement: Result<String, RpcError>) -> IdlcResult<()> {
-    let engine_req = requirement.map_err(|err| IdlcError::rpc(err.to_string()))?;
+pub(super) fn verify_engine_version(requirement: IdlcResult<String>) -> IdlcResult<()> {
+    let engine_req = requirement?;
     let req = VersionReq::parse(&engine_req).map_err(|err| {
         IdlcError::rpc(format!(
             "invalid engine version requirement \"{engine_req}\": {err}"

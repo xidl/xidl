@@ -9,15 +9,12 @@ use crate::generate::rust_axum::interface::{
     interface_method_flags::MethodFlags,
     interface_method_params::{MethodParamInput, MethodParams, collect_method_params},
     interface_method_support::{
-        RequestPayloadTypeInput, StreamingConstraintInput, ensure_streaming_constraints,
-        method_struct_prefix, op_decode_expr, op_encode_expr, op_return_ty, request_payload_ty,
-        response_ty,
+        RequestPayloadKindInput, ReturnTransportContext, StreamingConstraintInput,
+        ensure_streaming_constraints, method_struct_prefix, response_ty,
     },
 };
-use crate::generate::rust_axum::transport::{
-    TransportDirection, TransportTracker, decode_expr, encode_expr,
-};
-use xidl_parser::hir;
+use crate::generate::rust_axum::transport::TransportTracker;
+use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
 use xidl_parser::rest_hir::{
     HttpOperation, HttpRequestBodyShape, HttpResponseBodyShape, HttpStreamPayloadCodec,
     semantics::HttpStreamKind,
@@ -30,6 +27,15 @@ pub(crate) fn render_op_from_http(
     transport: &mut TransportTracker,
 ) -> IdlcResult<MethodContext> {
     let op_name = &http_op.meta.name;
+    validate_rest_stream_target(
+        http_op,
+        RestStreamSupport {
+            target: "rust-axum",
+            supports_bidi: true,
+            requires_json_websocket: false,
+            supports_raw_upgrade: true,
+        },
+    )?;
     let stream = http_op.meta.stream;
     let is_server_stream = matches!(stream.kind, Some(HttpStreamKind::Server));
     let is_client_stream = matches!(stream.kind, Some(HttpStreamKind::Client));
@@ -57,19 +63,11 @@ pub(crate) fn render_op_from_http(
         )));
     }
 
-    let return_type = http_op.signature.return_type.as_ref();
-    let ret = op_return_ty(return_type, env)?;
-    let ret_in_ty = match return_type {
-        None => "()".to_string(),
-        Some(ty) => transport.map_type(ty, TransportDirection::In, env.scope())?,
-    };
-    let ret_out_ty = match return_type {
-        None => "()".to_string(),
-        Some(ty) => transport.map_type(ty, TransportDirection::Out, env.scope())?,
-    };
-    let ret_in_expr = op_decode_expr(return_type, env)?;
-    let ret_out_expr = op_encode_expr(return_type, env)?;
-    let return_is_unit = return_type.is_none();
+    let ret_ctx = ReturnTransportContext::for_operation(
+        http_op.signature.return_type.as_ref(),
+        env,
+        transport,
+    )?;
 
     let paths = http_op
         .meta
@@ -103,19 +101,10 @@ pub(crate) fn render_op_from_http(
 
     let method = http_op.meta.method;
     let method_name = rust_ident(op_name);
-    let has_auth = security.has_basic_auth
-        || security.has_bearer_auth
-        || !security.api_key_requirements.is_empty();
+    let has_auth = security.has_auth();
     let auth_in_request_struct = has_auth && !(is_client_stream || is_bidi_stream);
-    let auth_wrapper_struct = has_auth
-        .then(|| {
-            if is_client_stream || is_bidi_stream {
-                Some(format!("{struct_prefix}AuthRequest"))
-            } else {
-                None
-            }
-        })
-        .flatten();
+    let auth_wrapper_struct = (has_auth && (is_client_stream || is_bidi_stream))
+        .then(|| format!("{struct_prefix}AuthRequest"));
 
     let has_inputs = !http_op.http.request.path.is_empty()
         || !http_op.http.request.query.is_empty()
@@ -136,12 +125,8 @@ pub(crate) fn render_op_from_http(
 
     // Bidi stream items are body-only so handshake params never leak into TIn.
     // Server/client streams keep the full request struct (path/query/body/auth).
-    let request_ty = if is_bidi_stream {
-        if params.body_params.is_empty() {
-            "()".to_string()
-        } else {
-            request_struct.clone().unwrap_or_else(|| "()".to_string())
-        }
+    let request_ty = if is_bidi_stream && params.body_params.is_empty() {
+        "()".to_string()
     } else {
         request_struct.clone().unwrap_or_else(|| "()".to_string())
     };
@@ -176,35 +161,23 @@ pub(crate) fn render_op_from_http(
         }
     );
 
-    let response_ty_str = response_ty(http_op, &struct_prefix, &ret);
-    let request_payload_ty = request_payload_ty(RequestPayloadTypeInput {
-        request_ty: &request_ty,
-        auth_wrapper_struct: &auth_wrapper_struct,
+    let request_payload_kind = RequestPayloadKindInput {
+        has_auth_wrapper: auth_wrapper_struct.is_some(),
         is_client_stream,
         is_bidi_stream,
         is_byte_stream,
-        response_ty: &response_ty_str,
-    });
+    }
+    .kind();
 
-    let mut auth_param = None;
-    let mut auth_param_ty = String::new();
-    let mut params_list = if is_client_stream {
+    let params_list = if is_client_stream {
         handshake_params.clone()
     } else {
         params.params.clone()
     };
-    let mut server_params = params.server_params.clone();
+    let auth_param = (security.auth_source_method && has_auth).then(|| "xidl_auth".to_string());
     let mut server_param_names = params.server_param_names.clone();
-    if security.auth_source_method && has_auth {
-        let name = "xidl_auth".to_string();
-        params_list.push(format!("{name}: {}", security.auth_ty));
-        auth_param = Some(name);
-        auth_param_ty = security.auth_ty.clone();
-    }
     if !is_client_stream && !is_bidi_stream && has_auth {
-        let name = "xidl_auth".to_string();
-        server_params.push(format!("{name}: {}", security.auth_ty));
-        server_param_names.push(name);
+        server_param_names.push("xidl_auth".to_string());
     }
 
     let out_params_count = http_op
@@ -244,41 +217,13 @@ pub(crate) fn render_op_from_http(
     } else {
         None
     };
-    let response_ty_str = response_ty(http_op, &struct_prefix, &ret);
+    let response_ty_str = response_ty(http_op, &struct_prefix, &ret_ctx.ret);
 
     let raises = RaisesContext::for_operation(http_op, env, transport)?;
-    let error_ty = if http_op.meta.raises.is_empty() {
-        None
-    } else {
-        Some(format!("{struct_prefix}Error"))
-    };
-    let representations: Vec<RepresentationContext> = http_op
-        .http
-        .response
-        .representations
-        .iter()
-        .map(|repr| {
-            Ok(RepresentationContext {
-                variant: repr.content_type.idl_name().to_string(),
-                content_type: repr.content_type.as_str().to_string(),
-                ty: env.axum_type(&repr.ty)?,
-                wire_ty: transport.map_type(&repr.ty, TransportDirection::Out, env.scope())?,
-                encode_expr: encode_expr("payload", &repr.ty, env.scope())?,
-                decode_expr: decode_expr("payload", &repr.ty, env.scope())?,
-
-                is_byte: repr.is_byte,
-                is_bounded_sequence: matches!(&repr.ty, hir::TypeSpec::SequenceType(sequence) if sequence.len.is_some()),
-            })
-        })
-        .collect::<IdlcResult<_>>()?;
-    let response_union = if representations.is_empty() {
-        String::new()
-    } else {
-        match http_op.signature.return_type.as_ref() {
-            Some(hir::TypeSpec::ScopedName(scoped)) => env.render_scoped_name(scoped),
-            _ => String::new(),
-        }
-    };
+    let error_ty = (!http_op.meta.raises.is_empty()).then(|| format!("{struct_prefix}Error"));
+    let representations = RepresentationContext::for_operation(http_op, env, transport)?;
+    let union_accept = RepresentationContext::accept_header(&representations);
+    let response_union = RepresentationContext::response_union(&representations, http_op, env);
 
     Ok(MethodContext {
         doc: MethodContext::documentation(http_op),
@@ -294,9 +239,9 @@ pub(crate) fn render_op_from_http(
         raises_deprecated: raises.iter().any(|raise| raise.deprecated),
         params: params_list,
         param_names: params.param_names,
-        server_params,
+        server_params: params.server_params,
         server_param_names,
-        ret,
+        ret: ret_ctx.ret,
         response_ty: response_ty_str,
         request_body_flatten,
         response_body_is_value,
@@ -313,7 +258,7 @@ pub(crate) fn render_op_from_http(
         cookie_params: params.cookie_params,
         body_params: params.body_params,
         request_ty: request_ty.clone(),
-        request_payload_ty,
+        request_payload_kind,
         request_struct,
         auth_wrapper_struct,
         auth_in_request_struct,
@@ -323,8 +268,7 @@ pub(crate) fn render_op_from_http(
         auth_source_interface: security.auth_source_interface,
         auth_source_method: security.auth_source_method,
         auth_param,
-        auth_param_ty,
-        auth_ty: security.auth_ty,
+        auth_kind: security.auth_kind,
         basic_auth_realm: if security.has_basic_auth {
             http_op.meta.basic_auth_realm.clone().unwrap_or(method_name)
         } else {
@@ -338,7 +282,7 @@ pub(crate) fn render_op_from_http(
         response_cookie_params: params.response_cookie_params,
         response_include_return,
         response_is_empty,
-        return_is_unit,
+        return_is_unit: ret_ctx.return_is_unit,
         is_server_stream,
         is_client_stream,
         is_bidi_stream,
@@ -352,10 +296,13 @@ pub(crate) fn render_op_from_http(
         handshake_params,
         handshake_param_names,
         request_item_ty: request_ty,
-        ret_in_ty,
-        ret_out_ty,
-        ret_in_expr,
-        ret_out_expr,
+        ret_in_ty: ret_ctx.ret_in_ty,
+        ret_out_ty: ret_ctx.ret_out_ty,
+        ret_in_expr: ret_ctx.ret_in_expr,
+        ret_out_expr: ret_ctx.ret_out_expr,
+        ret_field_out_expr: ret_ctx.ret_field_out_expr,
+        ret_value_in_expr: ret_ctx.ret_value_in_expr,
+        ret_field_in_expr: ret_ctx.ret_field_in_expr,
         request_content_type: http_op
             .http
             .request
@@ -373,17 +320,7 @@ pub(crate) fn render_op_from_http(
         response_status: http_op.http.response.status.clone(),
         raises,
         error_ty,
-        union_accept: if representations.is_empty() {
-            None
-        } else {
-            Some(
-                representations
-                    .iter()
-                    .map(|repr| repr.content_type.clone())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            )
-        },
+        union_accept,
         representations,
         response_union,
     }

@@ -38,7 +38,8 @@ pub(crate) fn render_interface_def(
         methods.push(method);
     }
 
-    let transport_modules = transport.render_modules(env.registry, env.module_path)?;
+    let transport_modules =
+        transport.render_modules(env.registry, env.module_path, env.renderer)?;
     let interface_security_profile = http_interface
         .operations
         .iter()
@@ -46,10 +47,8 @@ pub(crate) fn render_interface_def(
         .find(|profile| profile.origin == HttpSecurityOrigin::Interface)
         .cloned();
     let interface_security = security_context(&interface_security_profile);
-    let has_interface_security = interface_security.has_basic_auth
-        || interface_security.has_bearer_auth
-        || !interface_security.api_key_requirements.is_empty();
-    let interface_auth_ty = interface_security.auth_ty;
+    let has_interface_security = interface_security.has_auth();
+    let interface_auth_kind = interface_security.auth_kind;
 
     let version_parameter = rest_hir
         .document
@@ -76,7 +75,7 @@ pub(crate) fn render_interface_def(
         "inbound_transport": transport_modules.inbound,
         "outbound_transport": transport_modules.outbound,
         "has_interface_security": has_interface_security,
-        "interface_auth_ty": interface_auth_ty,
+        "interface_auth_kind": interface_auth_kind,
     });
     out.source
         .push(env.renderer.render_template("interface.rs.j2", &ctx)?);

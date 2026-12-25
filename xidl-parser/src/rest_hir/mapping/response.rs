@@ -115,15 +115,15 @@ pub(super) fn build_response_mapping(input: ResponseMappingInput<'_>) -> HttpRes
                 HttpResponseBodyShape::Stream {
                     codec: HttpStreamPayloadCodec::Bytes,
                     ..
-                } => "application/octet-stream",
+                } => xidl_http::MIME_OCTET_STREAM,
                 HttpResponseBodyShape::Stream {
                     codec: HttpStreamPayloadCodec::Ndjson,
                     ..
-                } => "application/x-ndjson",
+                } => xidl_http::MIME_NDJSON,
                 HttpResponseBodyShape::Stream {
                     codec: HttpStreamPayloadCodec::Sse,
                     ..
-                } => "text/event-stream",
+                } => xidl_http::MIME_EVENT_STREAM,
                 _ => unreachable!(),
             };
             (Some(ct.to_string()), map_body_codec(ct))
@@ -132,9 +132,9 @@ pub(super) fn build_response_mapping(input: ResponseMappingInput<'_>) -> HttpRes
         } else {
             let ct = content_type.map(|s| s.to_string()).unwrap_or_else(|| {
                 if is_composite_response_body(&body_shape) {
-                    "application/json".to_string()
+                    xidl_http::MIME_JSON.to_string()
                 } else {
-                    "text/plain".to_string()
+                    xidl_http::MIME_TEXT_PLAIN.to_string()
                 }
             });
             (Some(ct.clone()), map_body_codec(&ct))

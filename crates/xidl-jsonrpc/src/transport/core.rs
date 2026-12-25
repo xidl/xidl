@@ -22,6 +22,24 @@ pub(crate) fn unsupported(message: &'static str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::Unsupported, message)
 }
 
+#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
+pub(crate) struct AcceptError;
+
+#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
+impl AcceptError {
+    /// Returns whether a listener accept error is scoped to one peer rather than
+    /// the listening socket itself.
+    pub(crate) fn is_transient(err: &std::io::Error) -> bool {
+        matches!(
+            err.kind(),
+            std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::Interrupted
+        )
+    }
+}
+
 /// Accepts transport streams and exposes their peer addresses.
 #[async_trait::async_trait]
 pub trait Listener: Send + Sync {
@@ -34,9 +52,6 @@ pub trait Listener: Send + Sync {
     fn endpoint(&self) -> Option<String> {
         None
     }
-
-    /// Configures the payload kind used by message-oriented listeners.
-    fn set_frame_kind(&self, _kind: crate::FrameKind) {}
 }
 
 /// A listener paired with the endpoint string it was bound to.

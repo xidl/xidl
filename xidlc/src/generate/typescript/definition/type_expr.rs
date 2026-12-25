@@ -1,38 +1,22 @@
+use crate::generate::utils::declarator_name;
 use xidl_parser::hir;
 
-use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodCoercion, ZodSchema};
-use super::names::{declarator_name, ts_ident, ts_prop_name, ts_scoped_name, zod_schema_ref};
-use super::type_target::TypeRefTarget;
+use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodSchema};
+use super::names::{ts_ident, ts_prop_name, ts_scoped_name, zod_schema_ref};
 
-pub(crate) fn ts_type_for_decl(
-    ty: &hir::TypeSpec,
-    decl: &hir::Declarator,
-    module_path: &[String],
-    target: TypeRefTarget,
-) -> TsType {
-    apply_array_ts(ts_type_for_type_spec(ty, module_path, target), decl)
+pub(crate) fn ts_type_for_decl(ty: &hir::TypeSpec, decl: &hir::Declarator) -> TsType {
+    apply_array_ts(ts_type_for_type_spec(ty), decl)
 }
 
-pub(crate) fn ts_type_for_element(
-    ty: &hir::ElementSpecTy,
-    decl: &hir::Declarator,
-    module_path: &[String],
-    target: TypeRefTarget,
-) -> TsType {
+pub(crate) fn ts_type_for_element(ty: &hir::ElementSpecTy, decl: &hir::Declarator) -> TsType {
     let base = match ty {
-        hir::ElementSpecTy::TypeSpec(spec) => ts_type_for_type_spec(spec, module_path, target),
-        hir::ElementSpecTy::ConstrTypeDcl(constr) => {
-            ts_type_for_constr_inline(constr, module_path, target)
-        }
+        hir::ElementSpecTy::TypeSpec(spec) => ts_type_for_type_spec(spec),
+        hir::ElementSpecTy::ConstrTypeDcl(constr) => ts_type_for_constr_inline(constr),
     };
     apply_array_ts(base, decl)
 }
 
-pub(crate) fn ts_type_for_constr_inline(
-    constr: &hir::ConstrTypeDcl,
-    module_path: &[String],
-    target: TypeRefTarget,
-) -> TsType {
+pub(crate) fn ts_type_for_constr_inline(constr: &hir::ConstrTypeDcl) -> TsType {
     match constr {
         hir::ConstrTypeDcl::StructDcl(def) => {
             let mut fields = Vec::new();
@@ -44,7 +28,7 @@ pub(crate) fn ts_type_for_constr_inline(
                         &member.annotations,
                         &def.annotations,
                     );
-                    let ty = ts_type_for_decl(&member.ty, decl, module_path, target);
+                    let ty = ts_type_for_decl(&member.ty, decl);
                     fields.push(FieldTypeContext {
                         prop: ts_prop_name(&name),
                         ty,
@@ -63,7 +47,7 @@ pub(crate) fn ts_type_for_constr_inline(
                 })
                 .collect(),
         ),
-        hir::ConstrTypeDcl::UnionDef(def) => inline_union_ts(def, module_path, target),
+        hir::ConstrTypeDcl::UnionDef(def) => inline_union_ts(def),
         hir::ConstrTypeDcl::BitsetDcl(_) | hir::ConstrTypeDcl::BitmaskDcl(_) => {
             TsType::Primitive("number".into())
         }
@@ -73,12 +57,8 @@ pub(crate) fn ts_type_for_constr_inline(
     }
 }
 
-fn inline_union_ts(def: &hir::UnionDef, module_path: &[String], target: TypeRefTarget) -> TsType {
-    let variants = super::union::TsUnion {
-        definition: def,
-        module_path,
-    }
-    .types(target);
+fn inline_union_ts(def: &hir::UnionDef) -> TsType {
+    let variants = super::union::TsUnion { definition: def }.types();
     if variants.is_empty() {
         TsType::Void
     } else if variants.len() == 1 {
@@ -88,32 +68,19 @@ fn inline_union_ts(def: &hir::UnionDef, module_path: &[String], target: TypeRefT
     }
 }
 
-pub(crate) fn zod_schema_for_decl(
-    ty: &hir::TypeSpec,
-    decl: &hir::Declarator,
-    module_path: &[String],
-) -> ZodSchema {
-    apply_array_zod(zod_schema_for_type_spec(ty, module_path), decl)
+pub(crate) fn zod_schema_for_decl(ty: &hir::TypeSpec, decl: &hir::Declarator) -> ZodSchema {
+    apply_array_zod(zod_schema_for_type_spec(ty), decl)
 }
 
-pub(crate) fn zod_schema_for_element(
-    ty: &hir::ElementSpecTy,
-    decl: &hir::Declarator,
-    module_path: &[String],
-) -> ZodSchema {
+pub(crate) fn zod_schema_for_element(ty: &hir::ElementSpecTy, decl: &hir::Declarator) -> ZodSchema {
     let base = match ty {
-        hir::ElementSpecTy::TypeSpec(spec) => zod_schema_for_type_spec(spec, module_path),
-        hir::ElementSpecTy::ConstrTypeDcl(constr) => {
-            zod_schema_for_constr_inline(constr, module_path)
-        }
+        hir::ElementSpecTy::TypeSpec(spec) => zod_schema_for_type_spec(spec),
+        hir::ElementSpecTy::ConstrTypeDcl(constr) => zod_schema_for_constr_inline(constr),
     };
     apply_array_zod(base, decl)
 }
 
-pub(crate) fn zod_schema_for_constr_inline(
-    constr: &hir::ConstrTypeDcl,
-    module_path: &[String],
-) -> ZodSchema {
+pub(crate) fn zod_schema_for_constr_inline(constr: &hir::ConstrTypeDcl) -> ZodSchema {
     match constr {
         hir::ConstrTypeDcl::StructDcl(def) => {
             let mut fields = Vec::new();
@@ -125,7 +92,7 @@ pub(crate) fn zod_schema_for_constr_inline(
                         &member.annotations,
                         &def.annotations,
                     );
-                    let schema = zod_schema_for_decl(&member.ty, decl, module_path);
+                    let schema = zod_schema_for_decl(&member.ty, decl);
                     fields.push(FieldZodContext {
                         prop: ts_prop_name(&name),
                         schema,
@@ -137,7 +104,7 @@ pub(crate) fn zod_schema_for_constr_inline(
             ZodSchema::Object(fields)
         }
         hir::ConstrTypeDcl::EnumDcl(def) => inline_enum_zod(def),
-        hir::ConstrTypeDcl::UnionDef(def) => inline_union_zod(def, module_path),
+        hir::ConstrTypeDcl::UnionDef(def) => inline_union_zod(def),
         hir::ConstrTypeDcl::BitsetDcl(_) | hir::ConstrTypeDcl::BitmaskDcl(_) => {
             ZodSchema::Primitive("number().int()".into())
         }
@@ -160,189 +127,123 @@ fn inline_enum_zod(def: &hir::EnumDcl) -> ZodSchema {
     }
 }
 
-fn inline_union_zod(def: &hir::UnionDef, module_path: &[String]) -> ZodSchema {
-    super::union::TsUnion {
-        definition: def,
-        module_path,
-    }
-    .schema()
+fn inline_union_zod(def: &hir::UnionDef) -> ZodSchema {
+    super::union::TsUnion { definition: def }.schema()
 }
 
-pub(crate) fn ts_type_for_type_spec(
-    ty: &hir::TypeSpec,
-    module_path: &[String],
-    target: TypeRefTarget,
-) -> TsType {
-    match ty {
-        hir::TypeSpec::IntegerType(_) | hir::TypeSpec::FixedPtType(_) => {
-            TsType::Primitive("number".to_string())
+pub(crate) fn ts_type_for_type_spec(ty: &hir::TypeSpec) -> TsType {
+    TsType::from_type_spec_with_scoped(ty, &ts_scoped_name)
+}
+
+impl TsType {
+    /// Maps an IDL type to a TypeScript type using `resolve_scoped` for named types.
+    pub(crate) fn from_type_spec_with_scoped(
+        ty: &hir::TypeSpec,
+        resolve_scoped: &dyn Fn(&hir::ScopedName) -> String,
+    ) -> Self {
+        match ty {
+            hir::TypeSpec::IntegerType(_) | hir::TypeSpec::FixedPtType(_) => {
+                Self::Primitive("number".to_string())
+            }
+            hir::TypeSpec::FloatingPtType => Self::Primitive("number".to_string()),
+            hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => {
+                Self::Primitive("string".to_string())
+            }
+            hir::TypeSpec::Boolean => Self::Primitive("boolean".to_string()),
+            hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
+                Self::Any
+            }
+            hir::TypeSpec::ScopedName(value) => Self::ScopedName(resolve_scoped(value)),
+            hir::TypeSpec::SequenceType(seq) => Self::Sequence(Box::new(
+                Self::from_type_spec_with_scoped(&seq.ty, resolve_scoped),
+            )),
+            hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => {
+                Self::Primitive("string".to_string())
+            }
+            hir::TypeSpec::MapType(map) => Self::Map(Box::new(Self::from_type_spec_with_scoped(
+                &map.value,
+                resolve_scoped,
+            ))),
+            hir::TypeSpec::TemplateType(value) => ts_template_type(value, resolve_scoped),
         }
-        hir::TypeSpec::FloatingPtType => TsType::Primitive("number".to_string()),
-        hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => {
-            TsType::Primitive("string".to_string())
-        }
-        hir::TypeSpec::Boolean => TsType::Primitive("boolean".to_string()),
-        hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
-            TsType::Any
-        }
-        hir::TypeSpec::ScopedName(value) => {
-            TsType::ScopedName(ts_scoped_name(value, module_path, target))
-        }
-        hir::TypeSpec::SequenceType(seq) => TsType::Sequence(Box::new(ts_type_for_type_spec(
-            &seq.ty,
-            module_path,
-            target,
-        ))),
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => {
-            TsType::Primitive("string".to_string())
-        }
-        hir::TypeSpec::MapType(map) => TsType::Map(Box::new(ts_type_for_type_spec(
-            &map.value,
-            module_path,
-            target,
-        ))),
-        hir::TypeSpec::TemplateType(value) => ts_template_type(value, module_path, target),
     }
 }
 
 /// JSON positions reject values whose JSON type differs from the declared
 /// member type, matching the Rust target's strict serde decoding.
-pub(crate) fn zod_schema_for_type_spec(ty: &hir::TypeSpec, module_path: &[String]) -> ZodSchema {
-    zod_schema_for_type_spec_impl(ty, module_path, None, ZodCoercion::Strict)
+pub(crate) fn zod_schema_for_type_spec(ty: &hir::TypeSpec) -> ZodSchema {
+    ZodSchema::from_type_spec_with_scoped(ty, &zod_schema_ref)
 }
 
-/// Builds strict schemas referencing another generated model file.
-#[cfg(feature = "gen-typescript-rest")]
-pub(crate) fn zod_schema_for_type_spec_with_prefix(
-    ty: &hir::TypeSpec,
-    module_path: &[String],
-    prefix: Option<&str>,
-) -> ZodSchema {
-    zod_schema_for_type_spec_impl(ty, module_path, prefix, ZodCoercion::Strict)
-}
-
-/// Builds text-coercing schemas referencing another generated model file.
-///
-/// Scalar transports (path, query, header, cookie) carry every value as text,
-/// so only those positions coerce text into the declared type.
-#[cfg(feature = "gen-typescript-rest")]
-pub(crate) fn zod_coerced_schema_for_type_spec_with_prefix(
-    ty: &hir::TypeSpec,
-    module_path: &[String],
-    prefix: Option<&str>,
-) -> ZodSchema {
-    zod_schema_for_type_spec_impl(ty, module_path, prefix, ZodCoercion::Coerce)
-}
-
-fn zod_schema_for_type_spec_impl(
-    ty: &hir::TypeSpec,
-    module_path: &[String],
-    prefix: Option<&str>,
-    coercion: ZodCoercion,
-) -> ZodSchema {
-    match ty {
-        hir::TypeSpec::IntegerType(value) => {
-            let kind = hir::IntegerKind::from_hir(value);
-            let (minimum, maximum) = kind.bounds();
-            ZodSchema::Integer {
-                minimum: minimum.to_string(),
-                maximum: (maximum + i128::from(kind.bits() == 64)).to_string(),
-                maximum_exclusive: kind.bits() == 64,
-                unsigned: !kind.is_signed(),
-                coerce: matches!(coercion, ZodCoercion::Coerce),
+impl ZodSchema {
+    /// Builds a strict Zod schema using `resolve_scoped` for named type references.
+    pub(crate) fn from_type_spec_with_scoped(
+        ty: &hir::TypeSpec,
+        resolve_scoped: &dyn Fn(&hir::ScopedName) -> String,
+    ) -> Self {
+        match ty {
+            hir::TypeSpec::IntegerType(value) => {
+                let kind = hir::IntegerKind::from_hir(value);
+                let (minimum, maximum) = kind.bounds();
+                Self::Integer {
+                    minimum: minimum.to_string(),
+                    maximum: (maximum + i128::from(kind.bits() == 64)).to_string(),
+                    maximum_exclusive: kind.bits() == 64,
+                }
             }
-        }
-        hir::TypeSpec::FloatingPtType => match coercion {
-            ZodCoercion::Strict => ZodSchema::Primitive("number()".to_string()),
-            ZodCoercion::Coerce => ZodSchema::CoercedNumber {
-                integer: false,
-                unsigned: false,
-            },
-        },
-        hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => ZodSchema::Character,
-        hir::TypeSpec::Boolean => match coercion {
-            ZodCoercion::Strict => ZodSchema::Primitive("boolean()".to_string()),
-            // Truthiness coercion would turn every non-empty text into true,
-            // including "false"; scalar transports accept only true/false.
-            ZodCoercion::Coerce => ZodSchema::Raw(
-                "z.union([z.boolean(), z.enum([\"true\", \"false\"]).transform((value) => value === \"true\")])"
-                    .to_string(),
-            ),
-        },
-        hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
-            ZodSchema::Any
-        }
-        hir::TypeSpec::ScopedName(value) => {
-            ZodSchema::ScopedName(zod_schema_ref(value, module_path, prefix))
-        }
-        hir::TypeSpec::SequenceType(seq) => ZodSchema::Array {
-            element: Box::new(zod_schema_for_type_spec_impl(
-                &seq.ty,
-                module_path,
-                prefix,
-                coercion,
-            )),
-            length: None,
-            maximum: seq
-                .len
-                .as_ref()
-                .and_then(|len| xidl_parser::hir::const_expr_to_i64(&len.0)),
-        },
-        hir::TypeSpec::StringType(value) => ZodSchema::string(value.bound.as_ref(), coercion),
-        hir::TypeSpec::WideStringType(value) => ZodSchema::string(value.bound.as_ref(), coercion),
-        hir::TypeSpec::FixedPtType(_) => ZodSchema::Primitive(
-            match coercion {
-                ZodCoercion::Strict => "number()",
-                ZodCoercion::Coerce => "coerce.number()",
+            hir::TypeSpec::FloatingPtType => Self::Primitive("number()".to_string()),
+            hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => Self::Character,
+            hir::TypeSpec::Boolean => Self::Primitive("boolean()".to_string()),
+            hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
+                Self::Any
             }
-            .to_string(),
-        ),
-        hir::TypeSpec::MapType(map) => {
-            let bounded_key = matches!(
-                map.key.as_ref(),
-                hir::TypeSpec::StringType(v) if v.bound.is_some()
-            ) || matches!(
-                map.key.as_ref(),
-                hir::TypeSpec::WideStringType(v) if v.bound.is_some()
-            );
-            let key = bounded_key.then(|| {
-                Box::new(zod_schema_for_type_spec_impl(
-                    &map.key,
-                    module_path,
-                    prefix,
-                    coercion,
-                ))
-            });
-            ZodSchema::Record {
-                key,
-                value: Box::new(zod_schema_for_type_spec_impl(
-                    &map.value,
-                    module_path,
-                    prefix,
-                    coercion,
-                )),
-                maximum: map
+            hir::TypeSpec::ScopedName(value) => Self::ScopedName(resolve_scoped(value)),
+            hir::TypeSpec::SequenceType(seq) => Self::Array {
+                element: Box::new(Self::from_type_spec_with_scoped(&seq.ty, resolve_scoped)),
+                length: None,
+                maximum: seq
                     .len
                     .as_ref()
-                    .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
+                    .and_then(|len| xidl_parser::hir::const_expr_to_i64(&len.0)),
+            },
+            hir::TypeSpec::StringType(value) => Self::string(value.bound.as_ref()),
+            hir::TypeSpec::WideStringType(value) => Self::string(value.bound.as_ref()),
+            hir::TypeSpec::FixedPtType(_) => Self::Primitive("number()".to_string()),
+            hir::TypeSpec::MapType(map) => {
+                let bounded_key = matches!(
+                    map.key.as_ref(),
+                    hir::TypeSpec::StringType(v) if v.bound.is_some()
+                ) || matches!(
+                    map.key.as_ref(),
+                    hir::TypeSpec::WideStringType(v) if v.bound.is_some()
+                );
+                let key = bounded_key
+                    .then(|| Box::new(Self::from_type_spec_with_scoped(&map.key, resolve_scoped)));
+                Self::Record {
+                    key,
+                    value: Box::new(Self::from_type_spec_with_scoped(&map.value, resolve_scoped)),
+                    maximum: map
+                        .len
+                        .as_ref()
+                        .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
+                }
             }
-        }
-        hir::TypeSpec::TemplateType(value) => {
-            let ty = ts_template_type(value, module_path, TypeRefTarget::Types);
-            ZodSchema::Custom(ty)
+            hir::TypeSpec::TemplateType(value) => {
+                let ty = ts_template_type(value, &ts_scoped_name);
+                Self::Custom(ty)
+            }
         }
     }
 }
 
 fn ts_template_type(
     value: &hir::TemplateType,
-    module_path: &[String],
-    target: TypeRefTarget,
+    resolve_scoped: &dyn Fn(&hir::ScopedName) -> String,
 ) -> TsType {
     let args = value
         .args
         .iter()
-        .map(|arg| ts_type_for_type_spec(arg, module_path, target))
+        .map(|arg| TsType::from_type_spec_with_scoped(arg, resolve_scoped))
         .collect::<Vec<_>>();
     TsType::Template {
         ident: ts_ident(&value.ident),

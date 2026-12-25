@@ -10,11 +10,11 @@ use crate::macros::hashmap;
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
-use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 
 pub use render::{RustAxumRender, RustAxumRenderOutput, RustAxumRenderer};
 
+/// Generates Rust Axum HTTP artifacts from a projected REST HIR document.
 pub fn generate(
     rest_hir: xidl_parser::rest_hir::RestHirDocument,
     input_path: &Path,
@@ -35,8 +35,7 @@ pub fn generate(
     let mut renderer = RustAxumRenderer::new()?;
     renderer.extend(&props, rest_hir.clone());
 
-    let refs = spec.0.iter().collect::<Vec<_>>();
-    let registry = transport::build_type_registry(&refs, &[]);
+    let registry = transport::build_type_registry(&spec.0);
     let builder = merged::MergedAxumSpecBuilder::new(&renderer, registry);
     let definitions = builder.render(&spec)?;
     let imports = crate::generate::utils::referenced_imports(&props, &definitions, "::");
@@ -55,59 +54,19 @@ pub fn generate(
     })])
 }
 
-pub(crate) fn get_def_idents(def: &hir::Definition) -> Vec<String> {
-    match def {
-        hir::Definition::ConstrTypeDcl(c) => match c {
-            hir::ConstrTypeDcl::StructDcl(s) => vec![s.ident.clone()],
-            hir::ConstrTypeDcl::EnumDcl(e) => vec![e.ident.clone()],
-            hir::ConstrTypeDcl::UnionDef(u) => vec![u.ident.clone()],
-            hir::ConstrTypeDcl::BitsetDcl(b) => vec![b.ident.clone()],
-            hir::ConstrTypeDcl::BitmaskDcl(b) => vec![b.ident.clone()],
-            hir::ConstrTypeDcl::StructForwardDcl(s) => vec![s.ident.clone()],
-            hir::ConstrTypeDcl::UnionForwardDcl(u) => vec![u.ident.clone()],
-        },
-        hir::Definition::TypeDcl(ty) => match ty {
-            hir::TypeDcl::ConstrTypeDcl(c) => match c {
-                hir::ConstrTypeDcl::StructDcl(s) => vec![s.ident.clone()],
-                hir::ConstrTypeDcl::EnumDcl(e) => vec![e.ident.clone()],
-                hir::ConstrTypeDcl::UnionDef(u) => vec![u.ident.clone()],
-                hir::ConstrTypeDcl::BitsetDcl(b) => vec![b.ident.clone()],
-                hir::ConstrTypeDcl::BitmaskDcl(b) => vec![b.ident.clone()],
-                hir::ConstrTypeDcl::StructForwardDcl(s) => vec![s.ident.clone()],
-                hir::ConstrTypeDcl::UnionForwardDcl(u) => vec![u.ident.clone()],
-            },
-            hir::TypeDcl::TypedefDcl(t) => t
-                .decl
-                .iter()
-                .map(|d| match d {
-                    hir::Declarator::SimpleDeclarator(s) => s.0.clone(),
-                    hir::Declarator::ArrayDeclarator(a) => a.ident.clone(),
-                })
-                .collect(),
-            _ => vec![],
-        },
-        hir::Definition::ConstDcl(c) => vec![c.ident.clone()],
-        hir::Definition::ExceptDcl(e) => vec![e.ident.clone()],
-        _ => vec![],
-    }
-}
-
 pub(crate) struct RustAxumCodegen;
 
-impl crate::jsonrpc::Codegen for RustAxumCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for RustAxumCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(hashmap! {
-            "hir_kind" => "http",
-            "enable_client" => true,
-            "enable_server" => true,
-            "enable_render_header" => true,
-            "enable_serialize" => true,
-            "enable_deserialize" => true,
-            "enable_metadata" => true
+            crate::targets::HIR_KIND_PROPERTY => "http",
+            crate::targets::ENABLE_CLIENT_PROPERTY => true,
+            crate::targets::ENABLE_SERVER_PROPERTY => true,
+            crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }
 
@@ -116,9 +75,8 @@ impl crate::jsonrpc::Codegen for RustAxumCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         path: String,
         props: ::xidl_parser::hir::ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let rest_hir = input_hir.try_into_rest_hir()?;
         generate(rest_hir, Path::new(&path), props)
-            .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
 }

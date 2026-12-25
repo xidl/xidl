@@ -52,9 +52,7 @@ impl ZodImportCollector {
                     hir::TypeDcl::TypedefDcl(typedef) => {
                         for decl in &typedef.decl {
                             let name = crate::generate::typescript::definition::names::ts_ident(
-                                crate::generate::typescript::definition::names::declarator_name(
-                                    decl,
-                                ),
+                                crate::generate::utils::declarator_name(decl),
                             );
                             names.insert(name);
                         }

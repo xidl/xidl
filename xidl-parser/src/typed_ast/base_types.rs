@@ -29,15 +29,15 @@ pub enum UnsignedInt {
 pub struct UnsignedTinyInt;
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "boolean")]
+#[ts(mark)]
 pub struct BooleanType;
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "fixed")]
+#[ts(mark)]
 pub struct FixedPtConstType;
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "octet")]
+#[ts(mark)]
 pub struct OctetType;
 
 #[derive(Clone, Debug, Parser, Serialize)]
@@ -56,7 +56,7 @@ pub enum SignedInt {
 }
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "int8")]
+#[ts(mark)]
 pub struct SignedTinyInt;
 
 #[derive(Clone, Debug, Parser, Serialize)]
@@ -77,11 +77,11 @@ pub struct UnsignedLongLongInt;
 pub struct FloatingPtType;
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "char")]
+#[ts(mark)]
 pub struct CharType;
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "wchar")]
+#[ts(mark)]
 pub struct WideCharType;
 
 #[derive(Clone, Debug, Parser, Serialize)]
@@ -121,7 +121,7 @@ pub enum BaseTypeSpec {
 }
 
 #[derive(Clone, Debug, Parser, Serialize)]
-#[ts(name = "any")]
+#[ts(mark)]
 pub struct AnyType;
 
 #[derive(Clone, Debug, Serialize)]
@@ -165,19 +165,21 @@ pub struct ObjectType;
 #[derive(Clone, Debug, Parser, Serialize)]
 pub struct ValueBaseType;
 
-impl<'a> crate::parser::FromTreeSitter<'a> for FixedPtType {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for FixedPtType {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
-        assert_eq!(
-            node.kind_id(),
-            xidl_parser_derive::node_id!("fixed_pt_type")
-        );
+        if node.kind_id() != xidl_parser_derive::node_id!("fixed_pt_type") {
+            return Err(crate::error::ParseError::UnexpectedNode(format!(
+                "expected: fixed_pt_type, got: {}",
+                node.kind()
+            )));
+        }
         let mut values = Vec::new();
         for ch in node.children(&mut node.walk()) {
             if ch.kind_id() == xidl_parser_derive::node_id!("positive_int_const") {
-                values.push(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                values.push(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
             }
         }
         let mut iter = values.into_iter();
@@ -197,21 +199,26 @@ impl<'a> crate::parser::FromTreeSitter<'a> for FixedPtType {
     }
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for MapType {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for MapType {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
-        assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("map_type"));
+        if node.kind_id() != xidl_parser_derive::node_id!("map_type") {
+            return Err(crate::error::ParseError::UnexpectedNode(format!(
+                "expected: map_type, got: {}",
+                node.kind()
+            )));
+        }
         let mut types = Vec::new();
         let mut len = None;
         for ch in node.children(&mut node.walk()) {
             match ch.kind_id() {
                 xidl_parser_derive::node_id!("type_spec") => {
-                    types.push(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    types.push(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 xidl_parser_derive::node_id!("positive_int_const") => {
-                    len = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    len = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 _ => {}
             }
@@ -237,24 +244,26 @@ impl<'a> crate::parser::FromTreeSitter<'a> for MapType {
     }
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for TemplateType {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for TemplateType {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
-        assert_eq!(
-            node.kind_id(),
-            xidl_parser_derive::node_id!("template_type")
-        );
+        if node.kind_id() != xidl_parser_derive::node_id!("template_type") {
+            return Err(crate::error::ParseError::UnexpectedNode(format!(
+                "expected: template_type, got: {}",
+                node.kind()
+            )));
+        }
         let mut ident = None;
         let mut args = Vec::new();
         for ch in node.children(&mut node.walk()) {
             match ch.kind_id() {
                 xidl_parser_derive::node_id!("identifier") => {
-                    ident = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    ident = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 xidl_parser_derive::node_id!("type_spec") => {
-                    args.push(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    args.push(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 _ => {}
             }

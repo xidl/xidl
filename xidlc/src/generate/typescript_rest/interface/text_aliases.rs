@@ -53,10 +53,7 @@ impl TextAliases {
                     };
                     for decl in &typedef.decl {
                         let mut key = module_path.to_vec();
-                        key.push(
-                            crate::generate::typescript::definition::names::declarator_name(decl)
-                                .to_string(),
-                        );
+                        key.push(crate::generate::utils::declarator_name(decl).to_string());
                         entries.insert(
                             key,
                             AliasEntry {

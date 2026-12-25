@@ -2,8 +2,8 @@ use serde_json::{Map, Value, json};
 use xidl_parser::hir;
 
 use super::annotations::doc_text;
-use super::names::{declarator_name, scoped_name};
 use super::schema_types::schema_for_type;
+use crate::generate::utils::{declarator_name, dotted_scoped_name as scoped_name};
 
 pub(super) fn schema_for_struct(members: &[hir::Member]) -> Value {
     let mut properties = Map::new();
@@ -12,7 +12,7 @@ pub(super) fn schema_for_struct(members: &[hir::Member]) -> Value {
     for member in members {
         let doc = doc_text(&member.annotations);
         for decl in &member.ident {
-            let name = declarator_name(decl);
+            let name = declarator_name(decl).to_string();
             let schema = apply_schema_description(schema_for_decl(&member.ty, decl), doc.clone());
             properties.insert(name.clone(), schema);
             if !member.is_optional() {
@@ -46,7 +46,7 @@ pub(super) fn schema_for_union(def: &hir::UnionDef) -> Value {
 }
 
 fn union_variant_schema(case: &hir::Case) -> Value {
-    let name = declarator_name(&case.element.value);
+    let name = declarator_name(&case.element.value).to_string();
     let schema = apply_schema_description(
         schema_for_element(&case.element.ty, &case.element.value),
         doc_text(&case.element.annotations),

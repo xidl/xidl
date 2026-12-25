@@ -119,13 +119,14 @@ impl<'a> MergedAxumSpecBuilder<'a> {
         def: &hir::Definition,
         module_path: &[String],
     ) -> IdlcResult<RustAxumRenderOutput> {
-        let mut def = def.clone();
-        super::scope::TypeScope::new(&self.registry, module_path, &self.axum_renderer.models)
-            .lower_definition(&mut def);
+        let scope =
+            super::scope::TypeScope::new(&self.registry, module_path, &self.axum_renderer.models);
+        let render_scope =
+            crate::generate::rust::RustRenderScope::with_resolver(module_path, &scope);
         let output = self
             .axum_renderer
             .models
-            .render_definition_in_module(&def, module_path)?;
+            .render_definition_in_scope(def, render_scope)?;
         Ok(RustAxumRenderOutput {
             source: output.source,
         })

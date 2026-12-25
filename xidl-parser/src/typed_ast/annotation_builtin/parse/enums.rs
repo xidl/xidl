@@ -2,12 +2,12 @@ use super::super::{
     AutoIdKind, DataRepresentationKind, ExtensibilityKind, PlacementKind, ServicePlatform,
     TopicPlatform, TryConstructFailAction, VerbatimLanguage,
 };
-use crate::parser::FromTreeSitter;
+use crate::typed_ast::FromTreeSitter;
 
 impl<'a> FromTreeSitter<'a> for AutoIdKind {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, { "SEQUENTIAL" => Self::Sequential, "HASH" => Self::Hash })
     }
@@ -16,7 +16,7 @@ impl<'a> FromTreeSitter<'a> for AutoIdKind {
 impl<'a> FromTreeSitter<'a> for ExtensibilityKind {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, {
             "FINAL" => Self::Final,
@@ -29,7 +29,7 @@ impl<'a> FromTreeSitter<'a> for ExtensibilityKind {
 impl<'a> FromTreeSitter<'a> for VerbatimLanguage {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         match ctx.node_text(&node)?.to_ascii_lowercase().as_str() {
             "c" => Ok(Self::C),
@@ -49,7 +49,7 @@ impl<'a> FromTreeSitter<'a> for VerbatimLanguage {
 impl<'a> FromTreeSitter<'a> for PlacementKind {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, {
             "BEGIN_FILE" => Self::BeginFile,
@@ -65,7 +65,7 @@ impl<'a> FromTreeSitter<'a> for PlacementKind {
 impl<'a> FromTreeSitter<'a> for ServicePlatform {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, {
             "CORBA" => Self::Corba,
@@ -78,7 +78,7 @@ impl<'a> FromTreeSitter<'a> for ServicePlatform {
 impl<'a> FromTreeSitter<'a> for TryConstructFailAction {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, {
             "DISCARD" => Self::Discard,
@@ -91,7 +91,7 @@ impl<'a> FromTreeSitter<'a> for TryConstructFailAction {
 impl<'a> FromTreeSitter<'a> for DataRepresentationKind {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, { "XML" => Self::Xml })
     }
@@ -100,7 +100,7 @@ impl<'a> FromTreeSitter<'a> for DataRepresentationKind {
 impl<'a> FromTreeSitter<'a> for TopicPlatform {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         parse_enum!(Self, node, ctx, { "DDS" => Self::Dds, "*" => Self::Any })
     }

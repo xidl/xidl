@@ -169,7 +169,7 @@ fn render_client_client_stream(
             response_struct: &method.response_struct,
             struct_prefix: &method.struct_prefix,
             path: method.paths.first().map(String::as_str).unwrap_or("/"),
-            http_method: definition::http_method_name(method.http_method),
+            http_method: method.http_method.as_str(),
             response_content_type: &method.response_content_type,
             version_query: version_binding(HttpParameterLocation::Query),
             version_header: version_binding(HttpParameterLocation::Header),

@@ -54,21 +54,12 @@ pub(crate) enum TsType {
     },
     Any,
     Void,
-    AsyncIterable(Box<TsType>),
-    Optional(Box<TsType>),
 }
 
 #[derive(Serialize, Clone)]
 pub(crate) struct TaggedCase<T> {
     pub(crate) labels: Vec<String>,
     pub(crate) payload: T,
-}
-
-/// Whether a schema position may coerce text into the declared type.
-#[derive(Clone, Copy)]
-pub(super) enum ZodCoercion {
-    Strict,
-    Coerce,
 }
 
 #[derive(Serialize, Clone)]
@@ -78,7 +69,6 @@ pub(crate) enum ZodSchema {
     /// A string constrained to at most `maximum` Unicode scalar values.
     BoundedString {
         maximum: i64,
-        coerce: bool,
     },
     /// One Unicode scalar value, including a non-BMP code point.
     Character,
@@ -87,24 +77,11 @@ pub(crate) enum ZodSchema {
         minimum: String,
         maximum: String,
         maximum_exclusive: bool,
-        unsigned: bool,
-        coerce: bool,
-    },
-    /// A complete schema expression rendered verbatim.
-    Raw(String),
-    /// Numeric scalar text validates a strict decimal grammar before coercing.
-    CoercedNumber {
-        integer: bool,
-        unsigned: bool,
     },
     ScopedName(String),
     Array {
         element: Box<ZodSchema>,
         length: Option<i64>,
-        maximum: Option<i64>,
-    },
-    #[cfg(feature = "gen-typescript-rest")]
-    ByteBuffer {
         maximum: Option<i64>,
     },
     Record {
@@ -127,25 +104,13 @@ pub(crate) enum ZodSchema {
 
 impl ZodSchema {
     /// Builds a string schema, honoring a positive code-point bound when present.
-    pub(super) fn string(
-        bound: Option<&xidl_parser::hir::PositiveIntConst>,
-        coercion: ZodCoercion,
-    ) -> Self {
+    pub(super) fn string(bound: Option<&xidl_parser::hir::PositiveIntConst>) -> Self {
         match bound
             .and_then(|bound| xidl_parser::hir::const_expr_to_i64(&bound.0))
             .filter(|bound| *bound > 0)
         {
-            Some(maximum) => Self::BoundedString {
-                maximum,
-                coerce: matches!(coercion, ZodCoercion::Coerce),
-            },
-            None => Self::Primitive(
-                match coercion {
-                    ZodCoercion::Strict => "string()",
-                    ZodCoercion::Coerce => "coerce.string()",
-                }
-                .to_string(),
-            ),
+            Some(maximum) => Self::BoundedString { maximum },
+            None => Self::Primitive("string()".to_string()),
         }
     }
 }
@@ -239,34 +204,4 @@ pub(crate) struct TypedefZodContext {
     pub(crate) recursive: bool,
     pub(crate) type_path: String,
     pub(crate) file_stem: String,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct ParamDeclContext {
-    pub(crate) prop: String,
-    pub(crate) ty: TsType,
-    pub(crate) schema: ZodSchema,
-    pub(crate) optional: bool,
-    pub(crate) doc: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub(crate) struct RequestContext {
-    pub(crate) name: String,
-    pub(crate) params: Vec<ParamDeclContext>,
-    pub(crate) doc: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub(crate) struct RequestZodContext {
-    pub(crate) name: String,
-    pub(crate) schema_name: String,
-    pub(crate) params: Vec<ParamDeclContext>,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct ClientParamContext {
-    pub(crate) name: String,
-    pub(crate) key_name: String,
-    pub(crate) ty: TsType,
 }

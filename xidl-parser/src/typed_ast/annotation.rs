@@ -32,10 +32,10 @@ pub enum AnnotationApplParam {
     Named { ident: Identifier, value: ConstExpr },
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationAppl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for AnnotationAppl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         let kind_id = node.kind_id();
         let is_extend = kind_id == xidl_parser_derive::node_id!("extend_annotation_appl");
@@ -177,9 +177,7 @@ fn parse_annotation_from_raw(
 }
 
 fn raw_annotation_name(name: &str) -> AnnotationName {
-    if crate::annotations::AnnotationDefinition::lookup(name).is_some()
-        || name.eq_ignore_ascii_case("oauth2")
-    {
+    if crate::annotations::AnnotationDefinition::lookup(name).is_some() {
         AnnotationName::Builtin(name.to_string())
     } else {
         AnnotationName::ScopedName(scoped_name_from_raw(name))
@@ -237,10 +235,10 @@ fn escape_doc_text(text: &str) -> String {
     out
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationParams {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for AnnotationParams {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -272,10 +270,10 @@ impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationParams {
     }
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationApplParam {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for AnnotationApplParam {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),

@@ -14,7 +14,7 @@ fn push_derive(out: &mut Vec<String>, seen: &mut HashSet<String>, value: &str) {
     }
 }
 
-pub fn rust_derives_from_annotations(annotations: &[hir::Annotation]) -> Vec<String> {
+fn rust_derives_from_annotations(annotations: &[hir::Annotation]) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for annotation in annotations {
@@ -52,7 +52,7 @@ pub fn rust_derives_from_annotations(annotations: &[hir::Annotation]) -> Vec<Str
     out
 }
 
-pub fn rust_derives_from_annotations_with_extra(
+fn rust_derives_from_annotations_with_extra(
     primary: &[hir::Annotation],
     extra: &[hir::Annotation],
 ) -> Vec<String> {
@@ -85,20 +85,20 @@ pub fn rust_derives_from_annotations_with_extra(
     out
 }
 
-pub struct RustDeriveInfo {
-    pub all: Vec<String>,
-    pub non_serde: Vec<String>,
-    pub has_serde_serialize: bool,
-    pub has_serde_deserialize: bool,
+pub(crate) struct RustDeriveInfo {
+    pub(crate) all: Vec<String>,
+    pub(crate) non_serde: Vec<String>,
+    pub(crate) has_serde_serialize: bool,
+    pub(crate) has_serde_deserialize: bool,
 }
 
 impl RustDeriveInfo {
-    pub fn enable_serde_attrs(&self) -> bool {
+    pub(crate) fn enable_serde_attrs(&self) -> bool {
         self.has_serde_serialize || self.has_serde_deserialize
     }
 }
 
-pub fn rust_derive_info_with_extra(
+pub(crate) fn rust_derive_info_with_extra(
     primary: &[hir::Annotation],
     extra: &[hir::Annotation],
 ) -> RustDeriveInfo {

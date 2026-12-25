@@ -6,7 +6,7 @@ use crate::generate::rust::type_dcl::render_typedef_with_config;
 use crate::generate::rust::union_def::render_union_with_config;
 use crate::generate::rust::util::rust_deprecated_attr;
 use crate::generate::rust::util::rust_ident;
-use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderer};
+use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderScope, RustRenderer};
 use std::collections::HashMap;
 use xidl_parser::hir;
 
@@ -50,61 +50,52 @@ fn unsupported_interface_error(interface: &hir::InterfaceDcl) -> IdlcError {
         hir::InterfaceDclInner::InterfaceDef(def) => rust_ident(&def.header.ident),
     };
     IdlcError::fmt(format!(
-        "rust target does not support the `interface {ident}` declaration; use the rust-axum target for HTTP services"
+        "rust target does not support the `interface {ident}` declaration; use a transport target for service interfaces"
     ))
 }
 
 impl RustRenderer {
-    /// Renders one non-module definition using `module_path` for scope resolution.
-    pub(crate) fn render_definition_in_module(
+    /// Renders one non-module definition using `scope` for module and name resolution.
+    pub(crate) fn render_definition_in_scope(
         &self,
         def: &hir::Definition,
-        module_path: &[String],
+        scope: RustRenderScope<'_>,
     ) -> IdlcResult<RustRenderOutput> {
         match def {
             hir::Definition::Pragma(_) | hir::Definition::AnnotationDcl(_) => {
                 Ok(RustRenderOutput::empty())
             }
-            hir::Definition::ConstrTypeDcl(constr) => {
-                self.render_constr_in_module(constr, module_path)
-            }
-            hir::Definition::TypeDcl(type_dcl) => {
-                self.render_type_dcl_in_module(type_dcl, module_path)
-            }
-            hir::Definition::ExceptDcl(except_dcl) => {
-                self.render_exception(except_dcl, module_path)
-            }
+            hir::Definition::ConstrTypeDcl(constr) => self.render_constr_in_scope(constr, scope),
+            hir::Definition::TypeDcl(type_dcl) => self.render_type_dcl_in_scope(type_dcl, scope),
+            hir::Definition::ConstDcl(const_dcl) => self.render_const_in_scope(const_dcl, scope),
+            hir::Definition::ExceptDcl(except_dcl) => self.render_exception(except_dcl, scope),
             _ => def.render(self),
         }
     }
 
-    fn render_constr_in_module(
+    fn render_constr_in_scope(
         &self,
         constr: &hir::ConstrTypeDcl,
-        module_path: &[String],
+        scope: RustRenderScope<'_>,
     ) -> IdlcResult<RustRenderOutput> {
         match constr {
-            hir::ConstrTypeDcl::StructDcl(def) => render_struct_with_config(def, self, module_path),
-            hir::ConstrTypeDcl::UnionDef(def) => render_union_with_config(def, self, module_path),
-            hir::ConstrTypeDcl::BitsetDcl(def) => render_bitset_with_config(def, self),
+            hir::ConstrTypeDcl::StructDcl(def) => render_struct_with_config(def, self, scope),
+            hir::ConstrTypeDcl::UnionDef(def) => render_union_with_config(def, self, scope),
+            hir::ConstrTypeDcl::BitsetDcl(def) => render_bitset_with_config(def, self, scope),
             hir::ConstrTypeDcl::EnumDcl(def) => def.render(self),
             hir::ConstrTypeDcl::BitmaskDcl(def) => def.render(self),
             _ => constr.render(self),
         }
     }
 
-    fn render_type_dcl_in_module(
+    fn render_type_dcl_in_scope(
         &self,
         def: &hir::TypeDcl,
-        module_path: &[String],
+        scope: RustRenderScope<'_>,
     ) -> IdlcResult<RustRenderOutput> {
         match def {
-            hir::TypeDcl::ConstrTypeDcl(constr) => {
-                self.render_constr_in_module(constr, module_path)
-            }
-            hir::TypeDcl::TypedefDcl(typedef) => {
-                render_typedef_with_config(typedef, self, module_path)
-            }
+            hir::TypeDcl::ConstrTypeDcl(constr) => self.render_constr_in_scope(constr, scope),
+            hir::TypeDcl::TypedefDcl(typedef) => render_typedef_with_config(typedef, self, scope),
             hir::TypeDcl::NativeDcl(_) => def.render(self),
         }
     }
@@ -190,6 +181,6 @@ impl<'a> DefinitionRenderContext<'a> {
 
     fn render_definition(&mut self, def: &hir::Definition) -> IdlcResult<RustRenderOutput> {
         self.renderer
-            .render_definition_in_module(def, &self.module_path)
+            .render_definition_in_scope(def, RustRenderScope::default_in(&self.module_path))
     }
 }

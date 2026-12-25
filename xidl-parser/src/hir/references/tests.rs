@@ -39,7 +39,17 @@ fn version_namespace_removal_visits_bounds_without_rewriting_dependency_names() 
     "#,
     )
     .expect("valid collection-bound syntax");
-    let mut includes = hir::NoopVersionedIncludes;
+    struct NoopIncludes;
+    impl hir::VersionedIncludeExpander for NoopIncludes {
+        fn expand(
+            &mut self,
+            _raw_path: &str,
+            _out: &mut Vec<hir::Definition>,
+        ) -> crate::error::ParserResult<()> {
+            Ok(())
+        }
+    }
+    let mut includes = NoopIncludes;
     let mut definitions = Vec::new();
     // Import binding visits source references before semantic size resolution.
     hir::spec::collect_defs(typed.0, &mut definitions, &mut includes).unwrap();

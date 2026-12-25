@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use super::http_method_name;
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::rest_hir::{HttpOperation, RestHirResult};
 
@@ -32,7 +31,7 @@ pub(crate) fn validate_unique_route_bindings_into(
     let mut bindings = HashMap::<String, String>::new();
     for operation in operations {
         for route in &operation.meta.routes {
-            let key = format!("{} {}", http_method_name(operation.meta.method), route.path);
+            let key = format!("{} {}", operation.meta.method.as_str(), route.path);
             if let Some(previous) = bindings.insert(key.clone(), operation.meta.name.clone()) {
                 bag.push(
                     Diagnostic::error(

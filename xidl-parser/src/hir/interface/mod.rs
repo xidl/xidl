@@ -114,6 +114,40 @@ impl std::fmt::Debug for ParamDcl {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ParamAttribute(pub String);
 
+/// Semantic direction of an IDL operation parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ParamDirection {
+    /// Input-only parameter (default when omitted).
+    In,
+    /// Output-only parameter (`out`).
+    Out,
+    /// Input and output parameter (`inout`).
+    InOut,
+}
+
+impl ParamDirection {
+    /// Returns `true` when this parameter carries request/input data.
+    pub const fn is_input(self) -> bool {
+        matches!(self, Self::In | Self::InOut)
+    }
+
+    /// Returns `true` when this parameter carries response/output data.
+    pub const fn is_output(self) -> bool {
+        matches!(self, Self::Out | Self::InOut)
+    }
+}
+
+impl ParamAttribute {
+    /// Resolves an optional IDL parameter attribute to its [`ParamDirection`].
+    pub fn direction(attr: Option<&Self>) -> ParamDirection {
+        match attr.map(|value| value.0.as_str()) {
+            Some("out") => ParamDirection::Out,
+            Some("inout") => ParamDirection::InOut,
+            _ => ParamDirection::In,
+        }
+    }
+}
+
 /// The ordered exceptions declared by an operation or getter.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RaisesExpr(pub Vec<ScopedName>);

@@ -171,6 +171,7 @@ fn codegen_snapshots_from_idl_folders() {
     }
 }
 
+#[cfg(feature = "gen-typescript-rest")]
 #[test]
 fn typescript_rest_fixtures_are_formattable() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))

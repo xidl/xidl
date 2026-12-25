@@ -1,6 +1,7 @@
 use crate::error::{IdlcError, IdlcResult};
+use crate::generate::utils::templates;
 use include_dir::{Dir, include_dir};
-use minijinja::{Environment, Error, ErrorKind};
+use minijinja::Environment;
 use serde::Serialize;
 use std::process::{Command, Stdio};
 
@@ -8,14 +9,15 @@ use super::GoRestRenderOutput;
 
 static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/src/generate/go_rest/templates");
 
+/// MiniJinja template renderer for Go REST client and server code.
 pub struct GoRestRenderer {
     env: Environment<'static>,
 }
 
 impl GoRestRenderer {
+    /// Creates a new Go REST renderer backed by embedded templates.
     pub fn new() -> IdlcResult<Self> {
-        let mut env = Environment::new();
-        env.set_loader(|name| load_template(name).map(Some));
+        let env = templates::new_environment(&TEMPLATES);
         Ok(Self { env })
     }
 
@@ -34,28 +36,10 @@ impl GoRestRenderer {
         format_go_source(&rendered)
     }
 
+    /// Renders a named Go REST template with context `ctx`.
     pub fn render_template<S: Serialize>(&self, name: &str, ctx: &S) -> IdlcResult<String> {
-        self.env
-            .get_template(name)
-            .map_err(|err| IdlcError::template(err.to_string()))?
-            .render(ctx)
-            .map_err(|err| IdlcError::template(err.to_string()))
+        templates::render_template(&self.env, name, ctx)
     }
-}
-
-fn load_template(name: &str) -> std::result::Result<String, Error> {
-    let file = TEMPLATES.get_file(name).ok_or_else(|| {
-        Error::new(
-            ErrorKind::TemplateNotFound,
-            format!("missing template {name}"),
-        )
-    })?;
-    file.contents_utf8().map(str::to_owned).ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidOperation,
-            format!("template {name} is not valid utf-8"),
-        )
-    })
 }
 
 pub(crate) fn format_go_source(source: &str) -> IdlcResult<String> {

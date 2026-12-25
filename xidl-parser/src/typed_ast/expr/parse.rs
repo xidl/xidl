@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::error::{ParseError, ParserResult};
-use crate::parser::{FromTreeSitter, ParseContext};
+use crate::typed_ast::{FromTreeSitter, ParseContext};
 use tree_sitter::Node;
 
 impl<'a> ParseContext<'a> {

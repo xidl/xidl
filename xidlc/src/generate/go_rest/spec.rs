@@ -24,13 +24,13 @@ pub(crate) fn render_spec(
             .and_then(serde_json::Value::as_array)
             .is_some_and(|modules| !modules.is_empty()),
     };
-    let mut template_properties = properties.clone();
+    let mut template_properties = crate::targets::TemplateProperties::sanitize(properties);
     template_properties.insert(
-        "enable_client".to_string(),
+        crate::targets::ENABLE_CLIENT_PROPERTY.to_string(),
         context.mode.enable_client.into(),
     );
     template_properties.insert(
-        "enable_server".to_string(),
+        crate::targets::ENABLE_SERVER_PROPERTY.to_string(),
         context.mode.enable_server.into(),
     );
     let mut blocks = GoRestRenderBlocks::default();

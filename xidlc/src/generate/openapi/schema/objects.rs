@@ -112,7 +112,7 @@ impl SchemaScope<'_> {
                     continue;
                 }
                 let name = hir::effective_wire_name(
-                    &declarator_name(decl),
+                    declarator_name(decl),
                     &member.annotations,
                     container_annotations,
                 );

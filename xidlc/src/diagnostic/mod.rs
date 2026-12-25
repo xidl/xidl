@@ -1,17 +1,23 @@
 #[cfg(feature = "cli")]
 mod colors;
 #[cfg(feature = "cli")]
+mod miette_report;
+#[cfg(feature = "cli")]
 mod theme;
 
 #[cfg(feature = "cli")]
 mod highlight;
 #[cfg(feature = "cli")]
 pub use highlight::TreeSitterMietteHighlighter;
+#[cfg(feature = "cli")]
+pub use miette_report::MietteDiagnostic;
 
 use crate::error::{DiagnosticError, IdlcError, IdlcResult};
-use crate::jsonrpc::LintDiagnostic;
-use xidl_parser::diagnostic::{Diagnostic, Severity, SyntaxPass};
+use crate::units::ImportError;
+use std::ops::Range;
+use xidl_parser::diagnostic::{Diagnostic, Severity};
 use xidl_parser::error::ParseError;
+use xidl_parser::parser::SyntaxPass;
 
 /// Runner for IDL syntax diagnostics backed by [`SyntaxPass`].
 pub struct DiagnosticRunner;
@@ -22,7 +28,7 @@ impl DiagnosticRunner {
         Self
     }
 
-    /// Runs the parser's [`SyntaxPass`] on `source`, returning miette-ready diagnostics on error.
+    /// Runs the parser's [`SyntaxPass`] on `source`, returning structured diagnostics on error.
     pub fn run(&self, source: &str, filename: &str) -> IdlcResult<()> {
         let diagnostics = SyntaxPass::check_source(source)?;
         if diagnostics.is_empty() {
@@ -41,7 +47,19 @@ impl DiagnosticRunner {
         }
     }
 
-    /// Converts parser diagnostics into the compiler's miette-ready error.
+    /// Converts an import failure, upgrading embedded syntax diagnostics into [`IdlcError::Diagnostics`].
+    pub fn from_import_error(&self, error: ImportError) -> IdlcError {
+        match error {
+            ImportError::Diagnostics {
+                path,
+                source,
+                diagnostics,
+            } => self.from_diagnostics(&source, path.to_string_lossy().as_ref(), diagnostics),
+            other => IdlcError::Import(other),
+        }
+    }
+
+    /// Converts parser diagnostics into the compiler's structured diagnostic error.
     pub fn from_diagnostics(
         &self,
         source: &str,
@@ -51,13 +69,27 @@ impl DiagnosticRunner {
         let errors = diagnostics
             .into_iter()
             .map(|diagnostic| {
-                let offset = diagnostic.span.start;
-                let len = diagnostic.span.end.saturating_sub(offset);
-                DiagnosticError::from_span(filename, source, offset, len, diagnostic.message)
+                DiagnosticError::from_span(filename, source, diagnostic.span, diagnostic.message)
             })
             .collect();
         IdlcError::diagnostics(errors)
     }
+}
+
+/// Borrowed fields for rendering an external diagnostic without coupling to RPC transport types.
+pub struct ExternalDiagnostic<'a> {
+    /// External rule identifier.
+    pub code: &'a str,
+    /// Diagnostic severity.
+    pub severity: Severity,
+    /// Human-readable message describing the finding.
+    pub message: &'a str,
+    /// Optional half-open byte span in the unit source.
+    pub span: Option<&'a Range<usize>>,
+    /// Logical symbol location when no source span is present.
+    pub location: Option<&'a str>,
+    /// Optional remediation hint text.
+    pub suggestion: Option<&'a str>,
 }
 
 /// Formats compiler and external lint findings using one source location convention.
@@ -94,21 +126,24 @@ impl<'a> DiagnosticDisplay<'a> {
         }
     }
 
-    /// Creates a display formatter for an external diagnostic with a plugin-defined rule ID.
-    pub fn from_lint(filename: &'a str, source: &'a str, diagnostic: &'a LintDiagnostic) -> Self {
+    /// Creates a display formatter for an external diagnostic with a provider-defined rule ID.
+    pub fn from_external(
+        filename: &'a str,
+        source: &'a str,
+        diagnostic: ExternalDiagnostic<'a>,
+    ) -> Self {
         Self {
             filename,
             source,
             offset: diagnostic
                 .span
-                .as_ref()
                 .filter(|span| !span.is_empty() && source.get((*span).clone()).is_some())
                 .map(|span| span.start),
-            location: diagnostic.location.as_deref(),
+            location: diagnostic.location,
             severity: diagnostic.severity,
-            code: &diagnostic.code,
-            message: &diagnostic.message,
-            suggestion: diagnostic.suggestion.as_deref().map(Suggestion::Help),
+            code: diagnostic.code,
+            message: diagnostic.message,
+            suggestion: diagnostic.suggestion.map(Suggestion::Help),
         }
     }
 

@@ -1,19 +1,37 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
 use xidl_parser::hir;
 
-fn unique_temp_dir(name: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!(
-        "xidl-parser-versioned-include-{name}-{}-{nanos}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&path).expect("create temp dir");
-    path
+static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let seq = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "xidl-parser-versioned-include-{name}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self(path)
+    }
+
+    fn join(&self, path: impl AsRef<Path>) -> PathBuf {
+        self.0.join(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn unique_temp_dir(name: &str) -> TempDir {
+    TempDir::new(name)
 }
 
 fn write_file(path: &Path, source: &str) {
@@ -131,6 +149,93 @@ fn a_plain_include_still_copies_the_whole_file() {
     let spec = parse_hir(&app).expect("plain include parses");
     assert_eq!(module_idents(&spec), Vec::<String>::new());
     assert!(struct_names(&spec.0).iter().any(|name| name == "Instant"));
+}
+
+#[test]
+fn a_versioned_include_runs_hir_validation_and_propagates_integer_imports() {
+    let dir = unique_temp_dir("validation-and-imports");
+    let invalid_union = dir.join("bad_union.idl");
+    write_file(
+        &invalid_union,
+        r#"
+@version enum V { v1, v2 };
+@http union Payload switch(long) { case 1: string value; };
+"#,
+    );
+    let bad_app = dir.join("bad_app.idl");
+    write_file(&bad_app, "#include \"bad_union.idl@v1\"\n");
+    let err = parse_hir(&bad_app)
+        .expect_err("invalid @http union in versioned include must be rejected")
+        .to_string();
+    assert!(err.contains("ContentType"), "{err}");
+
+    let invalid_transport = dir.join("bad_transport.idl");
+    write_file(
+        &invalid_transport,
+        r#"
+@version(in="header", name="Host") enum V { v1, v2 };
+struct Item { string id; };
+"#,
+    );
+    let bad_transport_app = dir.join("bad_transport_app.idl");
+    write_file(&bad_transport_app, "#include \"bad_transport.idl@v1\"\n");
+    let err = parse_hir(&bad_transport_app)
+        .expect_err("reserved version transport header in versioned include must be rejected")
+        .to_string();
+    assert!(err.contains("reserved for HTTP transport"), "{err}");
+
+    let bounded = dir.join("bounded.idl");
+    write_file(
+        &bounded,
+        r#"
+@version enum V { v1, v2 };
+struct Batch {
+    sequence<string, limits::MAX_ITEMS> items;
+};
+"#,
+    );
+    let bounded_app = dir.join("bounded_app.idl");
+    write_file(&bounded_app, "#include \"bounded.idl@v1\"\n");
+    let source = fs::read_to_string(&bounded_app).expect("read bounded fixture");
+    let typed = xidl_parser::parser::parser_text_with_resolver(
+        &source,
+        Some(bounded_app.to_str().unwrap()),
+        &mut xidl_parser::parser::FsIncludeResolver,
+    )
+    .expect("parse bounded app");
+    let limits_typed =
+        xidl_parser::parser::parser_text("const long MAX_ITEMS = 8;").expect("parse limits");
+    let limits_spec = xidl_parser::pipeline::Pipeline::lower_source_spec(
+        limits_typed,
+        Path::new("limits.idl"),
+        &mut xidl_parser::parser::FsIncludeResolver,
+    )
+    .expect("lower limits");
+    let mut exports = xidl_parser::semantic::IntegerExports::default();
+    exports.record(&limits_spec, None);
+    let mut imports = xidl_parser::semantic::IntegerImports::new(["limits".to_string()]);
+    imports.bind("limits", &exports, std::iter::empty());
+
+    let missing_imports_err = xidl_parser::pipeline::Pipeline::lower_typed_ast(
+        typed.clone(),
+        hir::ParserProperties::new(),
+        &bounded_app,
+    )
+    .expect_err("versioned include without integer imports must fail")
+    .to_string();
+    assert!(
+        missing_imports_err.contains("MAX_ITEMS"),
+        "{missing_imports_err}"
+    );
+
+    let mut props = hir::ParserProperties::new();
+    props.insert(
+        xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY.to_string(),
+        serde_json::to_value(&imports).expect("serialize integer imports"),
+    );
+    let spec = xidl_parser::pipeline::Pipeline::lower_typed_ast(typed, props, &bounded_app)
+        .expect("versioned include should propagate integer imports");
+    assert!(declares(&spec, "v1", "Batch"));
 }
 
 /// Names of the structs `definitions` declare, modules included.

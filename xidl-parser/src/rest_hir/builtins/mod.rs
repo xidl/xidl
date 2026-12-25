@@ -1,5 +1,6 @@
-use crate::error::ParserResult;
-use crate::hir::{Definition, NoopVersionedIncludes, Specification};
+//! Built-in HTTP runtime declarations constructed directly from `xidl_http`.
+
+use crate::hir::{Annotation, ConstrTypeDcl, Definition, EnumDcl, Enumerator, TypeDcl};
 
 #[cfg(test)]
 mod tests;
@@ -8,10 +9,23 @@ mod tests;
 pub(crate) struct HttpBuiltins;
 
 impl HttpBuiltins {
-    /// Parses and lowers the built-in HTTP runtime declarations.
-    pub(crate) fn load() -> ParserResult<Vec<Definition>> {
-        let typed = crate::parser::parser_text(xidl_http::ContentType::IDL)?;
-        let mut includes = NoopVersionedIncludes;
-        Ok(Specification::lower_raw(typed, &mut includes)?.0)
+    /// Builds the built-in HTTP runtime declarations from [`xidl_http::ContentType::ALL`].
+    pub(crate) fn load() -> Vec<Definition> {
+        let member = xidl_http::ContentType::ALL
+            .iter()
+            .map(|content_type| Enumerator {
+                annotations: vec![Annotation::Rename {
+                    name: content_type.as_str().to_string(),
+                }],
+                ident: content_type.idl_name().to_string(),
+            })
+            .collect();
+        vec![Definition::TypeDcl(TypeDcl::ConstrTypeDcl(
+            ConstrTypeDcl::EnumDcl(EnumDcl {
+                annotations: Vec::new(),
+                ident: "ContentType".to_string(),
+                member,
+            }),
+        ))]
     }
 }

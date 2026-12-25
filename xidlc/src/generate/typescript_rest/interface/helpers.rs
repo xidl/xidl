@@ -1,13 +1,10 @@
 use super::super::model::{SecurityContext, ValueParamContext};
+use super::super::types::{
+    ClientParamContext, ParamDeclContext, RestNames, RestTsType, RestZodSchema,
+};
 use crate::error::IdlcResult;
-use crate::generate::typescript::definition::TypeRefTarget;
-use crate::generate::typescript::definition::contexts::{
-    ClientParamContext, ParamDeclContext, TsType,
-};
-use crate::generate::typescript::definition::names::{scoped_name, ts_ident, ts_prop_name};
-use crate::generate::typescript::definition::type_expr::{
-    ts_type_for_type_spec, zod_schema_for_type_spec_with_prefix,
-};
+use crate::generate::typescript::definition::contexts::TsType;
+use crate::generate::typescript::definition::names::{ts_ident, ts_prop_name};
 use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::{
@@ -57,8 +54,8 @@ pub(super) fn build_response_fields(
             prop: "return".to_string(),
             // The iface file is separate from the model file, so model types are
             // referenced through the `types` namespace import.
-            ty: ts_type_for_type_spec(ty, module_path, TypeRefTarget::Client),
-            schema: zod_schema_for_type_spec_with_prefix(ty, module_path, Some("models")),
+            ty: RestNames::client_ts_type(ty, module_path),
+            schema: RestZodSchema::strict(ty, module_path, "models"),
             optional: false,
             doc: Vec::new(),
         });
@@ -71,12 +68,8 @@ pub(super) fn build_response_fields(
         ) {
             fields.push(ParamDeclContext {
                 prop: ts_prop_name(&param.name),
-                ty: ts_type_for_type_spec(&param.ty, module_path, TypeRefTarget::Client),
-                schema: zod_schema_for_type_spec_with_prefix(
-                    &param.ty,
-                    module_path,
-                    Some("models"),
-                ),
+                ty: RestNames::client_ts_type(&param.ty, module_path),
+                schema: RestZodSchema::strict(&param.ty, module_path, "models"),
                 optional: param.is_optional,
                 doc: crate::generate::utils::doc::js_doc_lines(param.doc.as_deref()),
             });
@@ -94,7 +87,8 @@ pub(super) fn build_client_params(
         return vec![ClientParamContext {
             name: "stream".to_string(),
             key_name: "stream".to_string(),
-            ty: build_client_stream_ty(op, module_path, request_name).unwrap_or(TsType::Void),
+            ty: build_client_stream_ty(op, module_path, request_name)
+                .unwrap_or_else(|| RestTsType::base(TsType::Void)),
         }];
     }
     op.signature
@@ -110,13 +104,12 @@ pub(super) fn build_client_params(
         .map(|p| {
             let byte_body = op.http.request.body.shape.byte_parameter() == Some(p.name.as_str());
             let base = if byte_body {
-                TsType::Primitive("Uint8Array".to_string())
+                RestTsType::base(TsType::Primitive("Uint8Array".to_string()))
             } else {
-                ts_type_for_type_spec(&p.ty, module_path, TypeRefTarget::Client)
+                RestTsType::from_type_spec(&p.ty, module_path)
             };
-            let optional = p.is_optional;
-            let ty = if optional {
-                TsType::Optional(Box::new(base))
+            let ty = if p.is_optional {
+                RestTsType::optional(base)
             } else {
                 base
             };
@@ -170,11 +163,7 @@ pub(super) fn build_response_value_params(
 
 pub(super) fn build_server_stream_ty(op: &HttpOperation, module_path: &[String]) -> Option<TsType> {
     if let HttpResponseBodyShape::Stream { item_ty, .. } = &op.http.response.body.shape {
-        Some(ts_type_for_type_spec(
-            item_ty,
-            module_path,
-            TypeRefTarget::Client,
-        ))
+        Some(RestNames::client_ts_type(item_ty, module_path))
     } else {
         None
     }
@@ -184,7 +173,7 @@ pub(super) fn build_client_stream_ty(
     op: &HttpOperation,
     module_path: &[String],
     request_name: &Option<String>,
-) -> Option<TsType> {
+) -> Option<RestTsType> {
     if let HttpRequestBodyShape::Stream {
         item_ty,
         source_param,
@@ -200,13 +189,16 @@ pub(super) fn build_client_stream_ty(
         let is_byte_stream =
             op.http.request.body.content_type.as_deref() == Some("application/octet-stream");
         let item_ty_str = if was_flattened || is_byte_stream {
-            ts_type_for_type_spec(item_ty, module_path, TypeRefTarget::Client)
+            RestTsType::from_type_spec(item_ty, module_path)
         } else if let Some(name) = request_name {
-            TsType::ScopedName(format!("ifaceTypes.{}", scoped_name(module_path, name)))
+            RestTsType::base(TsType::ScopedName(format!(
+                "ifaceTypes.{}",
+                RestNames::scoped_name(module_path, name)
+            )))
         } else {
-            TsType::Void
+            RestTsType::base(TsType::Void)
         };
-        Some(TsType::AsyncIterable(Box::new(item_ty_str)))
+        Some(RestTsType::async_iterable(item_ty_str))
     } else {
         None
     }
@@ -246,18 +238,6 @@ pub(super) fn only_direct_return(op: &HttpOperation) -> bool {
                     ..
                 }
         )
-}
-
-pub(super) fn http_method_name(method: xidl_parser::rest_hir::HttpMethod) -> &'static str {
-    match method {
-        xidl_parser::rest_hir::HttpMethod::Get => "GET",
-        xidl_parser::rest_hir::HttpMethod::Post => "POST",
-        xidl_parser::rest_hir::HttpMethod::Put => "PUT",
-        xidl_parser::rest_hir::HttpMethod::Patch => "PATCH",
-        xidl_parser::rest_hir::HttpMethod::Delete => "DELETE",
-        xidl_parser::rest_hir::HttpMethod::Head => "HEAD",
-        xidl_parser::rest_hir::HttpMethod::Options => "OPTIONS",
-    }
 }
 
 pub(super) fn security_contexts(op: &HttpOperation) -> Vec<SecurityContext> {

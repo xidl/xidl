@@ -122,3 +122,35 @@ fn duplicate_and_case_insensitive_markers_remain_one_publication() {
         HttpOperationPublication::Webhook
     );
 }
+
+#[test]
+fn webhooks_reject_path_parameters_and_duplicate_operation_ids() {
+    for (source, expected) in [
+        (
+            "@webhooks interface Receiver { @post(path=\"/events/{id}\") void receive(@path string id); };",
+            "Paths Object template",
+        ),
+        (
+            "@webhooks interface Receiver { readonly attribute string state; @post(path=\"/other\") string get_attribute_state(); };",
+            "duplicate webhook operationId",
+        ),
+    ] {
+        let error = project(&lower(source).unwrap())
+            .expect_err("invalid webhook contract")
+            .to_string();
+        assert!(error.contains(expected), "{source}: {error}");
+
+        let bag = crate::pipeline::Pipeline::diagnose_source(
+            source,
+            crate::pipeline::DiagnoseOptions::new("webhooks.idl"),
+            &mut crate::parser::FsIncludeResolver,
+        );
+        assert!(
+            bag.as_slice()
+                .iter()
+                .any(|item| item.message.contains(expected)),
+            "{source}: {:?}",
+            bag.as_slice()
+        );
+    }
+}

@@ -77,6 +77,7 @@ fn serde_factories_reject_unsupported_mime_types() {
     assert_eq!(err.code, 415);
 }
 
+#[cfg(feature = "client")]
 #[test]
 fn present_query_values_preserve_empty_strings_and_repeated_elements() {
     #[derive(Debug, serde::Deserialize, PartialEq)]

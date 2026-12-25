@@ -71,7 +71,7 @@ pub(super) fn auto_default_method_path(
         .unwrap_or(&[]);
     for param in params {
         if matches!(
-            super::validate::param_direction(param.attr.as_ref()),
+            hir::ParamAttribute::direction(param.attr.as_ref()),
             HttpParamDirection::Out
         ) {
             continue;

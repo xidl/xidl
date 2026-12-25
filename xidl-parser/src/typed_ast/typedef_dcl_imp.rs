@@ -73,10 +73,10 @@ pub struct ArrayDeclarator {
 #[derive(Clone, Debug, Parser, Serialize)]
 pub struct FixedArraySize(pub PositiveIntConst);
 
-impl<'a> crate::parser::FromTreeSitter<'a> for TypeDeclarator {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for TypeDeclarator {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -114,20 +114,20 @@ impl<'a> crate::parser::FromTreeSitter<'a> for TypeDeclarator {
     }
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for TypeDeclaratorInner {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for TypeDeclaratorInner {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         match node.kind_id() {
             xidl_parser_derive::node_id!("simple_type_spec") => Ok(Self::SimpleTypeSpec(
-                crate::parser::FromTreeSitter::from_node(node, ctx)?,
+                crate::typed_ast::FromTreeSitter::from_node(node, ctx)?,
             )),
             xidl_parser_derive::node_id!("template_type_spec") => Ok(Self::TemplateTypeSpec(
-                crate::parser::FromTreeSitter::from_node(node, ctx)?,
+                crate::typed_ast::FromTreeSitter::from_node(node, ctx)?,
             )),
             xidl_parser_derive::node_id!("constr_type_dcl") => Ok(Self::ConstrTypeDcl(
-                crate::parser::FromTreeSitter::from_node(node, ctx)?,
+                crate::typed_ast::FromTreeSitter::from_node(node, ctx)?,
             )),
             _ => Err(crate::error::ParseError::UnexpectedNode(format!(
                 "parent: type_declarator, got: {}",

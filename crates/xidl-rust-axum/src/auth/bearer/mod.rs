@@ -7,8 +7,6 @@ use http::header::AUTHORIZATION;
 #[cfg(feature = "router")]
 use http::header::HeaderName;
 
-pub use crate::auth::basic::{BasicAuth, BasicAuthError, extract_basic_auth, parse_basic_auth};
-
 /// Serializable bearer token payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BearerAuth {
@@ -19,13 +17,9 @@ pub struct BearerAuth {
 impl BearerAuth {
     /// Converts a decoded typed header into a serializable token wrapper.
     pub fn from_header(header: BearerHeader) -> Self {
-        let token = header.token().to_string();
-        let token = if token.is_empty() {
-            String::default()
-        } else {
-            token
-        };
-        Self { token }
+        Self {
+            token: header.token,
+        }
     }
 }
 
@@ -36,6 +30,13 @@ pub struct BearerHeader {
 }
 
 impl BearerHeader {
+    /// Creates a typed bearer header from a raw token without the `Bearer ` prefix.
+    pub fn new(token: impl Into<String>) -> Self {
+        Self {
+            token: token.into(),
+        }
+    }
+
     /// Returns the bearer token value.
     pub fn token(&self) -> &str {
         &self.token

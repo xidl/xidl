@@ -1,12 +1,13 @@
 mod constraints;
 mod objects;
+#[cfg(test)]
+mod tests;
 mod unions;
 
 use super::scope::SchemaScope;
 use crate::error::IdlcError;
 use crate::error::IdlcResult;
-use crate::generate::openapi::naming::declarator_name;
-use crate::generate::utils::has_annotation;
+use crate::generate::utils::{declarator_name, has_annotation};
 use crate::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{
@@ -28,37 +29,31 @@ pub(crate) fn array_schema(items: RefOr<Schema>) -> RefOr<Schema> {
     RefOr::T(Schema::from(ArrayBuilder::new().items(items)))
 }
 
-pub(crate) fn parameter_schema(
-    location: ParameterIn,
-    name: &str,
-    schema: RefOr<Schema>,
-    required: bool,
-    description: Option<String>,
-) -> Parameter {
-    let mut builder = ParameterBuilder::new()
-        .name(name)
-        .parameter_in(location)
-        .required(if required {
-            Required::True
-        } else {
-            Required::False
-        })
-        .schema(Some(schema));
-    if let Some(description) = description {
-        builder = builder.description(Some(description));
-    }
-    builder.build()
+/// Inputs for constructing one OpenAPI operation parameter.
+pub(crate) struct ParameterSpec<'a> {
+    pub(crate) location: ParameterIn,
+    pub(crate) name: &'a str,
+    pub(crate) schema: RefOr<Schema>,
+    pub(crate) required: bool,
+    pub(crate) description: Option<String>,
 }
 
-#[cfg(test)]
-pub(crate) fn schema_for_struct(members: &[hir::Member]) -> IdlcResult<RefOr<Schema>> {
-    let units = super::units::DocumentUnits::default();
-    let names = super::scope::SchemaNames::collect(&hir::Specification(Vec::new()), &units);
-    SchemaScope::new(&names, &units, super::scope::ReferenceStyle::Components).schema_for_fields(
-        members,
-        &[],
-        &[],
-    )
+impl ParameterSpec<'_> {
+    pub(crate) fn build(self) -> Parameter {
+        let mut builder = ParameterBuilder::new()
+            .name(self.name)
+            .parameter_in(self.location)
+            .required(if self.required {
+                Required::True
+            } else {
+                Required::False
+            })
+            .schema(Some(self.schema));
+        if let Some(description) = self.description {
+            builder = builder.description(Some(description));
+        }
+        builder.build()
+    }
 }
 
 pub(crate) fn apply_schema_description(

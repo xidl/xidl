@@ -54,10 +54,16 @@ fn accepts_exact_media_type_and_type_wildcard() {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::ACCEPT,
-        HeaderValue::from_static("text/*, application/xml"),
+        HeaderValue::from_static("text/*, application/xml; q=0.8"),
     );
+    assert!(accepts_media_type(&headers, "application/xml"));
     assert!(accepts_media_type(&headers, "text/plain"));
     assert!(!accepts_media_type(&headers, "application/json"));
+    assert!(!accepts_media_type(&headers, "invalid"));
+
+    let mut invalid_only = HeaderMap::new();
+    invalid_only.insert(header::ACCEPT, HeaderValue::from_bytes(b"\xff").unwrap());
+    assert!(!accepts_media_type(&invalid_only, "application/json"));
 }
 
 #[test]
@@ -98,6 +104,9 @@ fn serde_ext_uses_default_on_missing_and_rejects_null() {
     let missing: DefaultedPayload = serde_json::from_str("{}").unwrap();
     assert_eq!(missing, DefaultedPayload { count: 7 });
 
+    let present: DefaultedPayload = serde_json::from_str(r#"{"count":42}"#).unwrap();
+    assert_eq!(present, DefaultedPayload { count: 42 });
+
     let err = serde_json::from_str::<DefaultedPayload>(r#"{"count":null}"#).unwrap_err();
     assert!(err.to_string().contains("null is not allowed"));
 }
@@ -115,4 +124,49 @@ fn response_cookies_decode_escaped_values_without_attributes() {
     );
     let cookies = parse_set_cookies(headers.get_all(header::SET_COOKIE).iter());
     assert_eq!(cookies["session"], ["001/;%", "next value"]);
+}
+
+#[test]
+fn serde_ext_deserialize_present_preserves_empty_and_omitted_fields() {
+    #[derive(Debug, Deserialize, PartialEq, Eq)]
+    struct Query {
+        #[serde(default, deserialize_with = "serde_ext::deserialize_present")]
+        term: Option<String>,
+    }
+
+    let missing: Query = serde_json::from_str("{}").unwrap();
+    assert_eq!(missing, Query { term: None });
+
+    let empty: Query = serde_json::from_str(r#"{"term":""}"#).unwrap();
+    assert_eq!(
+        empty,
+        Query {
+            term: Some(String::new())
+        }
+    );
+
+    let present: Query = serde_json::from_str(r#"{"term":"hello"}"#).unwrap();
+    assert_eq!(
+        present,
+        Query {
+            term: Some("hello".to_string())
+        }
+    );
+}
+
+#[test]
+fn http_reexports_expected_mime_constants() {
+    let expected = [
+        (MIME_JSON, "application/json"),
+        (MIME_FORM_URLENCODED, "application/x-www-form-urlencoded"),
+        (MIME_MSGPACK, "application/msgpack"),
+        (MIME_OCTET_STREAM, "application/octet-stream"),
+        (MIME_TEXT_PLAIN, "text/plain"),
+        (MIME_EVENT_STREAM, "text/event-stream"),
+        (MIME_NDJSON, "application/x-ndjson"),
+    ];
+    for (constant, wire_value) in expected {
+        assert_eq!(constant, wire_value);
+        assert_eq!(canonical_media_type(constant), Some(wire_value));
+    }
 }

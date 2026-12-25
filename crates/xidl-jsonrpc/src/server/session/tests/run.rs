@@ -1,5 +1,5 @@
-use super::super::{ServerSession, response::ResponseCodec};
-use super::{ErrorReader, MAX_FRAME_LEN, SessionHandler};
+use super::super::response::ResponseCodec;
+use super::{ErrorReader, MAX_FRAME_LEN, SessionFixture, SessionHandler};
 use crate::Error;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[tokio::test]
 async fn run_handles_success_and_error_responses() {
     let (mut client, server) = tokio::io::duplex(1024);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"{"jsonrpc":"2.0","id":1,"method":"ok","params":{"a":1}}"#)
@@ -27,17 +27,24 @@ async fn run_handles_success_and_error_responses() {
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(responses[0]["id"], json!(1));
-    assert_eq!(responses[0]["result"], json!({ "echo": { "a": 1 } }));
-    assert_eq!(responses[1]["id"], json!(2));
-    assert_eq!(responses[1]["error"]["code"], json!(-32602));
-    assert_eq!(responses[1]["error"]["message"], json!("bad params"));
+    assert_eq!(responses.len(), 2);
+    let first = responses
+        .iter()
+        .find(|response| response["id"] == json!(1))
+        .expect("id 1 response");
+    let second = responses
+        .iter()
+        .find(|response| response["id"] == json!(2))
+        .expect("id 2 response");
+    assert_eq!(first["result"], json!({ "echo": { "a": 1 } }));
+    assert_eq!(second["error"]["code"], json!(-32602));
+    assert_eq!(second["error"]["message"], json!("bad params"));
 }
 
 #[tokio::test]
 async fn run_handles_parse_and_protocol_errors() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client.write_all(b"not-json\n").await.unwrap();
     client
@@ -65,7 +72,7 @@ async fn run_handles_parse_and_protocol_errors() {
 #[tokio::test]
 async fn bidi_requests_take_over_the_stream() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"{"jsonrpc":"2.0","id":1,"method":"bidi","params":{"n":7}}"#)
@@ -85,26 +92,27 @@ async fn bidi_requests_take_over_the_stream() {
 #[tokio::test]
 async fn private_helpers_map_errors_and_missing_streams() {
     let (_client, server) = tokio::io::duplex(64);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
-    assert_eq!(
-        ResponseCodec::success(Some(json!(9)), json!(1)).id,
-        Some(json!(9))
-    );
-    assert_eq!(
-        ResponseCodec::error(Some(json!(2)), Error::Protocol("bad"))
-            .error
-            .unwrap()
-            .code,
-        -32600
-    );
-    assert_eq!(
-        ResponseCodec::rpc_error(Error::Io(std::io::Error::other("io"))).code,
-        -32603
-    );
-    assert_eq!(
-        ResponseCodec::rpc_error(Error::invalid_params("bad")).code,
-        -32602
-    );
+    let mut session = SessionFixture::json(server, SessionHandler);
+    let ok = ResponseCodec::success(Some(json!(9)), json!(1));
+    assert_eq!(ok.jsonrpc.as_deref(), Some("2.0"));
+    assert_eq!(ok.id, Some(json!(9)));
+    assert_eq!(ok.result, Some(json!(1)));
+    assert!(ok.error.is_none());
+    let proto = ResponseCodec::error(Some(json!(2)), Error::Protocol("bad"));
+    assert_eq!(proto.id, Some(json!(2)));
+    assert!(proto.result.is_none());
+    let proto_err = proto.error.expect("protocol error payload");
+    assert_eq!(proto_err.code, -32600);
+    assert_eq!(proto_err.message, "bad");
+    let io_err = ResponseCodec::rpc_error(Error::Io(std::io::Error::other("secret disk path")));
+    assert_eq!(io_err.code, -32603);
+    assert_eq!(io_err.message, "internal server error");
+    let params_err = ResponseCodec::rpc_error(Error::invalid_params("bad"));
+    assert_eq!(params_err.code, -32602);
+    assert_eq!(params_err.message, "bad");
+    let msgpack_err = ResponseCodec::rpc_error(Error::Msgpack("bad msgpack".to_string()));
+    assert_eq!(msgpack_err.code, -32700);
+    assert_eq!(msgpack_err.message, "bad msgpack");
     session.writer = None;
     assert!(matches!(
         session.write_result(Some(json!(1)), Value::Null).await,
@@ -126,7 +134,7 @@ async fn private_helpers_map_errors_and_missing_streams() {
 #[tokio::test]
 async fn run_handles_empty_batch_with_single_error() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client.write_all(b"[]\n").await.unwrap();
     client.shutdown().await.unwrap();
@@ -146,7 +154,7 @@ async fn run_handles_empty_batch_with_single_error() {
 #[tokio::test]
 async fn run_handles_mixed_batch_and_silences_notifications() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(
@@ -170,7 +178,7 @@ async fn run_handles_mixed_batch_and_silences_notifications() {
 #[tokio::test]
 async fn run_marks_invalid_batch_elements() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"[{"jsonrpc":"2.0","id":1,"method":"ok","params":null},42,"bad"]"#)
@@ -201,7 +209,7 @@ async fn run_marks_invalid_batch_elements() {
 #[tokio::test]
 async fn run_rejects_bidi_methods_in_batches() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"[{"jsonrpc":"2.0","id":7,"method":"bidi","params":null}]"#)
@@ -226,11 +234,11 @@ async fn run_rejects_bidi_methods_in_batches() {
 #[tokio::test]
 async fn run_continues_after_frame_too_large_errors() {
     let (mut client, server) = tokio::io::duplex(64 * 1024);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
-    let oversized = "x".repeat(MAX_FRAME_LEN + 1);
-    client.write_all(oversized.as_bytes()).await.unwrap();
-    client.write_all(b"\n").await.unwrap();
+    let mut oversized = vec![b'x'; MAX_FRAME_LEN + 1];
+    oversized.push(b'\n');
+    client.write_all(&oversized).await.unwrap();
     client
         .write_all(br#"{"jsonrpc":"2.0","id":1,"method":"ok","params":null}"#)
         .await
@@ -244,6 +252,7 @@ async fn run_continues_after_frame_too_large_errors() {
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .collect::<Vec<_>>();
+    assert_eq!(responses.len(), 2);
     assert_eq!(responses[0]["error"]["code"], json!(-32700));
     assert_eq!(
         responses[0]["error"]["message"],
@@ -259,7 +268,7 @@ async fn run_continues_after_frame_too_large_errors() {
 #[tokio::test]
 async fn run_reports_missing_method() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"{"jsonrpc":"2.0","id":5,"params":null}"#)
@@ -279,7 +288,7 @@ async fn run_reports_missing_method() {
 #[tokio::test]
 async fn run_silences_bidi_notifications_in_batches() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"[{"jsonrpc":"2.0","method":"bidi","params":null}]"#)
@@ -298,8 +307,16 @@ async fn run_silences_bidi_notifications_in_batches() {
 
 #[tokio::test]
 async fn run_propagates_non_decode_read_errors() {
-    let mut session =
-        ServerSession::with_codec(ErrorReader, SessionHandler, crate::codec::Codec::Json);
+    let stream = tokio::io::join(ErrorReader, tokio::io::sink());
+    let mut session = SessionFixture::json(stream, SessionHandler);
     let err = session.run().await.unwrap_err();
-    assert!(matches!(err, Error::Io(_)));
+    assert!(
+        matches!(
+            &err,
+            Error::Io(io_err)
+                if io_err.kind() == std::io::ErrorKind::BrokenPipe
+                    && io_err.to_string().contains("read failure")
+        ),
+        "unexpected error: {err:?}"
+    );
 }

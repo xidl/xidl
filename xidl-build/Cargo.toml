@@ -14,8 +14,9 @@ workspace = true
 
 [features]
 default = []
-# Embed the xidlc compiler in-process, with the previously-default generator
-# set. Pair with `gen-*` features to add more generators (typescript, go, ...).
+# Embed the xidlc compiler in-process, with the default Rust, OpenAPI, and
+# OpenRPC generator set. Pair with additional `gen-*` features to compile more
+# targets into the bundled driver (for example `features = ["bundle", "gen-typescript"]`).
 bundle = [
   "dep:xidlc",
   "gen-rust",
@@ -24,6 +25,9 @@ bundle = [
   "gen-openrpc",
   "gen-rust-jsonrpc",
 ]
+# Weak optional generator forwards: these only activate compiled-in xidlc
+# backends when `bundle` is also enabled. In default CLI mode, `xidlc` is not
+# linked and target availability comes from the `xidlc` executable on `PATH`.
 gen-rust = ["xidlc?/gen-rust"]
 gen-rust-jsonrpc = ["gen-rust", "xidlc?/gen-rust-jsonrpc"]
 gen-rust-axum = ["gen-rust", "xidlc?/gen-rust-axum"]

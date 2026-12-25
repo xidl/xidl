@@ -1,19 +1,17 @@
-mod doc_comments;
 mod include;
 mod normalize;
+mod syntax;
 
+pub use crate::typed_ast::{FromTreeSitter, ParseContext};
 pub use include::{FsIncludeResolver, MountIncludeResolver, split_version_selector};
+pub use syntax::SyntaxPass;
 
 use crate::error::ParserResult;
-use std::collections::HashSet;
 use tree_sitter::{InputEdit, Node, Parser, Point, Tree};
 
-pub struct ParseContext<'a> {
-    pub source: &'a [u8],
-    doc_consumed: HashSet<usize>,
-}
-
+/// Resolves `#include` targets relative to the current IDL source file.
 pub trait IncludeResolver {
+    /// Returns `(resolved_path, source_text)` for `path` included from `parent_path`.
     fn resolve(&mut self, parent_path: Option<&str>, path: &str) -> ParserResult<(String, String)>;
 }
 
@@ -30,54 +28,12 @@ impl IncludeResolver for NoopIncludeResolver {
     }
 }
 
-impl<'a> ParseContext<'a> {
-    pub fn new(source: &'a [u8]) -> Self {
-        Self {
-            source,
-            doc_consumed: HashSet::new(),
-        }
-    }
-
-    pub fn node_text(&self, node: &Node) -> ParserResult<&str> {
-        Ok(node.utf8_text(self.source)?)
-    }
-
-    pub fn take_doc_comment(&mut self, node: &Node) -> Option<String> {
-        let start = node.start_byte();
-        if self.doc_consumed.contains(&start) {
-            return None;
-        }
-        let doc = doc_comments::extract(self.source, start);
-        if doc.is_some() {
-            self.doc_consumed.insert(start);
-        }
-        doc
-    }
-}
-
-pub trait FromTreeSitter<'a>: Sized {
-    fn from_node(node: Node<'a>, context: &mut ParseContext<'a>) -> ParserResult<Self>;
-}
-
-impl<'a> FromTreeSitter<'a> for String {
-    fn from_node(node: Node<'a>, context: &mut ParseContext<'a>) -> ParserResult<Self> {
-        Ok(context.node_text(&node)?.to_string())
-    }
-}
-
-impl<'a, T> FromTreeSitter<'a> for Box<T>
-where
-    T: FromTreeSitter<'a>,
-{
-    fn from_node(node: Node<'a>, context: &mut ParseContext<'a>) -> ParserResult<Self> {
-        Ok(Box::new(T::from_node(node, context)?))
-    }
-}
-
+/// Parses an IDL source string without resolving `#include` directives.
 pub fn parser_text(text: &str) -> ParserResult<crate::typed_ast::Specification> {
     parser_text_with_resolver(text, None, &mut NoopIncludeResolver)
 }
 
+/// Parses an IDL source string, expanding non-versioned `#include` directives via `resolver`.
 pub fn parser_text_with_resolver(
     text: &str,
     initial_path: Option<&str>,
@@ -120,7 +76,7 @@ pub fn parser_text_with_resolver(
 
     let root_node = tree.root_node();
     if root_node.has_error() {
-        let diagnostics = crate::diagnostic::SyntaxPass::collect_tree(&tree, &source);
+        let diagnostics = SyntaxPass::collect_tree(&tree, &source);
         if !diagnostics.is_empty() {
             return Err(crate::error::ParseError::Diagnostics(diagnostics));
         }
@@ -310,6 +266,7 @@ fn extract_include_path(node: Node, source: &str) -> ParserResult<String> {
     ))
 }
 
+/// Normalizes raw IDL text into a same-length buffer accepted by the tree-sitter grammar.
 pub fn normalize_source_for_tree_sitter(text: &str) -> std::borrow::Cow<'_, str> {
     normalize::source(text)
 }

@@ -1,5 +1,5 @@
 {{ doc }}type {{ interface_name }}Service interface {
 {%- for method in methods %}
-	{{ method.doc }}{{ method.signature }}
+	{{ method.doc }}{% if method.stream_kind == "server" %}{{ method.name }}(ctx context.Context, req *{{ method.request_struct }}, stream xidlgohttp.ServerStreamWriter[{{ method.stream_item_ty }}]) error{% elif method.stream_kind == "client" %}{{ method.name }}(ctx context.Context, stream *xidlgohttp.ClientStreamReader[{{ method.request_struct }}]) (*{{ method.response_struct }}, error){% elif method.stream_kind == "bidi" %}{{ method.name }}(ctx context.Context, stream *xidlgohttp.WSBidiStream[{{ method.stream_in_ty }}, {{ method.stream_out_ty }}]{% for param in method.handshake_params %}, {{ param.name }} {% if param.optional %}*{% endif %}{{ param.ty }}{% endfor %}) error{% else %}{{ method.name }}(ctx context.Context, req *{{ method.request_struct }}) (*{{ method.response_struct }}, error){% endif %}
 {%- endfor %}
 }

@@ -7,6 +7,11 @@ pub(crate) struct UnionWire;
 
 impl UnionWire {
     /// Wire tags selecting a case; a default case has the explicit tag `default`.
+    #[cfg(any(
+        feature = "gen-typescript",
+        feature = "gen-go",
+        feature = "gen-openapi"
+    ))]
     pub(crate) fn tags(case: &hir::Case) -> Vec<String> {
         case.label
             .iter()

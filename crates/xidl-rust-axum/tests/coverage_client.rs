@@ -1,3 +1,5 @@
+#![cfg(feature = "client")]
+
 use reqwest::header::{COOKIE, HeaderMap, HeaderValue};
 use xidl_rust_axum::auth::basic::BasicAuth;
 use xidl_rust_axum::{ApiKeyAuth, ApiKeyLocation, Client, ClientAuth, ClientAuthRequirement};
@@ -38,25 +40,68 @@ fn constructors_and_accessors_preserve_state() {
     assert_eq!(client.base_url(), "https://example.com/base");
     assert!(client.auth().is_none());
 
-    let client = Client::with_http_and_auth("https://example.com/base", http, auth.clone());
+    let client = Client::with_http_and_auth("https://example.com/base", http, auth);
     assert_eq!(client.base_url(), "https://example.com/base");
-    assert!(client.auth().is_some());
+    let stored = client.auth().expect("auth must be preserved");
+    assert_eq!(stored.bearer.as_deref(), Some("bearer-token"));
+    assert_eq!(
+        stored.basic.as_ref().map(|b| b.username.as_str()),
+        Some("alice")
+    );
+    assert_eq!(stored.api_keys.len(), 3);
 
-    let overridden = client.with_auth_override(None);
-    assert!(overridden.auth().is_none());
-    let overridden = overridden.with_auth_override(Some(auth));
-    assert!(overridden.auth().is_some());
+    let cleared = client.with_auth_override(None);
+    assert!(cleared.auth().is_none());
+
+    let replacement = ClientAuth {
+        basic: None,
+        bearer: Some("override-token".to_string()),
+        api_keys: Vec::new(),
+    };
+    let overridden = cleared.with_auth_override(Some(replacement));
     assert_eq!(overridden.base_url(), "https://example.com/base");
-    let _ = overridden.http();
+    let overridden_auth = overridden.auth().expect("override auth must be stored");
+    assert_eq!(overridden_auth.bearer.as_deref(), Some("override-token"));
+    assert!(overridden_auth.basic.is_none());
+    assert!(overridden_auth.api_keys.is_empty());
+
+    let req = overridden
+        .http()
+        .get(overridden.url("/ping"))
+        .build()
+        .unwrap();
+    assert_eq!(req.url().as_str(), "https://example.com/base/ping");
 }
 
 #[test]
 fn api_key_lookup_returns_matching_entry() {
     let auth = sample_auth();
-    let key = auth
-        .api_key(ApiKeyLocation::Header, "x-api-key")
-        .expect("missing api key");
-    assert_eq!(key.value, "header-secret");
+    assert_eq!(
+        auth.api_key(ApiKeyLocation::Header, "x-api-key")
+            .expect("missing header key")
+            .value,
+        "header-secret"
+    );
+    assert_eq!(
+        auth.api_key(ApiKeyLocation::Header, "X-API-KEY")
+            .expect("header api key lookup must ignore ASCII case")
+            .value,
+        "header-secret"
+    );
+    assert_eq!(
+        auth.api_key(ApiKeyLocation::Query, "api_key")
+            .expect("missing query key")
+            .value,
+        "query-secret"
+    );
+    assert_eq!(
+        auth.api_key(ApiKeyLocation::Cookie, "session")
+            .expect("missing cookie key")
+            .value,
+        "cookie-secret"
+    );
+    assert!(auth.api_key(ApiKeyLocation::Query, "API_KEY").is_none());
+    assert!(auth.api_key(ApiKeyLocation::Cookie, "SESSION").is_none());
     assert!(auth.api_key(ApiKeyLocation::Header, "missing").is_none());
 }
 
@@ -83,6 +128,17 @@ fn apply_auth_headers_covers_basic_header_cookie_and_query_variants() {
         )
         .unwrap();
     assert_eq!(headers.get("x-api-key").unwrap(), "header-secret");
+
+    client
+        .apply_auth_headers(
+            &mut headers,
+            ClientAuthRequirement::ApiKey {
+                location: ApiKeyLocation::Cookie,
+                name: "session",
+            },
+        )
+        .unwrap();
+    assert_eq!(headers.get(COOKIE).unwrap(), "session=cookie-secret");
 
     headers.insert(COOKIE, HeaderValue::from_static("existing=1"));
     client
@@ -111,6 +167,7 @@ fn apply_auth_headers_covers_basic_header_cookie_and_query_variants() {
         .unwrap();
     assert_eq!(headers.get(COOKIE).unwrap(), "session=cookie-secret");
 
+    let headers_before = headers.clone();
     client
         .apply_auth_headers(
             &mut headers,
@@ -120,6 +177,7 @@ fn apply_auth_headers_covers_basic_header_cookie_and_query_variants() {
             },
         )
         .unwrap();
+    assert_eq!(headers, headers_before);
 }
 
 #[test]
@@ -134,6 +192,7 @@ fn apply_auth_reports_missing_and_invalid_credentials() {
         .apply_auth(&mut req, ClientAuthRequirement::Bearer)
         .unwrap_err();
     assert_eq!(err.code, 401);
+    assert_eq!(err.message, "Unauthorized");
 
     let invalid_header_name = Client::with_auth(
         "https://example.com",
@@ -157,6 +216,11 @@ fn apply_auth_reports_missing_and_invalid_credentials() {
         )
         .unwrap_err();
     assert_eq!(err.code, 400);
+    assert!(
+        err.message.contains("InvalidHeaderName"),
+        "unexpected error message: {}",
+        err.message
+    );
 
     let invalid_cookie = Client::with_auth(
         "https://example.com",
@@ -180,6 +244,11 @@ fn apply_auth_reports_missing_and_invalid_credentials() {
         )
         .unwrap_err();
     assert_eq!(err.code, 400);
+    assert!(
+        err.message.contains("InvalidHeaderValue"),
+        "unexpected error message: {}",
+        err.message
+    );
 
     let mut req = invalid_header_name
         .http()
@@ -196,6 +265,11 @@ fn apply_auth_reports_missing_and_invalid_credentials() {
         )
         .unwrap_err();
     assert_eq!(err.code, 400);
+    assert!(
+        err.message.contains("InvalidHeaderName"),
+        "unexpected error message: {}",
+        err.message
+    );
 }
 
 #[test]
@@ -211,7 +285,7 @@ fn apply_auth_to_ws_url_updates_query_and_surfaces_errors() {
             },
         )
         .unwrap();
-    assert!(ws_url.contains("api_key=query-secret"));
+    assert_eq!(ws_url, "ws://example.com/chat?api_key=query-secret");
 
     let mut ws_url = "not a url".to_string();
     let err = client
@@ -224,6 +298,8 @@ fn apply_auth_to_ws_url_updates_query_and_surfaces_errors() {
         )
         .unwrap_err();
     assert_eq!(err.code, 500);
+    assert!(!err.message.is_empty());
+    assert_eq!(ws_url, "not a url");
 
     let client = Client::new("https://example.com");
     let mut ws_url = "ws://example.com/chat".to_string();
@@ -237,6 +313,8 @@ fn apply_auth_to_ws_url_updates_query_and_surfaces_errors() {
         )
         .unwrap_err();
     assert_eq!(err.code, 401);
+    assert_eq!(err.message, "Unauthorized");
+    assert_eq!(ws_url, "ws://example.com/chat");
 
     let mut ws_url = "ws://example.com/chat".to_string();
     client
@@ -281,14 +359,29 @@ fn client_runtime_error_and_request_round_trip() {
         http::header::CONTENT_TYPE,
         http::HeaderValue::from_static("application/json"),
     );
-    let req = xidl_rust_axum::Request::new(headers.clone(), "test-payload".to_string());
+    let req = xidl_rust_axum::Request::new(headers, "test-payload".to_string());
     assert_eq!(
         req.headers().get(http::header::CONTENT_TYPE),
-        headers.get(http::header::CONTENT_TYPE)
+        Some(&http::HeaderValue::from_static("application/json"))
     );
     assert_eq!(req.into_inner(), "test-payload");
 
     let err = xidl_rust_axum::Error::from_http_response(http::StatusCode::BAD_REQUEST, None);
     assert_eq!(err.code, 400);
+    assert_eq!(err.message, "http error: 400");
     assert_eq!(err.http_status(), http::StatusCode::BAD_REQUEST);
+
+    let from_body = xidl_rust_axum::Error::from_http_response(
+        http::StatusCode::BAD_REQUEST,
+        Some(xidl_rust_axum::ErrorBody {
+            code: 422,
+            msg: "validation failed".into(),
+        }),
+    );
+    assert_eq!(from_body.code, 422);
+    assert_eq!(from_body.message, "validation failed");
+    assert_eq!(
+        from_body.http_status(),
+        http::StatusCode::UNPROCESSABLE_ENTITY
+    );
 }

@@ -19,10 +19,3 @@ pub(crate) fn operation_params(op: &hir::OpDcl) -> &[hir::ParamDcl] {
         .map(|value| value.0.as_slice())
         .unwrap_or(&[])
 }
-
-pub(crate) fn declarator_name(decl: &hir::Declarator) -> &str {
-    match decl {
-        hir::Declarator::SimpleDeclarator(value) => &value.0,
-        hir::Declarator::ArrayDeclarator(value) => &value.ident,
-    }
-}

@@ -13,10 +13,10 @@ pub struct Enumerator {
     pub ident: Identifier,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for Enumerator {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for Enumerator {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("enumerator"));
         let mut annotations = Vec::new();
@@ -75,10 +75,10 @@ pub enum CaseLabel {
     Default,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for CaseLabel {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for CaseLabel {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("case_label"));
         for ch in node.children(&mut node.walk()) {
@@ -106,10 +106,10 @@ pub struct ElementSpec {
     pub value: Declarator,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for ElementSpec {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for ElementSpec {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("element_spec"));
         let mut annotations = vec![];
@@ -123,10 +123,10 @@ impl<'a> crate::parser::FromTreeSitter<'a> for ElementSpec {
                 }
                 xidl_parser_derive::node_id!("type_spec")
                 | xidl_parser_derive::node_id!("constr_type_dcl") => {
-                    ty = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    ty = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 xidl_parser_derive::node_id!("declarator") => {
-                    value = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                    value = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                 }
                 _ => {}
             }

@@ -1,20 +1,11 @@
+#[cfg(all(feature = "transport-ipc", unix))]
+use super::test_ipc::TempIpcPath;
 use crate::transport::{
     BoundListener, InprocListener, IoListener, Listener, bind, connect, connect_inproc,
 };
-#[cfg(all(feature = "transport-ipc", unix))]
-use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 struct EndpointlessListener;
-
-#[cfg(all(feature = "transport-ipc", unix))]
-fn unique_ipc_endpoint(label: &str) -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock drift")
-        .as_nanos();
-    format!("ipc:///tmp/xjr-{label}-{}-{nanos}.sock", std::process::id())
-}
 
 #[async_trait::async_trait]
 impl Listener for EndpointlessListener {
@@ -71,13 +62,14 @@ async fn io_listener_accepts_once_and_then_breaks() {
         peer_stream.shutdown().await.unwrap();
     });
 
+    let expected_vectored = listener_stream.is_write_vectored();
     let listener = IoListener::from_stream(listener_stream);
     let (mut stream, peer) = listener.accept().await.unwrap();
     assert_eq!(peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
     let mut buf = [0_u8; 4];
     stream.read_exact(&mut buf).await.unwrap();
     assert_eq!(&buf, b"ping");
-    assert!(!stream.is_write_vectored() || stream.is_write_vectored());
+    assert_eq!(stream.is_write_vectored(), expected_vectored);
 
     let written = stream
         .write_vectored(&[std::io::IoSlice::new(b"po"), std::io::IoSlice::new(b"ng")])
@@ -137,7 +129,8 @@ async fn endpoint_bind_and_connect_cover_supported_and_unsupported_schemes() {
 
     #[cfg(all(feature = "transport-ipc", unix))]
     {
-        let endpoint = unique_ipc_endpoint("endpoint-connect");
+        let ipc = TempIpcPath::new("endpoint-connect");
+        let endpoint = ipc.endpoint();
         let bound = bind(&endpoint).await.unwrap();
         let (listener, bound_endpoint) = bound.into_parts();
         assert_eq!(bound_endpoint, endpoint);
@@ -158,64 +151,19 @@ async fn endpoint_bind_and_connect_cover_supported_and_unsupported_schemes() {
         client_task.await.unwrap();
     }
 
-    #[cfg(not(all(feature = "transport-ipc", unix)))]
-    for endpoint in ["ipc://unsupported"] {
-        let err = match bind(endpoint).await {
-            Ok(_) => panic!("expected unsupported bind"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-        let err = match connect(endpoint).await {
-            Ok(_) => panic!("expected unsupported connect"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-    }
-
-    #[cfg(not(feature = "transport-quic"))]
-    for endpoint in ["quic://127.0.0.1:9999"] {
-        let err = match bind(endpoint).await {
-            Ok(_) => panic!("expected unsupported bind"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-        let err = match connect(endpoint).await {
-            Ok(_) => panic!("expected unsupported connect"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-    }
-
-    #[cfg(not(feature = "transport-tls"))]
-    for endpoint in ["tls://127.0.0.1:9999"] {
-        let err = match bind(endpoint).await {
-            Ok(_) => panic!("expected unsupported bind"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-        let err = match connect(endpoint).await {
-            Ok(_) => panic!("expected unsupported connect"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-    }
-
-    #[cfg(not(feature = "transport-websocket"))]
-    for endpoint in ["ws://127.0.0.1:9999"] {
-        let err = match bind(endpoint).await {
-            Ok(_) => panic!("expected unsupported bind"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-        let err = match connect(endpoint).await {
-            Ok(_) => panic!("expected unsupported connect"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-    }
-
-    #[cfg(not(feature = "transport-tcp"))]
-    for endpoint in ["127.0.0.1:9999"] {
+    let unsupported_endpoints: &[&str] = &[
+        #[cfg(not(all(feature = "transport-ipc", unix)))]
+        "ipc://unsupported",
+        #[cfg(not(feature = "transport-quic"))]
+        "quic://127.0.0.1:9999",
+        #[cfg(not(feature = "transport-tls"))]
+        "tls://127.0.0.1:9999",
+        #[cfg(not(feature = "transport-websocket"))]
+        "ws://127.0.0.1:9999",
+        #[cfg(not(feature = "transport-tcp"))]
+        "127.0.0.1:9999",
+    ];
+    for endpoint in unsupported_endpoints {
         let err = match bind(endpoint).await {
             Ok(_) => panic!("expected unsupported bind"),
             Err(err) => err,
@@ -232,56 +180,68 @@ async fn endpoint_bind_and_connect_cover_supported_and_unsupported_schemes() {
 #[cfg(all(feature = "transport-ipc", unix))]
 #[tokio::test]
 async fn ipc_bind_rejects_live_listener_and_reclaims_stale_socket() {
-    let endpoint = unique_ipc_endpoint("bind");
-    let path = endpoint.trim_start_matches("ipc://");
+    let ipc = TempIpcPath::new("bind");
+    let endpoint = ipc.endpoint();
 
     // A live listener owns the path; a second bind must fail with AddrInUse.
-    let listener = super::IpcListener::bind(path).unwrap();
-    let err = match super::IpcListener::bind(path) {
+    let listener = super::IpcListener::bind(ipc.path()).unwrap();
+    let err = match super::IpcListener::bind(ipc.path()) {
         Ok(_) => panic!("expected second bind to fail"),
         Err(err) => err,
     };
     assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
     drop(listener);
 
-    // A leftover file with no live listener is reclaimed and bound.
-    std::fs::write(path, b"stale").unwrap();
-    let reclaimed = super::IpcListener::bind(path).unwrap();
+    // An orphaned Unix socket file with no live listener is reclaimed and usable.
+    let stale = std::os::unix::net::UnixListener::bind(ipc.path()).unwrap();
+    drop(stale);
+    assert!(ipc.path().exists());
+    let reclaimed = super::IpcListener::bind(ipc.path()).unwrap();
     assert_eq!(reclaimed.endpoint().as_deref(), Some(endpoint.as_str()));
+    let path_str = ipc.path().to_string_lossy().into_owned();
+    let client = tokio::spawn(async move {
+        let mut s = super::connect_ipc(&path_str).await.unwrap();
+        s.write_all(b"ok").await.unwrap();
+        s.shutdown().await.unwrap();
+    });
+    let (mut accepted, _) = reclaimed.accept().await.unwrap();
+    let mut buf = String::new();
+    accepted.read_to_string(&mut buf).await.unwrap();
+    assert_eq!(buf, "ok");
+    client.await.unwrap();
     drop(reclaimed);
 }
 
 #[cfg(all(feature = "transport-ipc", unix))]
 #[test]
 fn ipc_bind_rejects_oversized_path() {
-    let long_path = format!("/tmp/{}", "x".repeat(300));
+    let long_path = std::env::temp_dir().join("x".repeat(300));
     let err = match super::IpcListener::bind(&long_path) {
         Ok(_) => panic!("expected oversized path to fail"),
         Err(err) => err,
     };
-    assert_ne!(err.kind(), std::io::ErrorKind::AddrInUse);
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
 }
 
 #[cfg(all(feature = "transport-ipc", unix))]
 #[tokio::test]
 async fn ipc_drop_tolerates_missing_socket_file() {
-    let endpoint = unique_ipc_endpoint("drop-missing");
-    let path = endpoint.trim_start_matches("ipc://");
-    let listener = super::IpcListener::bind(path).unwrap();
-    std::fs::remove_file(path).unwrap();
+    let ipc = TempIpcPath::new("drop-missing");
+    let listener = super::IpcListener::bind(ipc.path()).unwrap();
+    std::fs::remove_file(ipc.path()).unwrap();
     drop(listener);
+    assert!(!ipc.path().exists());
 }
 
 #[cfg(all(feature = "transport-ipc", unix))]
 #[tokio::test]
 async fn ipc_drop_tolerates_replaced_socket_file() {
-    let endpoint = unique_ipc_endpoint("drop-dir");
-    let path = endpoint.trim_start_matches("ipc://");
-    let listener = super::IpcListener::bind(path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    std::fs::create_dir(path).unwrap();
+    let ipc = TempIpcPath::new("drop-dir");
+    let listener = super::IpcListener::bind(ipc.path()).unwrap();
+    std::fs::remove_file(ipc.path()).unwrap();
+    std::fs::create_dir(ipc.path()).unwrap();
     drop(listener);
-    std::fs::remove_dir(path).unwrap();
+    assert!(ipc.path().is_dir());
 }
 
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
@@ -303,49 +263,57 @@ fn tls_config_rejects_unsupported_scheme_and_missing_parts() {
     assert!(err.to_string().contains("missing port"));
 }
 
-#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
+#[cfg(any(
+    feature = "transport-tls",
+    feature = "transport-websocket",
+    feature = "transport-quic"
+))]
 #[test]
 fn tls_config_wraps_ipv6_hosts_in_socket_bind_addr() {
     assert_eq!(
         super::tls_config::socket_bind_addr("::1", 8443),
         "[::1]:8443"
     );
-}
-
-#[cfg(feature = "transport-websocket")]
-async fn free_ws_port() -> u16 {
-    let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    port
+    assert_eq!(
+        super::tls_config::socket_bind_addr("[::1]", 8443),
+        "[::1]:8443"
+    );
 }
 
 #[cfg(feature = "transport-websocket")]
 #[tokio::test]
-async fn websocket_round_trip_exchanges_text_and_binary_frames() {
-    let port = free_ws_port().await;
-    let endpoint = format!("ws://127.0.0.1:{port}");
-    let listener = super::websocket::WebSocketListener::bind(&endpoint)
-        .await
-        .unwrap();
-    listener.set_frame_kind(crate::FrameKind::Binary);
+async fn websocket_round_trip_exchanges_binary_frames() {
+    const CLIENT_FRAME: &[u8] = &[0x00, 0xff, 0x80, 0xfe];
+    const SERVER_FRAME: &[u8] = &[0xfe, 0x01, 0x00, 0xff];
+
+    let listener = super::websocket::WebSocketListener::bind_with_frame_kind(
+        "ws://127.0.0.1:0",
+        crate::FrameKind::Binary,
+    )
+    .await
+    .unwrap();
+    let endpoint = listener.endpoint().unwrap();
 
     let server_task = tokio::spawn(async move {
         let (mut stream, _peer) = listener.accept().await.unwrap();
         let mut buf = [0_u8; 4];
         stream.read_exact(&mut buf).await.unwrap();
-        stream.write_all(b"pong").await.unwrap();
+        assert_eq!(&buf, CLIENT_FRAME);
+        stream.write_all(SERVER_FRAME).await.unwrap();
         stream.flush().await.unwrap();
+        stream.shutdown().await.unwrap();
     });
 
-    let mut client = super::websocket::connect_websocket(&endpoint)
+    let mut client = crate::TransportOptions::new()
+        .with_frame_kind(crate::FrameKind::Binary)
+        .connect(&endpoint)
         .await
         .unwrap();
-    client.write_all(b"ping").await.unwrap();
+    client.write_all(CLIENT_FRAME).await.unwrap();
     client.flush().await.unwrap();
-    let mut echo = [0_u8; 4];
-    client.read_exact(&mut echo).await.unwrap();
-    assert_eq!(&echo, b"pong");
+    let mut echo = Vec::new();
+    client.read_to_end(&mut echo).await.unwrap();
+    assert_eq!(echo, SERVER_FRAME);
     client.shutdown().await.unwrap();
     server_task.await.unwrap();
 }
@@ -354,28 +322,28 @@ async fn websocket_round_trip_exchanges_text_and_binary_frames() {
 #[tokio::test]
 async fn wss_round_trip_with_self_signed_cert() {
     let certs = super::test_certs::generate();
-    let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-
     let bind_url = format!(
-        "wss://localhost:{port}?cert={}&key={}",
+        "wss://localhost:0?cert={}&key={}",
         certs.cert_path(),
         certs.key_path()
     );
     let listener = super::websocket::WebSocketListener::bind(&bind_url)
         .await
         .unwrap();
+    let endpoint = listener.endpoint().unwrap();
+    assert!(endpoint.starts_with("wss://localhost:"));
+    assert!(!endpoint.contains("key="));
 
     let server_task = tokio::spawn(async move {
         let (mut stream, _peer) = listener.accept().await.unwrap();
         let mut buf = [0_u8; 4];
         stream.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"ping");
         stream.write_all(b"pong").await.unwrap();
         stream.flush().await.unwrap();
     });
 
-    let connect_url = format!("wss://localhost:{port}?ca={}", certs.ca_path());
+    let connect_url = format!("{endpoint}?ca={}", certs.ca_path());
     let mut client = super::websocket::connect_websocket(&connect_url)
         .await
         .unwrap();

@@ -8,7 +8,7 @@ use super::contexts::{
     EnumTypeContext, EnumZodContext, FieldTypeContext, FieldZodContext, StructTypeContext,
     StructZodContext, TypedefTypeContext, TypedefZodContext, UnionTypeContext, UnionZodContext,
 };
-use super::names::{declarator_name, ts_ident};
+use super::names::ts_ident;
 use super::output::TsRenderOutput;
 use super::struct_fields::struct_fields;
 use super::type_expr::{
@@ -16,7 +16,7 @@ use super::type_expr::{
     zod_schema_for_constr_inline, zod_schema_for_decl,
 };
 use super::type_render_helpers::{render_bit_number, render_native};
-use super::type_target::TypeRefTarget;
+use crate::generate::utils::declarator_name;
 
 pub(crate) fn render_constr_type(
     constr: &hir::ConstrTypeDcl,
@@ -78,11 +78,9 @@ fn render_typedefs(
     for decl in &typedef.decl {
         let name = ts_ident(declarator_name(decl));
         let type_expr = match &typedef.ty {
-            hir::TypedefType::TypeSpec(spec) => {
-                ts_type_for_decl(spec, decl, module_path, TypeRefTarget::Types)
-            }
+            hir::TypedefType::TypeSpec(spec) => ts_type_for_decl(spec, decl),
             hir::TypedefType::ConstrTypeDcl(constr) => {
-                let base = ts_type_for_constr_inline(constr, module_path, TypeRefTarget::Types);
+                let base = ts_type_for_constr_inline(constr);
                 apply_array_ts(base, decl)
             }
         };
@@ -95,9 +93,9 @@ fn render_typedefs(
             },
         )?);
         let schema_expr = match &typedef.ty {
-            hir::TypedefType::TypeSpec(spec) => zod_schema_for_decl(spec, decl, module_path),
+            hir::TypedefType::TypeSpec(spec) => zod_schema_for_decl(spec, decl),
             hir::TypedefType::ConstrTypeDcl(constr) => {
-                let base = zod_schema_for_constr_inline(constr, module_path);
+                let base = zod_schema_for_constr_inline(constr);
                 apply_array_zod(base, decl)
             }
         };
@@ -129,20 +127,17 @@ fn render_struct(
             def.parent
                 .iter()
                 .map(|parent| {
-                    super::type_expr::ts_type_for_type_spec(
-                        &hir::TypeSpec::ScopedName(parent.clone()),
-                        module_path,
-                        TypeRefTarget::Types,
-                    )
+                    super::type_expr::ts_type_for_type_spec(&hir::TypeSpec::ScopedName(
+                        parent.clone(),
+                    ))
                 })
                 .collect(),
         )
     };
-    let fields = struct_fields(&def.member, &def.annotations, module_path)?;
+    let fields = struct_fields(&def.member, &def.annotations)?;
     let wire_fields = struct_fields(
         &def.members().cloned().collect::<Vec<_>>(),
         &def.annotations,
-        module_path,
     )?;
     let types = ctx.renderer.render_template(
         "struct.d.ts.j2",
@@ -237,11 +232,8 @@ fn render_union(
     ctx: &TsRenderCtx<'_>,
 ) -> IdlcResult<TsRenderOutput> {
     let ident = ts_ident(&def.ident);
-    let projection = super::union::TsUnion {
-        definition: def,
-        module_path,
-    };
-    let variants = projection.types(TypeRefTarget::Types);
+    let projection = super::union::TsUnion { definition: def };
+    let variants = projection.types();
     Ok(TsRenderOutput {
         types: vec![ctx.renderer.render_template(
             "union.d.ts.j2",

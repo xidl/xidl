@@ -1,6 +1,11 @@
+#[cfg(feature = "tokio")]
 mod core;
+#[cfg(feature = "tokio")]
 mod endpoint;
+mod framing;
+#[cfg(feature = "tokio")]
 mod inproc;
+#[cfg(feature = "tokio")]
 mod io;
 #[cfg(all(feature = "transport-ipc", unix))]
 mod ipc;
@@ -19,24 +24,43 @@ mod tls_config;
 #[cfg(feature = "transport-websocket")]
 mod websocket;
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        feature = "transport-tls",
+        feature = "transport-websocket",
+        feature = "transport-quic"
+    )
+))]
 mod test_certs;
-#[cfg(test)]
+#[cfg(all(test, feature = "transport-ipc", unix))]
+pub(crate) mod test_ipc;
+#[cfg(all(test, feature = "tokio"))]
 mod tests;
 
+#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
+pub(crate) use core::AcceptError;
+#[cfg(feature = "tokio")]
 pub(crate) use core::loopback_peer_addr;
-#[cfg(any(
-    windows,
-    not(unix),
-    not(feature = "transport-ipc"),
-    not(feature = "transport-tcp"),
-    not(feature = "transport-quic"),
-    not(feature = "transport-tls"),
-    not(feature = "transport-websocket")
+#[cfg(all(
+    feature = "tokio",
+    any(
+        windows,
+        not(unix),
+        not(feature = "transport-ipc"),
+        not(feature = "transport-tcp"),
+        not(feature = "transport-quic"),
+        not(feature = "transport-tls"),
+        not(feature = "transport-websocket")
+    )
 ))]
 pub(crate) use core::unsupported;
+#[cfg(feature = "tokio")]
 pub use core::{BoundListener, Listener, Stream};
+pub use framing::{FrameKind, TransportOptions};
+#[cfg(feature = "tokio")]
 pub use inproc::{InprocListener, connect_inproc};
+#[cfg(feature = "tokio")]
 pub use io::IoListener;
 #[cfg(all(feature = "transport-ipc", unix))]
 pub use ipc::{IpcListener, connect_ipc};
@@ -47,14 +71,16 @@ pub use tcp::TcpListener;
 #[cfg(feature = "transport-tls")]
 pub use tls::{TlsListener, connect_tls};
 #[cfg(feature = "transport-websocket")]
-pub use websocket::{WebSocketListener, connect_websocket};
+pub use websocket::{WebSocketIo, WebSocketListener, connect_websocket};
 
 /// Binds a listener for `endpoint` and returns it with the resolved address.
+#[cfg(feature = "tokio")]
 pub async fn bind(endpoint: &str) -> std::io::Result<BoundListener> {
-    endpoint::bind(endpoint).await
+    TransportOptions::new().bind(endpoint).await
 }
 
 /// Connects to `endpoint` and returns its transport stream.
+#[cfg(feature = "tokio")]
 pub async fn connect(endpoint: &str) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
-    endpoint::connect(endpoint).await
+    TransportOptions::new().connect(endpoint).await
 }
