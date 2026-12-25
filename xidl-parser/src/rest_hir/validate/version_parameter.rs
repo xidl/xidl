@@ -1,31 +1,39 @@
 //! Wire-name collision checks for version parameters and request headers.
 
-use crate::hir::{HttpParameterLocation, VersionParameter};
+use crate::hir::VersionParameter;
 use crate::rest_hir::semantics::HttpSecurityRequirement;
-use crate::rest_hir::{HttpException, HttpInterface, HttpOperation};
+use crate::rest_hir::{HttpException, HttpInterface, HttpOperation, HttpParameterLocation};
 
 use super::RestHirResult;
 
-impl HttpParameterLocation {
-    fn valid_name(self, name: &str) -> bool {
-        match self {
-            Self::Header | Self::Cookie => http::HeaderName::from_bytes(name.as_bytes()).is_ok(),
-            Self::Query => !name.is_empty() && !name.chars().any(char::is_control),
+/// Validates HTTP wire-name rules and collisions for a declared `@version` parameter.
+pub(crate) struct VersionParameterValidator<'a>(&'a VersionParameter);
+
+impl<'a> VersionParameterValidator<'a> {
+    /// Creates a validator for `parameter`.
+    pub(crate) fn new(parameter: &'a VersionParameter) -> Self {
+        Self(parameter)
+    }
+
+    fn valid_name(location: HttpParameterLocation, name: &str) -> bool {
+        match location {
+            HttpParameterLocation::Header | HttpParameterLocation::Cookie => {
+                http::HeaderName::from_bytes(name.as_bytes()).is_ok()
+            }
+            HttpParameterLocation::Query => !name.is_empty() && !name.chars().any(char::is_control),
         }
     }
-}
 
-impl VersionParameter {
     pub(crate) fn validate(&self) -> RestHirResult<()> {
-        if !self.location.valid_name(&self.name) {
+        if !Self::valid_name(self.0.location, &self.0.name) {
             return Err(format!(
                 "invalid {} parameter name {:?}",
-                self.location.as_str(),
-                self.name
+                self.0.location.as_str(),
+                self.0.name
             ));
         }
-        if self.location == HttpParameterLocation::Header {
-            let name = self.name.to_ascii_lowercase();
+        if self.0.location == HttpParameterLocation::Header {
+            let name = self.0.name.to_ascii_lowercase();
             if matches!(
                 name.as_str(),
                 "accept"
@@ -45,7 +53,7 @@ impl VersionParameter {
             {
                 return Err(format!(
                     "version header {:?} is reserved for HTTP transport metadata",
-                    self.name
+                    self.0.name
                 ));
             }
         }
@@ -53,7 +61,7 @@ impl VersionParameter {
     }
 
     pub(crate) fn validate_value(&self, value: &str) -> RestHirResult<()> {
-        if self.location == HttpParameterLocation::Header {
+        if self.0.location == HttpParameterLocation::Header {
             if value.trim_matches([' ', '\t']) != value {
                 return Err(
                     "version header value cannot start or end with HTTP whitespace".to_string(),
@@ -68,7 +76,7 @@ impl VersionParameter {
         Ok(())
     }
 
-    pub(in crate::rest_hir) fn validate_interfaces(
+    pub(crate) fn validate_interfaces(
         &self,
         interfaces: &[HttpInterface],
         exceptions: &[HttpException],
@@ -76,7 +84,7 @@ impl VersionParameter {
         for interface in interfaces {
             for operation in &interface.operations {
                 self.validate_operation(&interface.name, operation)?;
-                if self.location == HttpParameterLocation::Header {
+                if self.0.location == HttpParameterLocation::Header {
                     for binding in &operation.http.response.header {
                         self.validate_response_header(&binding.wire_name, &operation.meta.name)?;
                     }
@@ -97,18 +105,18 @@ impl VersionParameter {
     }
 
     fn validate_response_header(&self, name: &str, owner: &str) -> RestHirResult<()> {
-        if self.location.names_equal(name, &self.name) {
+        if self.0.location.names_equal(name, &self.0.name) {
             return Err(format!(
                 "response header '{name}' on '{owner}' conflicts with the fixed @version header '{}'",
-                self.name
+                self.0.name
             ));
         }
         Ok(())
     }
 
     fn conflicts_with(&self, location: HttpParameterLocation, name: &str) -> bool {
-        (location == self.location && location.names_equal(name, &self.name))
-            || (self.location == HttpParameterLocation::Cookie
+        (location == self.0.location && location.names_equal(name, &self.0.name))
+            || (self.0.location == HttpParameterLocation::Cookie
                 && location == HttpParameterLocation::Header
                 && name.eq_ignore_ascii_case("Cookie"))
     }
@@ -136,8 +144,8 @@ impl VersionParameter {
                         operation.meta.name,
                         location.as_str(),
                         binding.source_param,
-                        self.name,
-                        self.location.as_str()
+                        self.0.name,
+                        self.0.location.as_str()
                     ));
                 }
             }
@@ -157,7 +165,7 @@ impl VersionParameter {
                         "operation '{}' in interface '{interface_name}' uses {} authentication conflicting with the @version parameter ('{}'); the pinned version would overwrite the credential",
                         operation.meta.name,
                         location.as_str(),
-                        self.name
+                        self.0.name
                     ));
                 }
             }

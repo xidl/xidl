@@ -2,25 +2,22 @@
 
 use crate::annotations::AnnotationKind;
 use crate::diagnostic::{DiagnosticBag, HirDiagnosticPass};
+use crate::error::ParserResult;
 use crate::hir::Specification;
 use crate::jsonrpc_hir;
 use crate::lint::AnnotationLintPass;
 use crate::rest_hir::{self, HttpUnion, ProjectOptions};
 use crate::semantic::{ContractBounds, IntegerImports, StructInheritance, UnionCaseLabels};
 use crate::typed_ast;
-use crate::versioning::VersioningRecord;
+use crate::versioning::{self, VersioningRecord};
 
-/// Runs source-required AST diagnostic passes before HIR lowering.
+/// Runs core IDL source-required AST diagnostic passes before HIR lowering.
 pub(crate) struct SourceAstPasses;
 
 impl SourceAstPasses {
-    /// Runs built-in AST validation passes into `bag`.
+    /// Runs core IDL AST validation passes into `bag`.
     pub(crate) fn run(ast: &typed_ast::Specification, bag: &mut DiagnosticBag) {
-        AnnotationLintPass::check(
-            &[AnnotationKind::Webhooks, AnnotationKind::Discriminator],
-            ast,
-            bag,
-        );
+        AnnotationLintPass::check(&[AnnotationKind::Discriminator], ast, bag);
     }
 }
 
@@ -107,13 +104,50 @@ impl HirDiagnosticPass for JsonRpcProtocolPass {
     }
 }
 
-/// Runs all source-level HIR validation passes in order.
+/// Runs core IDL source-level HIR validation passes in order.
 pub(crate) struct SourceHirPasses;
 
 impl SourceHirPasses {
-    /// Runs built-in source HIR passes into `bag`.
+    /// Runs core IDL source HIR passes into `bag`.
     pub(crate) fn run(spec: &Specification, bag: &mut DiagnosticBag) {
         UnionCasePass.run(spec, bag);
+    }
+}
+
+/// Runs HTTP extension source-level AST, HIR, and version-transport passes.
+pub(crate) struct HttpSourcePasses;
+
+impl HttpSourcePasses {
+    /// Runs HTTP extension AST validation passes into `bag`.
+    pub(crate) fn run_ast(ast: &typed_ast::Specification, bag: &mut DiagnosticBag) {
+        AnnotationLintPass::check(&[AnnotationKind::Webhooks], ast, bag);
+    }
+
+    /// Runs HTTP extension source HIR validation passes into `bag`.
+    pub(crate) fn run_hir(spec: &Specification, bag: &mut DiagnosticBag) {
         HttpUnionPass.run(spec, bag);
+    }
+
+    /// Validates HTTP wire-transport rules for a declared `@version` parameter.
+    pub(crate) fn validate_version_transport(record: &VersioningRecord) -> ParserResult<()> {
+        let Some(parameter) = record.parameter() else {
+            return Ok(());
+        };
+        let decl = record.timeline().enum_ident().to_string();
+        rest_hir::validate_version_parameter(parameter).map_err(|reason| {
+            versioning::VersioningError::MalformedVersionParameter {
+                decl: decl.clone(),
+                reason,
+            }
+        })?;
+        for (_, version) in record.timeline().iter() {
+            rest_hir::validate_version_parameter_value(parameter, &version.value).map_err(
+                |reason| versioning::VersioningError::MalformedVersionParameter {
+                    decl: format!("{decl}::{}", version.ident),
+                    reason,
+                },
+            )?;
+        }
+        Ok(())
     }
 }

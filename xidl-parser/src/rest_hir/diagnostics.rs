@@ -48,10 +48,11 @@ pub fn collect_diagnostics(
         }
     }
     if let Some(parameter) = &options.version_parameter {
-        if let Err(err) = parameter.validate() {
+        let validator = super::validate::VersionParameterValidator::new(parameter);
+        if let Err(err) = validator.validate() {
             bag.push(Diagnostic::error(DiagnosticCode::ProtocolError, 0..0, err));
         }
-        if let Err(err) = parameter.validate_interfaces(&interfaces, &exceptions) {
+        if let Err(err) = validator.validate_interfaces(&interfaces, &exceptions) {
             bag.push(Diagnostic::error(DiagnosticCode::ProtocolError, 0..0, err));
         }
     }

@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::IdlcResult;
-use crate::units::MapSources;
 use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
+use xidl_parser::semantic::MapSources;
 
 #[cfg(test)]
 mod tests;

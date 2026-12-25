@@ -1,14 +1,14 @@
 use super::*;
 use crate::error::ParseError;
-use crate::hir::{HttpParameterLocation, VersionParameter};
+use crate::hir::{ParameterLocation, VersionParameter};
 use crate::versioning::VersioningError;
 
 #[test]
 fn version_parameter_tracks_location_name_and_renamed_values() {
     for (spelling, location) in [
-        ("HeAdEr", HttpParameterLocation::Header),
-        ("QUERY", HttpParameterLocation::Query),
-        ("cookie", HttpParameterLocation::Cookie),
+        ("HeAdEr", ParameterLocation::Header),
+        ("QUERY", ParameterLocation::Query),
+        ("cookie", ParameterLocation::Cookie),
     ] {
         let (_, record) = analyze(&format!(
             r#"

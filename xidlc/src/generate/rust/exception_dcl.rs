@@ -10,20 +10,30 @@ use xidl_parser::hir::{self, has_annotation};
 
 impl RustRender for hir::ExceptDcl {
     fn render(&self, renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
+        renderer.render_exception(self, &[])
+    }
+}
+
+impl RustRenderer {
+    /// Renders an exception declaration using `module_path` for deprecation scope lookup.
+    pub(crate) fn render_exception(
+        &self,
+        def: &hir::ExceptDcl,
+        module_path: &[String],
+    ) -> IdlcResult<RustRenderOutput> {
         // Like structs: the whole exception silences the lint when its
         // members reach deprecated declarations, so field type paths and
         // derive expansions stay quiet while consumers stay warned.
         let allow_deprecated = self
-            .member
-            .iter()
-            .any(|member| member.references_deprecated)
-            || rust_deprecated_attr(&[&self.annotations])?.is_some();
-        let deprecated = self
+            .deprecated()
+            .exception_references_deprecated(module_path, def)
+            || rust_deprecated_attr(&[&def.annotations])?.is_some();
+        let deprecated = def
             .member
             .iter()
             .map(|member| rust_deprecated_attr(&[&member.annotations]))
             .collect::<IdlcResult<Vec<_>>>()?;
-        let members = self
+        let members = def
             .member
             .iter()
             .zip(deprecated)
@@ -40,13 +50,13 @@ impl RustRender for hir::ExceptDcl {
                 member.ident.iter().map(move |decl| {
                     let raw_name = declarator_name(decl);
                     let name = crate::generate::rust::util::rust_ident(&raw_name);
-                    let mut ty = renderer.declared_type(&member.ty, decl)?;
+                    let mut ty = self.declared_type(&member.ty, decl)?;
                     let optional = member.is_optional();
                     if optional {
                         ty = format!("Option<{ty}>");
                     }
                     let wire_name =
-                        hir::effective_wire_name(&raw_name, &member.annotations, &self.annotations);
+                        hir::effective_wire_name(&raw_name, &member.annotations, &def.annotations);
                     let rename = (wire_name != raw_name).then_some(wire_name);
                     Ok(json!({
                         "ty": ty,
@@ -60,24 +70,24 @@ impl RustRender for hir::ExceptDcl {
                 })
             })
             .collect::<IdlcResult<Vec<_>>>()?;
-        let derive = rust_derive_info_with_extra(&self.annotations, &self.annotations);
-        let mut rust_attrs = rust_passthrough_attrs_from_annotations(&self.annotations);
+        let derive = rust_derive_info_with_extra(&def.annotations, &def.annotations);
+        let mut rust_attrs = rust_passthrough_attrs_from_annotations(&def.annotations);
         if allow_deprecated {
             rust_attrs.push("allow(deprecated)".to_string());
         }
-        rust_attrs.extend(rust_deprecated_attr(&[&self.annotations])?);
-        let ctx = renderer.enrich_ctx(
-            renderer.with_ident(
+        rust_attrs.extend(rust_deprecated_attr(&[&def.annotations])?);
+        let ctx = self.enrich_ctx(
+            self.with_ident(
                 json!({
                     "members": members,
                     "derive": derive.all,
                     "enable_serde_attrs": derive.enable_serde_attrs(),
                     "rust_attrs": rust_attrs,
                 }),
-                &self.ident,
+                &def.ident,
             ),
-            &doc_lines_from_annotations(&self.annotations),
+            &doc_lines_from_annotations(&def.annotations),
         );
-        renderer.render_source_template("exception.rs.j2", &ctx)
+        self.render_source_template("exception.rs.j2", &ctx)
     }
 }

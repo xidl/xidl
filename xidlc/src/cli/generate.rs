@@ -3,6 +3,7 @@ use crate::driver::ArgsGenerate;
 use crate::error::{IdlcError, IdlcResult};
 use crate::jsonrpc::Plugin;
 use clap::{Args, CommandFactory, Subcommand};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -191,7 +192,12 @@ impl GenLang {
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(args) => {
                 let mut generate = shared.into_plain(Plugin::Openapi, args.files);
-                generate.openapi_version = args.version.property();
+                if let Some(version) = args.version.property() {
+                    generate = generate.with_target_option(
+                        crate::generate::openapi::OPENAPI_VERSION_PROPERTY,
+                        version,
+                    );
+                }
                 Ok(generate)
             }
             #[cfg(feature = "gen-openrpc")]
@@ -281,7 +287,7 @@ impl SharedGenArgs {
             mock: false,
             api_version: self.api_version,
             api_versions: self.api_versions,
-            openapi_version: None,
+            target_props: HashMap::new(),
             files,
         }
     }
@@ -310,7 +316,7 @@ impl SharedGenArgs {
             dry_run: self.dry_run,
             api_version: self.api_version,
             api_versions: self.api_versions,
-            openapi_version: None,
+            target_props: HashMap::new(),
             files: args.files,
         }
     }

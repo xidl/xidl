@@ -208,7 +208,7 @@ fn imported_and_versioned_included_units_validate_marker_arguments() {
             mock: false,
             api_version: None,
             api_versions: None,
-            openapi_version: None,
+            target_props: Default::default(),
             files: vec![input],
         })
         .expect_err("dependency marker must be checked")

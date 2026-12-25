@@ -11,6 +11,7 @@ mod routes;
 mod version_parameter;
 
 pub(super) use routes::{validate_unique_route_bindings, validate_unique_route_bindings_into};
+pub(super) use version_parameter::VersionParameterValidator;
 
 #[cfg(test)]
 mod tests;

@@ -159,7 +159,7 @@ fn default_error_is_local_to_each_compilation_unit() -> IdlcResult<()> {
         mock: false,
         api_version: None,
         api_versions: None,
-        openapi_version: None,
+        target_props: Default::default(),
     })?;
     let api: Value = serde_json::from_slice(&fs::read(output.join("openapi_api.json"))?)?;
     let models: Value = serde_json::from_slice(&fs::read(output.join("openapi_models.json"))?)?;

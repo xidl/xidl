@@ -12,7 +12,7 @@ use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::server::Server;
 use std::collections::BTreeMap;
 use xidl_parser::hir;
-use xidl_parser::rest_hir::{HttpOperationPublication, RestHirDocument};
+use xidl_parser::rest_hir::{HttpOperationPublication, HttpParameterLocation, RestHirDocument};
 
 #[derive(Default)]
 pub(crate) struct OpenApiContext {
@@ -94,9 +94,9 @@ impl OpenApiContext {
             return;
         };
         let location = match parameter.location {
-            xidl_parser::hir::HttpParameterLocation::Header => ParameterIn::Header,
-            xidl_parser::hir::HttpParameterLocation::Query => ParameterIn::Query,
-            xidl_parser::hir::HttpParameterLocation::Cookie => ParameterIn::Cookie,
+            HttpParameterLocation::Header => ParameterIn::Header,
+            HttpParameterLocation::Query => ParameterIn::Query,
+            HttpParameterLocation::Cookie => ParameterIn::Cookie,
         };
         let description = match &rest_hir.document.version {
             Some(version) => format!("API version; this document describes {version}."),
@@ -127,7 +127,7 @@ impl OpenApiContext {
                 Some(description.clone()),
             ),
         );
-        if parameter.location == xidl_parser::hir::HttpParameterLocation::Header {
+        if parameter.location == HttpParameterLocation::Header {
             method.version_response_header = Some((parameter.name.clone(), schema_ref));
         }
     }

@@ -4,7 +4,7 @@ use super::interface::UnitInterface;
 use super::spec::Unit;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use xidl_parser::semantic::{IntegerImports, StructFields};
+use xidl_parser::semantic::{IntegerImports, MapSources, StructFields};
 
 /// The import graph of one compiler run, in dependency order.
 #[derive(Debug)]
@@ -142,7 +142,7 @@ impl UnitGraph {
             .collect();
         for target in &self.units {
             if imported.contains(target.prefix()) {
-                let mut maps = super::MapSources::default();
+                let mut maps = MapSources::default();
                 for import in target.imports() {
                     if let Some(dependency) = self.interfaces.get(import.prefix()) {
                         maps.bind(import.prefix(), &dependency.maps, |name| {

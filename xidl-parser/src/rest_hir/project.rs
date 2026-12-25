@@ -15,9 +15,10 @@ use super::semantics::{
     parse_upgrade_protocol, parse_websocket_config, validate_http_annotations,
 };
 use super::validate::{
-    RouteBindingIndex, effective_basic_auth_realm, validate_head_constraints,
-    validate_request_shape, validate_route_bindings, validate_stream_method, validate_stream_shape,
-    validate_unique_route_bindings, validate_upgrade_constraints, validate_websocket_stream_items,
+    RouteBindingIndex, VersionParameterValidator, effective_basic_auth_realm,
+    validate_head_constraints, validate_request_shape, validate_route_bindings,
+    validate_stream_method, validate_stream_shape, validate_unique_route_bindings,
+    validate_upgrade_constraints, validate_websocket_stream_items,
 };
 use super::{
     HttpDocumentMetadata, HttpDocumentServer, HttpInterface, HttpOperation, HttpOperationMeta,
@@ -50,8 +51,9 @@ pub fn project_with_options(
     ctx.document.version_parameter = options.version_parameter.clone();
     ctx.document.version_values = options.version_values.iter().cloned().collect();
     if let Some(parameter) = &ctx.document.version_parameter {
-        parameter.validate().map_err(parse_err)?;
-        parameter
+        let validator = VersionParameterValidator::new(parameter);
+        validator.validate().map_err(parse_err)?;
+        validator
             .validate_interfaces(&ctx.interfaces, &ctx.document.exceptions)
             .map_err(parse_err)?;
     }
@@ -125,10 +127,10 @@ impl ProjectionContext {
             hir::Pragma::XidlcPackage(value) if !value.is_empty() => {
                 self.document.package = Some(normalize_pragma_scalar(value));
             }
-            hir::Pragma::XidlcOpenApiVersion(value) if !value.is_empty() => {
+            hir::Pragma::XidlcVersion(value) if !value.is_empty() => {
                 self.document.version = Some(normalize_pragma_scalar(value));
             }
-            hir::Pragma::XidlcOpenApiService {
+            hir::Pragma::XidlcService {
                 base_url,
                 description,
             } if !base_url.is_empty() => {

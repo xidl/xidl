@@ -80,10 +80,9 @@ pub(crate) fn render_union_with_config(
     }
     let discriminator = def.discriminator();
     let mut output = RustRenderOutput::default();
-    let allow_deprecated = def
-        .case
-        .iter()
-        .any(|case| case.element.references_deprecated)
+    let allow_deprecated = renderer
+        .deprecated()
+        .union_references_deprecated(module_path, def)
         || rust_deprecated_attr(&[&def.annotations])?.is_some();
     let cases = def
         .case

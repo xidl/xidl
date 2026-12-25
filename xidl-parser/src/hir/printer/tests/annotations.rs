@@ -74,7 +74,7 @@ fn render_annotations_covers_builtin_and_parameter_shapes() {
         Annotation::Skip,
         Annotation::Version,
         Annotation::VersionParameter(VersionParameter {
-            location: HttpParameterLocation::Query,
+            location: ParameterLocation::Query,
             name: "api_version".into(),
         }),
         Annotation::Added {

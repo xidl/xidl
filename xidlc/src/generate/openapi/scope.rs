@@ -5,8 +5,8 @@ use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::scope::resolve_canonical;
 use crate::openapi::schema::Schema;
 use crate::openapi::{OpenApiFilename, Ref, RefOr};
-use crate::units::{MapKind, MapSources};
 use xidl_parser::hir;
+use xidl_parser::semantic::{MapKind, MapSources};
 
 use super::naming::scoped_name;
 use super::units::{DocumentUnits, ImportedSchema};
@@ -208,7 +208,7 @@ impl<'a> SchemaScope<'a> {
         } else {
             (&self.names.maps, self.local_key(name)?)
         };
-        let source = maps.0.get(&key)?;
+        let source = maps.get(&key)?;
         let reference = match &source.origin {
             Some(origin) => match &origin.unit {
                 Some(unit) => self.style.external(ImportedSchema {

@@ -16,25 +16,25 @@ fn parses_supported_xidlc_pragmas() {
     ));
     assert!(matches!(
         parse_xidlc_pragma(&pragma("xidlc version '3.1.0'")),
-        Some(Pragma::XidlcOpenApiVersion(value)) if value == "3.1.0"
+        Some(Pragma::XidlcVersion(value)) if value == "3.1.0"
     ));
     assert!(matches!(
         parse_xidlc_pragma(&pragma("xidlc service \"https://demo.test\" \"Demo API\"")),
-        Some(Pragma::XidlcOpenApiService { base_url, description })
+        Some(Pragma::XidlcService { base_url, description })
             if base_url == "https://demo.test" && description.as_deref() == Some("Demo API")
     ));
     assert!(matches!(
         parse_xidlc_pragma(&pragma("xidlc service https://demo.test Demo")),
-        Some(Pragma::XidlcOpenApiService { base_url, description })
+        Some(Pragma::XidlcService { base_url, description })
             if base_url == "https://demo.test" && description.as_deref() == Some("Demo")
     ));
     assert!(matches!(
         parse_xidlc_pragma(&pragma("xidlc openapi version \"3.0.3\"")),
-        Some(Pragma::XidlcOpenApiVersion(value)) if value == "3.0.3"
+        Some(Pragma::XidlcVersion(value)) if value == "3.0.3"
     ));
     assert!(matches!(
         parse_xidlc_pragma(&pragma("xidlc openapi service https://demo.test")),
-        Some(Pragma::XidlcOpenApiService { base_url, description })
+        Some(Pragma::XidlcService { base_url, description })
             if base_url == "https://demo.test" && description.is_none()
     ));
 }
@@ -102,4 +102,36 @@ fn rejects_invalid_openapi_tokens() {
         Some(Pragma::Custom(CustomPragma { directive, argument }))
             if directive == "#pragma" && argument.as_deref() == Some("xidlc openapi unknown value")
     ));
+}
+
+#[test]
+fn deserializes_legacy_openapi_pragma_serde_aliases() {
+    let version: Pragma = serde_json::from_str(r#"{"XidlcOpenApiVersion":"3.1.0"}"#)
+        .expect("legacy version alias should deserialize");
+    assert!(matches!(version, Pragma::XidlcVersion(ref value) if value == "3.1.0"));
+    assert_eq!(
+        serde_json::to_value(&version).expect("serialize version"),
+        serde_json::json!({ "XidlcVersion": "3.1.0" })
+    );
+
+    let service: Pragma = serde_json::from_str(
+        r#"{"XidlcOpenApiService":{"base_url":"https://demo.test","description":"Demo API"}}"#,
+    )
+    .expect("legacy service alias should deserialize");
+    assert!(matches!(
+        service,
+        Pragma::XidlcService {
+            ref base_url,
+            ref description,
+        } if base_url == "https://demo.test" && description.as_deref() == Some("Demo API")
+    ));
+    assert_eq!(
+        serde_json::to_value(&service).expect("serialize service"),
+        serde_json::json!({
+            "XidlcService": {
+                "base_url": "https://demo.test",
+                "description": "Demo API"
+            }
+        })
+    );
 }

@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
-use super::{AnnotationDefinition, AnnotationKind, ArgumentShape, BUILTIN_ANNOTATIONS, Site};
+use super::{
+    AnnotationDefinition, AnnotationKind, ArgumentShape, BUILTIN_ANNOTATIONS, PASSTHROUGH_TARGETS,
+    Site,
+};
 
 #[test]
 fn lookup_matches_canonical_case_and_hyphenated_spellings() {
@@ -50,6 +53,16 @@ fn http_predicate_covers_transport_annotations_without_a_parallel_name_list() {
 
 #[test]
 fn passthrough_matches_target_prefixes_case_insensitively() {
+    for target in PASSTHROUGH_TARGETS {
+        assert!(AnnotationDefinition::is_passthrough(&format!(
+            "{target}-attr"
+        )));
+        assert!(AnnotationDefinition::is_passthrough(&format!(
+            "{}_attr",
+            target.to_ascii_uppercase()
+        )));
+        assert!(!AnnotationDefinition::is_passthrough(target));
+    }
     for name in [
         "rust-derive",
         "RUST_derive",

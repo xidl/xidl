@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::hir;
 
-use crate::rest_hir::{ProjectOptions, project, project_with_options};
+use crate::rest_hir::{HttpParameterLocation, ProjectOptions, project, project_with_options};
 
 fn lower(source: &str) -> hir::Specification {
     let typed = crate::parser::parser_text(source).expect("parse idl");
@@ -14,7 +14,7 @@ fn lower(source: &str) -> hir::Specification {
 fn options(header: &str) -> ProjectOptions {
     ProjectOptions {
         version_parameter: Some(hir::VersionParameter {
-            location: hir::HttpParameterLocation::Header,
+            location: HttpParameterLocation::Header,
             name: header.to_string(),
         }),
         version_values: Vec::new(),
@@ -105,9 +105,9 @@ fn duplicate_case_insensitive_header_params_are_rejected() {
 #[test]
 fn collisions_follow_location_case_rules_and_protect_credentials() {
     for (location, kind) in [
-        ("header", hir::HttpParameterLocation::Header),
-        ("query", hir::HttpParameterLocation::Query),
-        ("cookie", hir::HttpParameterLocation::Cookie),
+        ("header", HttpParameterLocation::Header),
+        ("query", HttpParameterLocation::Query),
+        ("cookie", HttpParameterLocation::Cookie),
     ] {
         let options = ProjectOptions {
             version_parameter: Some(hir::VersionParameter {
@@ -167,10 +167,7 @@ fn version_headers_cannot_overwrite_business_response_metadata() {
             "{error}"
         );
         assert!(project_with_options(&spec, &options("X-Api-Version")).is_ok());
-        for location in [
-            hir::HttpParameterLocation::Query,
-            hir::HttpParameterLocation::Cookie,
-        ] {
+        for location in [HttpParameterLocation::Query, HttpParameterLocation::Cookie] {
             let options = ProjectOptions {
                 version_parameter: Some(hir::VersionParameter {
                     location,
@@ -209,7 +206,7 @@ fn version_parameter_protects_effective_authorization_credentials() {
 fn version_cookie_cannot_rewrite_an_opaque_cookie_header() {
     let options = ProjectOptions {
         version_parameter: Some(hir::VersionParameter {
-            location: hir::HttpParameterLocation::Cookie,
+            location: HttpParameterLocation::Cookie,
             name: "version".into(),
         }),
         version_values: Vec::new(),

@@ -1,5 +1,5 @@
 use crate::generate::rust_axum::interface::{ApiKeyContext, CorsLayerContext, DeprecatedContext};
-use xidl_parser::hir::HttpParameterLocation;
+use xidl_parser::rest_hir::HttpParameterLocation;
 use xidl_parser::rest_hir::{
     HttpMethod, HttpOperation,
     semantics::{

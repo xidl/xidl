@@ -151,11 +151,11 @@ fn hir_parses_pragmas_and_include_errors() {
     ));
     assert!(matches!(
         hir.0[1],
-        Definition::Pragma(Pragma::XidlcOpenApiVersion(ref value)) if value == "1.2.3"
+        Definition::Pragma(Pragma::XidlcVersion(ref value)) if value == "1.2.3"
     ));
     assert!(matches!(
         hir.0[2],
-        Definition::Pragma(Pragma::XidlcOpenApiService { ref base_url, ref description })
+        Definition::Pragma(Pragma::XidlcService { ref base_url, ref description })
             if base_url == "https://example.test" && description.as_deref() == Some("Demo service")
     ));
     assert!(matches!(

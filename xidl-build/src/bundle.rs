@@ -10,19 +10,22 @@ pub(crate) struct BundleBackend;
 impl BundleBackend {
     /// Executes the compiler driver for the request and maps errors.
     pub(crate) fn run(&self, spec: &GenerateSpec) -> Result<(), Error> {
-        spec.validate_sides()?;
-        let args = xidlc::driver::ArgsGenerate {
-            lang: spec.lang.clone(),
-            out_dir: spec.out_dir.to_string_lossy().into_owned(),
-            client: spec.client,
-            server: spec.server,
-            mock: spec.mock,
-            dry_run: false,
-            api_version: spec.api_version.clone(),
-            api_versions: spec.api_versions.clone(),
-            openapi_version: spec.openapi_version.clone(),
-            files: spec.inputs.clone(),
-        };
+        spec.validate()?;
+        let args = spec.target_options.iter().fold(
+            xidlc::driver::ArgsGenerate {
+                lang: spec.lang.clone(),
+                out_dir: spec.out_dir.to_string_lossy().into_owned(),
+                client: spec.client,
+                server: spec.server,
+                mock: spec.mock,
+                dry_run: false,
+                api_version: spec.api_version.clone(),
+                api_versions: spec.api_versions.clone(),
+                target_props: Default::default(),
+                files: spec.inputs.clone(),
+            },
+            |args, (key, value)| args.with_target_option(key.clone(), value.clone()),
+        );
         xidlc::driver::Driver::run(args).map_err(Self::map_error)
     }
 

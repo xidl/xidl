@@ -148,7 +148,7 @@ fn has_enum(spec: &Specification, ident: &str) -> bool {
 
 fn version_pragma(spec: &Specification) -> Option<String> {
     spec.0.iter().find_map(|definition| match definition {
-        Definition::Pragma(Pragma::XidlcOpenApiVersion(value)) => Some(value.clone()),
+        Definition::Pragma(Pragma::XidlcVersion(value)) => Some(value.clone()),
         _ => None,
     })
 }

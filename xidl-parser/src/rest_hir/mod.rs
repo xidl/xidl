@@ -18,6 +18,7 @@ mod validate;
 
 use crate::hir::VersionParameter;
 
+pub use crate::hir::ParameterLocation as HttpParameterLocation;
 pub use diagnostics::collect_diagnostics;
 pub use mapping::is_byte_sequence;
 pub use model::ProjectOptions;
@@ -29,7 +30,7 @@ pub(crate) type RestHirResult<T> = Result<T, String>;
 
 /// Validates the transport-level shape of a declared API version parameter.
 pub(crate) fn validate_version_parameter(parameter: &VersionParameter) -> RestHirResult<()> {
-    parameter.validate()
+    validate::VersionParameterValidator::new(parameter).validate()
 }
 
 /// Validates one version value before it is carried on the wire.
@@ -37,5 +38,5 @@ pub(crate) fn validate_version_parameter_value(
     parameter: &VersionParameter,
     value: &str,
 ) -> RestHirResult<()> {
-    parameter.validate_value(value)
+    validate::VersionParameterValidator::new(parameter).validate_value(value)
 }

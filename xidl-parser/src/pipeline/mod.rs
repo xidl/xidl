@@ -17,7 +17,6 @@ use crate::diagnostic::DiagnosticBag;
 use crate::error::{ParseError, ParserResult};
 use crate::hir::{ParserProperties, Specification};
 use crate::parser::{FsIncludeResolver, IncludeResolver, parser_text_with_resolver};
-use crate::rest_hir;
 use crate::semantic;
 use crate::typed_ast;
 use crate::versioning::map::{MapOptions, VersionMap};
@@ -29,7 +28,7 @@ pub use passes::{
     CollectionBoundsPass, HttpUnionPass, JsonRpcProtocolPass, RestProtocolPass,
     StructInheritancePass, UnionCasePass, VersioningPass,
 };
-use passes::{SourceAstPasses, SourceHirPasses};
+use passes::{HttpSourcePasses, SourceAstPasses, SourceHirPasses};
 pub use types::{
     CompileOptions, CompiledUnit, HirProjectionKind, ProjectedHir, VersionedProjection,
 };
@@ -122,7 +121,7 @@ impl Pipeline {
                 diagnostics: bag,
             });
         };
-        Self::validate_version_transport(&record)?;
+        HttpSourcePasses::validate_version_transport(&record)?;
 
         let projections = Self::build_versioned_projections(
             &source_spec,
@@ -188,7 +187,7 @@ impl Pipeline {
         let Some(record) = VersioningRecord::analyze(&source_spec)? else {
             return Ok(None);
         };
-        Self::validate_version_transport(&record)?;
+        HttpSourcePasses::validate_version_transport(&record)?;
         let contract = options
             .path
             .file_name()
@@ -228,7 +227,7 @@ impl Pipeline {
         let mut bag = DiagnosticBag::new();
         let spec = Self::lower_source_with_bag(value, path, resolver, &mut bag)?;
         if let Some(record) = VersioningRecord::analyze(&spec)? {
-            Self::validate_version_transport(&record)?;
+            HttpSourcePasses::validate_version_transport(&record)?;
         }
         let imports = semantic::IntegerImports::from_properties(properties)?;
         let spec = Self::finalize(spec, &imports)?;
@@ -242,12 +241,14 @@ impl Pipeline {
         let mut includes = VersionedIncludes::new(&mut resolver, None);
         let mut bag = DiagnosticBag::new();
         SourceAstPasses::run(&value, &mut bag);
+        HttpSourcePasses::run_ast(&value, &mut bag);
         Self::check_ast_bag(&bag)?;
         let spec = Specification::lower_raw(value, &mut includes)?;
         SourceHirPasses::run(&spec, &mut bag);
+        HttpSourcePasses::run_hir(&spec, &mut bag);
         bag.check_errors()?;
         if let Some(record) = VersioningRecord::analyze(&spec)? {
-            Self::validate_version_transport(&record)?;
+            HttpSourcePasses::validate_version_transport(&record)?;
         }
         let spec = Self::finalize(spec, &semantic::IntegerImports::default())?;
         semantic::StructFields::validate(&spec, &Default::default())?;
@@ -261,11 +262,13 @@ impl Pipeline {
         bag: &mut DiagnosticBag,
     ) -> ParserResult<Specification> {
         SourceAstPasses::run(&value, bag);
+        HttpSourcePasses::run_ast(&value, bag);
         Self::check_ast_bag(bag)?;
         let current = Self::current_path(path);
         let mut includes = VersionedIncludes::new(resolver, current);
         let spec = Specification::lower_raw(value, &mut includes)?;
         SourceHirPasses::run(&spec, bag);
+        HttpSourcePasses::run_hir(&spec, bag);
         bag.check_errors()?;
         Ok(spec)
     }
@@ -280,28 +283,6 @@ impl Pipeline {
                 "xidl annotation at bytes {}..{}: {}",
                 diagnostic.span.start, diagnostic.span.end, diagnostic.message
             )));
-        }
-        Ok(())
-    }
-
-    fn validate_version_transport(record: &VersioningRecord) -> ParserResult<()> {
-        let Some(parameter) = record.parameter() else {
-            return Ok(());
-        };
-        let decl = record.timeline().enum_ident().to_string();
-        rest_hir::validate_version_parameter(parameter).map_err(|reason| {
-            versioning::VersioningError::MalformedVersionParameter {
-                decl: decl.clone(),
-                reason,
-            }
-        })?;
-        for (_, version) in record.timeline().iter() {
-            rest_hir::validate_version_parameter_value(parameter, &version.value).map_err(
-                |reason| versioning::VersioningError::MalformedVersionParameter {
-                    decl: format!("{decl}::{}", version.ident),
-                    reason,
-                },
-            )?;
         }
         Ok(())
     }
