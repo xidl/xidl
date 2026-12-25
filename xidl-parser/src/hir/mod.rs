@@ -1,7 +1,6 @@
 mod annotation;
 mod annotation_builtin;
 mod annotation_dcl;
-pub(crate) mod builtin;
 mod compound;
 mod const_dcl;
 mod constraints;

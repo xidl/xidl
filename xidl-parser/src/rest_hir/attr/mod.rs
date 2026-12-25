@@ -27,43 +27,45 @@ struct AttributeProjection<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct AttributeType<'a> {
+struct AttributeTarget<'a> {
     ty: &'a hir::TypeSpec,
+    annotations: &'a [hir::Annotation],
 }
 
 impl AttributeProjection<'_> {
     fn project(&self, attr: &hir::AttrDcl) -> Vec<HttpOperation> {
-        let ty = AttributeType {
+        let target = AttributeTarget {
             ty: match &attr.decl {
                 hir::AttrDclInner::ReadonlyAttrSpec(spec) => &spec.ty,
                 hir::AttrDclInner::AttrSpec(spec) => &spec.ty,
             },
+            annotations: &attr.annotations,
         };
         let mut operations = Vec::new();
         match &attr.decl {
             hir::AttrDclInner::ReadonlyAttrSpec(spec) => {
                 for raw_name in readonly_attr_names(spec) {
-                    operations.push(self.get(&raw_name, ty));
+                    operations.push(self.get(&raw_name, target));
                     if self.emit_watch {
-                        operations.push(self.watch(&raw_name, ty));
+                        operations.push(self.watch(&raw_name, target));
                     }
                 }
             }
             hir::AttrDclInner::AttrSpec(spec) => match &spec.declarator {
                 hir::AttrDeclarator::SimpleDeclarator(values) => {
                     for decl in values {
-                        operations.extend(self.rw_operations(&decl.0, ty));
+                        operations.extend(self.rw_operations(&decl.0, target));
                     }
                 }
                 hir::AttrDeclarator::WithRaises { declarator, .. } => {
-                    operations.extend(self.rw_operations(&declarator.0, ty));
+                    operations.extend(self.rw_operations(&declarator.0, target));
                 }
             },
         }
         operations
     }
 
-    fn rw_operations(&self, raw_name: &str, attr: AttributeType<'_>) -> Vec<HttpOperation> {
+    fn rw_operations(&self, raw_name: &str, attr: AttributeTarget<'_>) -> Vec<HttpOperation> {
         let mut ops = vec![self.get(raw_name, attr), self.set(raw_name, attr)];
         if self.emit_watch {
             ops.push(self.watch(raw_name, attr));
@@ -71,7 +73,7 @@ impl AttributeProjection<'_> {
         ops
     }
 
-    fn get(&self, raw_name: &str, attr: AttributeType<'_>) -> HttpOperation {
+    fn get(&self, raw_name: &str, attr: AttributeTarget<'_>) -> HttpOperation {
         let name = format!("get_attribute_{raw_name}");
         let signature = HttpOperationSignature {
             params: Vec::new(),
@@ -80,6 +82,7 @@ impl AttributeProjection<'_> {
         base_attribute_operation(AttributeOperationArgs {
             interface_name: self.interface_name,
             module_path: self.module_path,
+            annotations: attr.annotations,
             name: &name,
             source: HttpOperationSource::AttributeGet,
             method: HttpMethod::Get,
@@ -101,7 +104,7 @@ impl AttributeProjection<'_> {
         })
     }
 
-    fn set(&self, raw_name: &str, attr: AttributeType<'_>) -> HttpOperation {
+    fn set(&self, raw_name: &str, attr: AttributeTarget<'_>) -> HttpOperation {
         let name = format!("set_attribute_{raw_name}");
         let param_name = raw_name.to_case(Case::Snake);
         let value = HttpParam {
@@ -129,6 +132,7 @@ impl AttributeProjection<'_> {
         base_attribute_operation(AttributeOperationArgs {
             interface_name: self.interface_name,
             module_path: self.module_path,
+            annotations: attr.annotations,
             name: &name,
             source: HttpOperationSource::AttributeSet,
             method: HttpMethod::Post,
@@ -150,7 +154,7 @@ impl AttributeProjection<'_> {
         })
     }
 
-    fn watch(&self, raw_name: &str, attr: AttributeType<'_>) -> HttpOperation {
+    fn watch(&self, raw_name: &str, attr: AttributeTarget<'_>) -> HttpOperation {
         let name = format!("watch_attribute_{raw_name}");
         let signature = HttpOperationSignature {
             params: Vec::new(),
@@ -159,6 +163,7 @@ impl AttributeProjection<'_> {
         base_attribute_operation(AttributeOperationArgs {
             interface_name: self.interface_name,
             module_path: self.module_path,
+            annotations: attr.annotations,
             name: &name,
             source: HttpOperationSource::AttributeWatch,
             method: HttpMethod::Get,
@@ -185,6 +190,7 @@ fn base_attribute_operation(args: AttributeOperationArgs<'_>) -> HttpOperation {
     let AttributeOperationArgs {
         interface_name,
         module_path,
+        annotations,
         name,
         source,
         method,
@@ -211,6 +217,7 @@ fn base_attribute_operation(args: AttributeOperationArgs<'_>) -> HttpOperation {
     HttpOperation {
         meta: HttpOperationMeta {
             doc: None,
+            annotations: annotations.to_vec(),
             name: name.to_string(),
             operation_id: operation_id(module_path, interface_name, name),
             publication: super::HttpOperationPublication::Path,
@@ -235,6 +242,7 @@ fn base_attribute_operation(args: AttributeOperationArgs<'_>) -> HttpOperation {
 struct AttributeOperationArgs<'a> {
     interface_name: &'a str,
     module_path: &'a [String],
+    annotations: &'a [hir::Annotation],
     name: &'a str,
     source: HttpOperationSource,
     method: HttpMethod,

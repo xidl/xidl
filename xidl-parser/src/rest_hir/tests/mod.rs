@@ -1,3 +1,4 @@
+mod annotations;
 mod collection_presence;
 mod input_types;
 mod publication;

@@ -82,7 +82,6 @@ indexmap = { version = "2", features = ["serde"] }
 tsv_ts.workspace = true
 
 semver.workspace = true
-jiff = "0.2"
 
 [[test]]
 name = "codegen_snapshot"

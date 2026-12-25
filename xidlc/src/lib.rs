@@ -10,6 +10,7 @@ pub mod jsonrpc;
 pub mod library;
 pub mod macros;
 pub mod openapi;
+pub mod targets;
 pub mod units;
 #[cfg(feature = "cli")]
 mod version_diff;

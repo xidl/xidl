@@ -4,7 +4,7 @@ use crate::generate::rust_axum::interface::{
     MethodContext, RaisesContext, RenderEnv, RepresentationContext,
     interface_http::{
         cors_layer, deprecated_context_from_http, http_method_code, http_method_fn,
-        http_method_from_hir, reqwest_method_code, security_context,
+        reqwest_method_code, security_context,
     },
     interface_method_flags::MethodFlags,
     interface_method_params::{MethodParamInput, MethodParams, collect_method_params},
@@ -24,12 +24,12 @@ use xidl_parser::rest_hir::{
 };
 
 pub(crate) fn render_op_from_http(
-    op: &hir::OpDcl,
     http_op: &HttpOperation,
     interface_name: &str,
     env: RenderEnv<'_>,
     transport: &mut TransportTracker,
 ) -> IdlcResult<MethodContext> {
+    let op_name = &http_op.meta.name;
     let stream = http_op.meta.stream;
     let is_server_stream = matches!(stream.kind, Some(HttpStreamKind::Server));
     let is_client_stream = matches!(stream.kind, Some(HttpStreamKind::Client));
@@ -53,27 +53,23 @@ pub(crate) fn render_op_from_http(
     let security = security_context(&http_op.meta.security);
     if security.has_basic_auth && security.has_bearer_auth {
         return Err(IdlcError::rpc(format!(
-            "operation '{}' cannot combine @http_basic and @http_bearer",
-            op.ident
+            "operation '{op_name}' cannot combine @http_basic and @http_bearer"
         )));
     }
 
-    let ret = op_return_ty(&op.ty, env)?;
-    let ret_in_ty = match &op.ty {
-        hir::OpTypeSpec::Void => "()".to_string(),
-        hir::OpTypeSpec::TypeSpec(ty) => {
-            transport.map_type(ty, TransportDirection::In, env.scope())?
-        }
+    let return_type = http_op.signature.return_type.as_ref();
+    let ret = op_return_ty(return_type, env)?;
+    let ret_in_ty = match return_type {
+        None => "()".to_string(),
+        Some(ty) => transport.map_type(ty, TransportDirection::In, env.scope())?,
     };
-    let ret_out_ty = match &op.ty {
-        hir::OpTypeSpec::Void => "()".to_string(),
-        hir::OpTypeSpec::TypeSpec(ty) => {
-            transport.map_type(ty, TransportDirection::Out, env.scope())?
-        }
+    let ret_out_ty = match return_type {
+        None => "()".to_string(),
+        Some(ty) => transport.map_type(ty, TransportDirection::Out, env.scope())?,
     };
-    let ret_in_expr = op_decode_expr(&op.ty, env)?;
-    let ret_out_expr = op_encode_expr(&op.ty, env)?;
-    let return_is_unit = matches!(&op.ty, hir::OpTypeSpec::Void);
+    let ret_in_expr = op_decode_expr(return_type, env)?;
+    let ret_out_expr = op_encode_expr(return_type, env)?;
+    let return_is_unit = return_type.is_none();
 
     let paths = http_op
         .meta
@@ -84,8 +80,8 @@ pub(crate) fn render_op_from_http(
     let path = paths
         .first()
         .cloned()
-        .unwrap_or_else(|| format!("/{}", op.ident));
-    let struct_prefix = method_struct_prefix(interface_name, &op.ident);
+        .unwrap_or_else(|| format!("/{op_name}"));
+    let struct_prefix = method_struct_prefix(interface_name, op_name);
     let mut params = MethodParams::default();
     collect_method_params(MethodParamInput {
         http_op,
@@ -95,7 +91,7 @@ pub(crate) fn render_op_from_http(
         params: &mut params,
     })?;
     ensure_streaming_constraints(StreamingConstraintInput {
-        op,
+        op_name,
         is_client_stream,
         is_bidi_stream,
         allow_handshake_params,
@@ -105,8 +101,8 @@ pub(crate) fn render_op_from_http(
         cookie_params: &params.cookie_params,
     })?;
 
-    let method = http_method_from_hir(http_op.meta.method);
-    let method_name = rust_ident(&op.ident);
+    let method = http_op.meta.method;
+    let method_name = rust_ident(op_name);
     let has_auth = security.has_basic_auth
         || security.has_bearer_auth
         || !security.api_key_requirements.is_empty();
@@ -288,8 +284,8 @@ pub(crate) fn render_op_from_http(
         doc: MethodContext::documentation(http_op),
         flags: MethodFlags::default(),
         name: method_name.clone(),
-        raw_name: op.ident.clone(),
-        rust_attrs: rust_passthrough_attrs_from_annotations(&op.annotations),
+        raw_name: op_name.clone(),
+        rust_attrs: rust_passthrough_attrs_from_annotations(&http_op.meta.annotations),
         deprecated: deprecated.deprecated,
         deprecated_since: deprecated.since,
         deprecated_after: deprecated.after,

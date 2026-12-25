@@ -21,6 +21,9 @@ pub struct HttpOperationMeta {
     /// Documentation from the source declaration, with paragraph breaks preserved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
+    /// Source annotations preserved for target-specific pass-through attributes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<crate::hir::Annotation>,
     pub name: String,
     pub operation_id: String,
     /// Document publication only; request and response semantics are unchanged.

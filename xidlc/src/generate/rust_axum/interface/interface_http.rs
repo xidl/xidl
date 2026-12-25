@@ -1,27 +1,12 @@
-use crate::generate::rust_axum::interface::{
-    ApiKeyContext, CorsLayerContext, DeprecatedContext, HttpMethod,
-};
-use xidl_parser::hir;
+use crate::generate::rust_axum::interface::{ApiKeyContext, CorsLayerContext, DeprecatedContext};
 use xidl_parser::hir::HttpParameterLocation;
 use xidl_parser::rest_hir::{
-    HttpMethod as RestHirMethod, HttpOperation,
+    HttpMethod, HttpOperation,
     semantics::{
         DeprecatedInfo, HttpCorsProfile, HttpSecurityOrigin, HttpSecurityProfile,
         HttpSecurityRequirement,
     },
 };
-
-pub(crate) fn http_method_from_hir(method: RestHirMethod) -> HttpMethod {
-    match method {
-        RestHirMethod::Get => HttpMethod::Get,
-        RestHirMethod::Post => HttpMethod::Post,
-        RestHirMethod::Put => HttpMethod::Put,
-        RestHirMethod::Patch => HttpMethod::Patch,
-        RestHirMethod::Delete => HttpMethod::Delete,
-        RestHirMethod::Head => HttpMethod::Head,
-        RestHirMethod::Options => HttpMethod::Options,
-    }
-}
 
 pub(crate) fn deprecated_context_from_http(http_op: &HttpOperation) -> DeprecatedContext {
     let info = http_op.meta.deprecated.as_ref();
@@ -46,41 +31,8 @@ pub(crate) fn cors_layer(http_op: &HttpOperation) -> Option<CorsLayerContext> {
     Some(CorsLayerContext {
         any_origin,
         origins,
-        method: reqwest_method_code(http_method_from_hir(http_op.meta.method)),
+        method: reqwest_method_code(http_op.meta.method),
     })
-}
-
-pub(crate) fn attr_operation_names(attr: &hir::AttrDcl) -> Vec<String> {
-    match &attr.decl {
-        hir::AttrDclInner::ReadonlyAttrSpec(spec) => spec
-            .declarator
-            .declarators()
-            .iter()
-            .flat_map(|decl| {
-                [
-                    format!("get_attribute_{}", decl.0),
-                    format!("watch_attribute_{}", decl.0),
-                ]
-            })
-            .collect(),
-        hir::AttrDclInner::AttrSpec(spec) => match &spec.declarator {
-            hir::AttrDeclarator::SimpleDeclarator(list) => list
-                .iter()
-                .flat_map(|decl| {
-                    [
-                        format!("get_attribute_{}", decl.0),
-                        format!("set_attribute_{}", decl.0),
-                        format!("watch_attribute_{}", decl.0),
-                    ]
-                })
-                .collect(),
-            hir::AttrDeclarator::WithRaises { declarator, .. } => vec![
-                format!("get_attribute_{}", declarator.0),
-                format!("set_attribute_{}", declarator.0),
-                format!("watch_attribute_{}", declarator.0),
-            ],
-        },
-    }
 }
 
 pub(crate) struct SecurityContext {

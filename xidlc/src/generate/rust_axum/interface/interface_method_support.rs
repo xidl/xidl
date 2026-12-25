@@ -40,24 +40,33 @@ pub(crate) fn method_struct_prefix(interface_name: &str, method_name: &str) -> S
     )
 }
 
-pub(crate) fn op_return_ty(op_ty: &hir::OpTypeSpec, env: RenderEnv<'_>) -> IdlcResult<String> {
-    match op_ty {
-        hir::OpTypeSpec::Void => Ok("()".to_string()),
-        hir::OpTypeSpec::TypeSpec(ty) => env.axum_type(ty),
+pub(crate) fn op_return_ty(
+    return_type: Option<&hir::TypeSpec>,
+    env: RenderEnv<'_>,
+) -> IdlcResult<String> {
+    match return_type {
+        None => Ok("()".to_string()),
+        Some(ty) => env.axum_type(ty),
     }
 }
 
-pub(crate) fn op_decode_expr(op_ty: &hir::OpTypeSpec, env: RenderEnv<'_>) -> IdlcResult<String> {
-    match op_ty {
-        hir::OpTypeSpec::Void => Ok("()".to_string()),
-        hir::OpTypeSpec::TypeSpec(ty) => decode_expr("body", ty, env.scope()),
+pub(crate) fn op_decode_expr(
+    return_type: Option<&hir::TypeSpec>,
+    env: RenderEnv<'_>,
+) -> IdlcResult<String> {
+    match return_type {
+        None => Ok("()".to_string()),
+        Some(ty) => decode_expr("body", ty, env.scope()),
     }
 }
 
-pub(crate) fn op_encode_expr(op_ty: &hir::OpTypeSpec, env: RenderEnv<'_>) -> IdlcResult<String> {
-    match op_ty {
-        hir::OpTypeSpec::Void => Ok("()".to_string()),
-        hir::OpTypeSpec::TypeSpec(ty) => encode_expr("resp_value", ty, env.scope()),
+pub(crate) fn op_encode_expr(
+    return_type: Option<&hir::TypeSpec>,
+    env: RenderEnv<'_>,
+) -> IdlcResult<String> {
+    match return_type {
+        None => Ok("()".to_string()),
+        Some(ty) => encode_expr("resp_value", ty, env.scope()),
     }
 }
 
@@ -126,8 +135,8 @@ pub(crate) fn response_ty(http_op: &HttpOperation, struct_prefix: &str, ret_ty: 
 
 /// Inputs for validating stream method parameter placement.
 pub(crate) struct StreamingConstraintInput<'a> {
-    /// Source operation being validated.
-    pub(crate) op: &'a hir::OpDcl,
+    /// Source operation name being validated.
+    pub(crate) op_name: &'a str,
     /// Whether the operation accepts a client stream.
     pub(crate) is_client_stream: bool,
     /// Whether the operation uses a bidirectional stream.
@@ -152,13 +161,13 @@ pub(crate) fn ensure_streaming_constraints(input: StreamingConstraintInput<'_>) 
     if input.is_client_stream && has_non_body {
         return Err(IdlcError::rpc(format!(
             "@client_stream method '{}' currently supports body parameters only",
-            input.op.ident
+            input.op_name
         )));
     }
     if input.is_bidi_stream && has_non_body && !input.allow_handshake_params {
         return Err(IdlcError::rpc(format!(
             "@bidi_stream method '{}' currently supports body parameters only",
-            input.op.ident
+            input.op_name
         )));
     }
     Ok(())

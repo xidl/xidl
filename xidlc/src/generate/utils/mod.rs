@@ -17,6 +17,12 @@ pub mod scope;
 #[cfg(any(
     feature = "gen-go-rest",
     feature = "gen-typescript-rest",
+    feature = "gen-rust-jsonrpc"
+))]
+pub(crate) mod spec;
+#[cfg(any(
+    feature = "gen-go-rest",
+    feature = "gen-typescript-rest",
     feature = "gen-openapi"
 ))]
 pub(crate) mod stream;
@@ -37,6 +43,10 @@ pub(crate) mod union_wire;
 pub use doc::doc_lines_from_annotations;
 #[cfg(feature = "gen-rust")]
 pub use filter::rust_format_filter;
+#[cfg(feature = "gen-go-rest")]
+pub(crate) use spec::strip_interface_operations;
+#[cfg(any(feature = "gen-typescript-rest", feature = "gen-rust-jsonrpc"))]
+pub(crate) use spec::strip_interfaces;
 
 /// Imported units that `definitions` reference, by their prefixes.
 ///
@@ -97,6 +107,7 @@ pub use xidl_parser::hir::has_annotation;
 #[cfg(feature = "gen-go")]
 use convert_case::{Case, Casing};
 
+/// Normalizes an identifier into a valid Go package name.
 #[cfg(feature = "gen-go")]
 pub fn go_package_name(value: &str) -> String {
     let mut out = value.to_case(Case::Snake);

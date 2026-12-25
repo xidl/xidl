@@ -49,9 +49,9 @@ impl Arguments {
                 }
             }
             Some(ast::AnnotationParams::Raw(raw)) => {
-                let raw = crate::parser::raw::RawArguments::without_comments(raw);
-                for part in crate::parser::raw::RawArguments::split(&raw, ',') {
-                    let pair = crate::parser::raw::RawArguments::split(part, '=');
+                let raw = crate::annotations::RawArguments::without_comments(raw);
+                for part in crate::annotations::RawArguments::split(&raw, ',') {
+                    let pair = crate::annotations::RawArguments::split(part, '=');
                     let (key, value) = match pair.as_slice() {
                         [value] => {
                             result.positional += 1;

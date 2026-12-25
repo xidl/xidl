@@ -32,14 +32,15 @@ fn marker_only_changes_publication_of_normal_http_operations() {
         HttpOperationPublication::Webhook
     );
     let mut actual = serde_json::to_value(operation).unwrap();
-    actual["meta"]
+    let actual_meta = actual["meta"].as_object_mut().unwrap();
+    actual_meta.remove("publication");
+    actual_meta.remove("annotations");
+    let mut expected = serde_json::to_value(&plain.interfaces[0].operations[1]).unwrap();
+    expected["meta"]
         .as_object_mut()
         .unwrap()
-        .remove("publication");
-    assert_eq!(
-        actual,
-        serde_json::to_value(&plain.interfaces[0].operations[1]).unwrap()
-    );
+        .remove("annotations");
+    assert_eq!(actual, expected);
 }
 
 #[test]

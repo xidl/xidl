@@ -159,10 +159,7 @@ impl ParseSite<'_> {
         if self.key.trim().is_empty() {
             return Err(self.invalid("must not be empty"));
         }
-        if !matches!(
-            crate::jsonrpc::Plugin::from(self.key),
-            crate::jsonrpc::Plugin::Custom(_)
-        ) {
+        if crate::targets::Plugin::from(self.key).is_builtin() {
             return Err(self.invalid(format!("`{}` shadows a built-in compiler target", self.key)));
         }
         Ok(())

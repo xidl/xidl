@@ -10,9 +10,9 @@ use crate::macros::hashmap;
 use renderer::TypescriptRestRenderer;
 use std::collections::HashMap;
 use std::path::Path;
-use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 
+/// Generates TypeScript REST client/server artifacts from a projected REST HIR document.
 pub fn generate(
     rest_hir: xidl_parser::rest_hir::RestHirDocument,
     input_path: &Path,
@@ -70,7 +70,7 @@ pub fn generate(
             content: output.errors,
         }));
     }
-    let non_interface = strip_interfaces(spec);
+    let non_interface = crate::generate::utils::strip_interfaces(spec);
     if !non_interface.0.is_empty() || !renderer.imported_units().is_empty() {
         artifacts.push(Artifact::new_hir(ArtifactHir {
             lang: "typescript".into(),
@@ -115,25 +115,4 @@ impl crate::jsonrpc::Codegen for TypescriptRestCodegen {
         generate(rest_hir, Path::new(&path), props)
             .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
-}
-
-fn strip_interfaces(spec: hir::Specification) -> hir::Specification {
-    hir::Specification(strip_defs(spec.0))
-}
-
-fn strip_defs(defs: Vec<hir::Definition>) -> Vec<hir::Definition> {
-    let mut out = Vec::new();
-    for def in defs {
-        match def {
-            hir::Definition::InterfaceDcl(_) => {}
-            hir::Definition::ModuleDcl(mut module) => {
-                module.definition = strip_defs(module.definition);
-                if !module.definition.is_empty() {
-                    out.push(hir::Definition::ModuleDcl(module));
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }

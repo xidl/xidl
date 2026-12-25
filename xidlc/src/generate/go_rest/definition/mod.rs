@@ -3,15 +3,14 @@ mod definition_format;
 mod definition_templates;
 
 use convert_case::Casing;
-
-use super::HttpMethod;
+use xidl_parser::rest_hir::HttpMethod;
 
 pub(crate) use self::definition_emit::{
     emit_cookie_encode, emit_header_encode, emit_query_encode, emit_request_bind,
     emit_response_cookie_decode, emit_response_cookie_encode, emit_response_header_decode,
     emit_response_header_encode,
 };
-pub(crate) use self::definition_format::{model_spec, render_format_path_fn};
+pub(crate) use self::definition_format::render_format_path_fn;
 
 pub(crate) fn export_name(prefix: &[String], value: &str) -> String {
     prefix

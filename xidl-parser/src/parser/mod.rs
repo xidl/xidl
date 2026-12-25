@@ -1,7 +1,6 @@
 mod doc_comments;
 mod include;
 mod normalize;
-pub(crate) mod raw;
 
 pub use include::{FsIncludeResolver, MountIncludeResolver, split_version_selector};
 

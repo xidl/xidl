@@ -3,6 +3,10 @@
 //! This module owns annotation metadata only. It MUST NOT depend on `lint`,
 //! `diagnostic`, `typed_ast`, `hir`, or `parser`.
 
+mod raw;
+
+pub(crate) use raw::RawArguments;
+
 /// Declaration category used by annotation completion and placement checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Site {

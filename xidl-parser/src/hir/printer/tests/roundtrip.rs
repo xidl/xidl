@@ -206,7 +206,7 @@ fn remove_redundant_field_annotations(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(object) => {
             if let Some(serde_json::Value::String(raw)) = object.get_mut("Raw") {
-                *raw = crate::parser::raw::RawArguments::canonical(raw);
+                *raw = crate::annotations::RawArguments::canonical(raw);
             }
             let id = object.get("field_id").and_then(serde_json::Value::as_u64);
             let position = object.get("position").and_then(json_u64);

@@ -138,7 +138,19 @@ fn runtime_types_can_shadow_the_builtin_in_modules_and_interfaces() {
     )
     .expect("user runtime types keep their lexical bindings");
     assert_eq!(spec.0.len(), 3);
-    crate::rest_hir::project(&spec).expect("projection retains the same lexical bindings");
+    let doc =
+        crate::rest_hir::project(&spec).expect("projection retains the same lexical bindings");
+    assert_eq!(doc.document.http_unions.len(), 1);
+    assert_eq!(doc.document.http_unions[0].ident, "Payload");
+    assert_eq!(
+        doc.document.http_unions[0].cases[0].content_type,
+        xidl_http::ContentType::Json
+    );
+    let read_op = &doc.interfaces[0].operations[0];
+    assert!(matches!(
+        &read_op.signature.return_type,
+        Some(hir::TypeSpec::ScopedName(name)) if name.is_root && name.name == ["Api", "ContentType"]
+    ));
 }
 
 #[test]
@@ -152,14 +164,38 @@ fn interface_projection_preserves_source_scope_validation() {
         };
     "#;
     let typed = crate::parser::parser_text(source).expect("valid source");
-    crate::pipeline::Pipeline::lower_typed_ast(typed, Default::default(), "interface-local.idl")
-        .expect("source declarations retain their lexical scope");
-    crate::pipeline::Pipeline::project_typed_ast(
+    let spec = crate::pipeline::Pipeline::lower_typed_ast(
+        typed,
+        Default::default(),
+        "interface-local.idl",
+    )
+    .expect("source declarations retain their lexical scope");
+    assert_eq!(spec.0.len(), 2);
+
+    let projected = crate::pipeline::Pipeline::project_typed_ast(
         crate::parser::parser_text(source).expect("valid source"),
         HashMap::from([("hir_kind".to_string(), "http".into())]),
         "interface-local.idl",
     )
     .expect("projection collects representations in their source scope");
+    let crate::pipeline::ProjectedHir::Http(doc) = projected else {
+        panic!("expected HTTP projection");
+    };
+    assert_eq!(doc.document.http_unions.len(), 1);
+    assert_eq!(
+        doc.document.http_unions[0].cases[0].content_type,
+        xidl_http::ContentType::Json
+    );
+    let ops = &doc.interfaces[0].operations;
+    assert_eq!(ops.len(), 3);
+    assert!(matches!(
+        &ops[0].signature.return_type,
+        Some(hir::TypeSpec::ScopedName(name)) if name.is_root && name.name == ["Api", "ContentType"]
+    ));
+    assert!(matches!(
+        &ops[0].signature.params[0].ty,
+        hir::TypeSpec::ScopedName(name) if name.is_root && name.name == ["Api", "ContentType"]
+    ));
 }
 
 #[test]

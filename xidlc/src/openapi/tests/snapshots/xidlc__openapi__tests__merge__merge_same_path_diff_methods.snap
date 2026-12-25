@@ -1,5 +1,5 @@
 ---
-source: xidlc/src/openapi.rs
+source: xidlc/src/openapi/tests/merge.rs
 expression: api_1
 ---
 {
@@ -9,33 +9,40 @@ expression: api_1
     "version": "v1"
   },
   "paths": {
-    "/ap/v2/user": {
+    "/api/v1/user": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Get user success 1"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Post user success 1"
+          }
+        }
+      }
+    },
+    "/api/v2/user": {
       "get": {
         "responses": {
           "200": {
             "description": "Get user success 2"
           }
         }
-      }
-    },
-    "/api/v1/user": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "Get user success"
-          }
-        }
-      }
-    },
-    "/api/v2/user": {
+      },
       "post": {
         "responses": {
           "200": {
-            "description": "Get user success"
+            "description": "Post user success 2"
           }
         }
       }
-    }
+    },
+    "x-random": "Value",
+    "x-v1-api": true
   },
   "components": {
     "schemas": {

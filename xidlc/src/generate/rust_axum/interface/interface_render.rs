@@ -1,11 +1,9 @@
-use crate::error::{IdlcError, IdlcResult};
+use crate::error::IdlcResult;
 use crate::generate::rust::util::{rust_ident, rust_passthrough_attrs_from_annotations};
 use crate::generate::rust_axum::RustAxumRenderOutput;
 use crate::generate::rust_axum::interface::RenderEnv;
 use crate::generate::rust_axum::interface::interface_attr::render_attr_operation_from_http;
-use crate::generate::rust_axum::interface::interface_http::{
-    attr_operation_names, security_context,
-};
+use crate::generate::rust_axum::interface::interface_http::security_context;
 use crate::generate::rust_axum::interface::interface_method::render_op_from_http;
 use crate::generate::rust_axum::transport::TransportTracker;
 use serde_json::json;
@@ -26,47 +24,18 @@ pub(crate) fn render_interface_def(
         return Ok(out);
     };
 
-    if let Some(body) = &def.interface_body {
-        for operation in &http_interface.operations {
-            let method = match operation.meta.source {
-                HttpOperationSource::Method => {
-                    let op = body
-                        .0
-                        .iter()
-                        .find_map(|export| match export {
-                            hir::Export::OpDcl(op) if op.ident == operation.meta.name => Some(op),
-                            _ => None,
-                        })
-                        .ok_or_else(|| {
-                            IdlcError::rpc(format!(
-                                "missing source operation '{}' for rust-axum rendering",
-                                operation.meta.name
-                            ))
-                        })?;
-                    render_op_from_http(op, operation, &def.header.ident, env, &mut transport)?
-                }
-                HttpOperationSource::AttributeGet
-                | HttpOperationSource::AttributeSet
-                | HttpOperationSource::AttributeWatch => {
-                    let attr = body.0.iter().find_map(|export| match export {
-                        hir::Export::AttrDcl(attr)
-                            if attr_operation_names(attr).contains(&operation.meta.name) =>
-                        {
-                            Some(attr)
-                        }
-                        _ => None,
-                    });
-                    render_attr_operation_from_http(
-                        attr,
-                        operation,
-                        &def.header.ident,
-                        env,
-                        &mut transport,
-                    )?
-                }
-            };
-            methods.push(method);
-        }
+    for operation in &http_interface.operations {
+        let method = match operation.meta.source {
+            HttpOperationSource::Method => {
+                render_op_from_http(operation, &def.header.ident, env, &mut transport)?
+            }
+            HttpOperationSource::AttributeGet
+            | HttpOperationSource::AttributeSet
+            | HttpOperationSource::AttributeWatch => {
+                render_attr_operation_from_http(operation, &def.header.ident, env, &mut transport)?
+            }
+        };
+        methods.push(method);
     }
 
     let transport_modules = transport.render_modules(env.registry, env.module_path)?;
