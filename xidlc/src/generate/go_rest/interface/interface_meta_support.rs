@@ -1,7 +1,6 @@
 use crate::error::IdlcResult;
-use crate::generate::go_rest::HttpMethod;
 use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
-use xidl_parser::rest_hir::{HttpMethod as RestHirMethod, HttpOperation};
+use xidl_parser::rest_hir::HttpOperation;
 
 pub(super) fn validate_stream_support(op: &HttpOperation) -> IdlcResult<()> {
     validate_rest_stream_target(
@@ -42,17 +41,5 @@ pub(super) fn deprecated_context(op: &HttpOperation) -> DeprecatedContext {
         since,
         after,
         note,
-    }
-}
-
-pub(super) fn http_method(method: RestHirMethod) -> HttpMethod {
-    match method {
-        RestHirMethod::Get => HttpMethod::Get,
-        RestHirMethod::Post => HttpMethod::Post,
-        RestHirMethod::Put => HttpMethod::Put,
-        RestHirMethod::Patch => HttpMethod::Patch,
-        RestHirMethod::Delete => HttpMethod::Delete,
-        RestHirMethod::Head => HttpMethod::Head,
-        RestHirMethod::Options => HttpMethod::Options,
     }
 }

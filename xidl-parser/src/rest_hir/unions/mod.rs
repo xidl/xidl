@@ -36,7 +36,7 @@ impl HttpUnion {
         if types.http_unions().next().is_none() {
             return Vec::new();
         }
-        let builtins = match hir::builtin::HttpBuiltins::load() {
+        let builtins = match crate::rest_hir::builtins::HttpBuiltins::load() {
             Ok(builtins) => builtins,
             Err(err) => {
                 bag.push(Diagnostic::error(

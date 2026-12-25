@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use insta::assert_json_snapshot;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::openapi::security::SecurityScheme;
 use crate::openapi::*;
 
 #[test]

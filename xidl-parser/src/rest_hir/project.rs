@@ -341,6 +341,7 @@ impl OperationProjection<'_> {
         let mut operation = HttpOperation {
             meta: HttpOperationMeta {
                 doc: hir::Annotation::documentation(&op.annotations),
+                annotations: op.annotations.clone(),
                 name: op.ident.clone(),
                 operation_id: operation_id(self.module_path, self.interface_name, &op.ident),
                 publication: super::HttpOperationPublication::from_annotations(

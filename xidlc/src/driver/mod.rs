@@ -5,6 +5,8 @@ mod compilation;
 mod compilation_output;
 mod generate_session;
 #[cfg(feature = "cli")]
+mod lint;
+#[cfg(feature = "cli")]
 mod linter_session;
 mod out_file;
 mod properties;
@@ -12,9 +14,7 @@ mod session_pool;
 mod utils;
 
 #[cfg(feature = "cli")]
-pub(crate) use compilation::CompilationBuilder;
-#[cfg(feature = "cli")]
-pub(crate) use linter_session::LinterSession;
+pub use lint::{LintDriver, LintFinding, LintOptions, LintOutcome, LintReporter};
 
 #[cfg(test)]
 mod tests;
@@ -28,15 +28,22 @@ use crate::units::UnitGraph;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub use crate::jsonrpc::OPENAPI_VERSION_PROPERTY;
+pub use crate::targets::OPENAPI_VERSION_PROPERTY;
 
+/// Generation arguments accepted by [`Driver`].
 #[derive(Debug, Clone)]
 pub struct ArgsGenerate {
+    /// Target language or external plugin name.
     pub lang: String,
+    /// Output directory for generated artifacts.
     pub out_dir: String,
+    /// Enable client code generation.
     pub client: bool,
+    /// Enable server code generation.
     pub server: bool,
+    /// Run generation without writing output files.
     pub dry_run: bool,
+    /// Generate mock implementations when supported by the target.
     pub mock: bool,
     /// One API version of a versioned contract, by member ident or value.
     pub api_version: Option<String>,
@@ -44,10 +51,12 @@ pub struct ArgsGenerate {
     pub api_versions: Option<String>,
     /// OpenAPI document version: `auto` (default) or `3.1`.
     pub openapi_version: Option<String>,
+    /// Input IDL files or library manifests.
     pub files: Vec<PathBuf>,
 }
 
 impl ArgsGenerate {
+    /// Builds the parser and generator properties map for these arguments.
     pub fn generator_props(&self) -> HashMap<String, serde_json::Value> {
         let mut props = HashMap::from([
             ("enable_client".into(), self.client.into()),
@@ -76,6 +85,7 @@ impl ArgsGenerate {
     }
 }
 
+/// One formatted file artifact produced by code generation.
 pub struct File {
     path: String,
     content: String,
@@ -90,25 +100,30 @@ impl File {
         }
     }
 
+    /// Relative output path of this generated file.
     pub fn path(&self) -> &str {
         self.path.as_str()
     }
 
+    /// Formatted file contents.
     pub fn content(&self) -> &str {
         self.content.as_str()
     }
 }
 
+/// Top-level code generation driver.
 pub struct Driver {
     args: ArgsGenerate,
     extra_props: HashMap<String, serde_json::Value>,
 }
 
 impl Driver {
+    /// Resolves inputs and runs generation for `args`.
     pub fn run(args: ArgsGenerate) -> IdlcResult<()> {
         Self::run_with_props(args, HashMap::new())
     }
 
+    /// Resolves inputs and runs generation with additional generator properties.
     pub fn run_with_props(
         args: ArgsGenerate,
         extra_props: HashMap<String, serde_json::Value>,

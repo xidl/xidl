@@ -1,6 +1,29 @@
+use crate::openapi::{
+    ComponentsBuilder, HttpMethod, Info, InfoBuilder, LicenseBuilder, ObjectBuilder, OpenApi,
+    OpenApiBuilder, OpenApiVersion, PathItem, Paths, PathsBuilder, Response, Type,
+    path::OperationBuilder,
+};
+use insta::assert_json_snapshot;
+
 #[test]
 fn serialize_deserialize_openapi_version_success() -> Result<(), serde_json::Error> {
     assert_eq!(serde_json::to_value(&OpenApiVersion::Version31)?, "3.1.0");
+    for valid in ["\"3.1.0\"", "\"3.1.1\""] {
+        let parsed: OpenApiVersion = serde_json::from_str(valid)?;
+        assert!(
+            parsed == OpenApiVersion::Version31,
+            "expected 3.1 for {valid}"
+        );
+    }
+    for invalid in ["\"3.0.3\"", "\"2.0.0\"", "\"3.1\"", "\"invalid\""] {
+        let err = serde_json::from_str::<OpenApiVersion>(invalid)
+            .err()
+            .expect("unsupported OpenAPI version must fail deserialization");
+        assert!(
+            err.to_string().contains("expected 3.1.0"),
+            "unexpected error for {invalid}: {err}"
+        );
+    }
     Ok(())
 }
 

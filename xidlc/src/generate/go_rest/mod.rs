@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use xidl_parser::hir::{self, ParserProperties};
 
+/// Generates Go REST client/server artifacts from a projected REST HIR document.
 pub fn generate(
     rest_hir: xidl_parser::rest_hir::RestHirDocument,
     input_path: &Path,
@@ -45,7 +46,7 @@ pub fn generate(
         .cloned()
         .unwrap_or_else(|| serde_json::Value::from(true));
 
-    let models = definition::model_spec(spec);
+    let models = crate::generate::utils::strip_interface_operations(spec);
     if !models.0.is_empty() {
         let props = hashmap! {
             "enable_interfaces" => false,
@@ -163,17 +164,6 @@ pub(crate) struct VersionParameterMeta {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HttpMethod {
-    Get,
-    Post,
-    Put,
-    Patch,
-    Delete,
-    Head,
-    Options,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParamSource {
     Path,
     Query,
@@ -198,7 +188,7 @@ pub(crate) struct MethodMeta {
     pub(crate) doc: String,
     pub(crate) method_name: String,
     pub(crate) struct_prefix: String,
-    pub(crate) http_method: HttpMethod,
+    pub(crate) http_method: xidl_parser::rest_hir::HttpMethod,
     pub(crate) paths: Vec<String>,
     pub(crate) request_struct: String,
     pub(crate) request_body_struct: Option<String>,

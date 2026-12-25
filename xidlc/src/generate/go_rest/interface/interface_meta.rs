@@ -7,7 +7,7 @@ use xidl_parser::rest_hir::{
     HttpSignatureParam,
 };
 
-use super::interface_meta_support::{deprecated_context, http_method, validate_stream_support};
+use super::interface_meta_support::{deprecated_context, validate_stream_support};
 
 pub(crate) fn build_method_meta(
     interface_name: &str,
@@ -21,7 +21,7 @@ pub(crate) fn build_method_meta(
     let mut path = interface.module_path.clone();
     path.push(interface.name.clone());
     let scope = context.scope(&path);
-    let http_method = http_method(op.meta.method);
+    let http_method = op.meta.method;
     let deprecated = deprecated_context(op);
     let (security, basic_realm) = match &op.meta.security {
         None => (Vec::new(), None),

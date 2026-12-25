@@ -16,10 +16,11 @@ use crate::generate::rust_axum::{RustAxumRenderOutput, RustAxumRenderer};
 use xidl_parser::hir;
 
 pub(crate) use interface_model::{
-    ApiKeyContext, CorsLayerContext, DeprecatedContext, ExceptionMemberContext, HttpMethod,
-    MethodContext, ParamContext, ParamSource, RaisesContext, RenderEnv, RepresentationContext,
+    ApiKeyContext, CorsLayerContext, DeprecatedContext, ExceptionMemberContext, MethodContext,
+    ParamContext, ParamSource, RaisesContext, RenderEnv, RepresentationContext,
 };
 
+/// Renders one interface declaration within its enclosing module path.
 pub fn render_interface_with_path(
     interface: &hir::InterfaceDcl,
     renderer: &RustAxumRenderer,

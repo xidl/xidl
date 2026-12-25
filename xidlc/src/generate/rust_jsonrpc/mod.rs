@@ -9,12 +9,12 @@ use crate::macros::hashmap;
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
-use xidl_parser::hir;
 use xidl_parser::hir::ParserProperties;
 use xidl_parser::jsonrpc_hir::JsonRpcHirDocument;
 
 pub use render::{JsonRpcRender, JsonRpcRenderOutput, JsonRpcRenderer};
 
+/// Generates Rust JSON-RPC artifacts from a projected JSON-RPC HIR document.
 pub fn generate(
     document: JsonRpcHirDocument,
     input_path: &Path,
@@ -45,7 +45,7 @@ pub fn generate(
         content,
     })];
 
-    let non_interface = strip_interfaces(document.spec);
+    let non_interface = crate::generate::utils::strip_interfaces(document.spec);
     if !non_interface.0.is_empty() {
         let props = hashmap! {
             "enable_render_header" => false,
@@ -93,25 +93,4 @@ impl crate::jsonrpc::Codegen for RustJsonRpcCodegen {
         generate(jsonrpc_hir, Path::new(&path), props)
             .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
-}
-
-fn strip_interfaces(spec: hir::Specification) -> hir::Specification {
-    fn strip_defs(defs: Vec<hir::Definition>) -> Vec<hir::Definition> {
-        let mut out = Vec::new();
-        for def in defs {
-            match def {
-                hir::Definition::InterfaceDcl(_) => {}
-                hir::Definition::ModuleDcl(mut module) => {
-                    module.definition = strip_defs(module.definition);
-                    if !module.definition.is_empty() {
-                        out.push(hir::Definition::ModuleDcl(module));
-                    }
-                }
-                other => out.push(other),
-            }
-        }
-        out
-    }
-
-    hir::Specification(strip_defs(spec.0))
 }

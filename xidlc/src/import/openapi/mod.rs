@@ -4,10 +4,26 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+/// Import an OpenAPI or JSON Schema document and emit an IDL file into `out_dir`.
 pub fn import_openapi(input: &Path, out_dir: &Path) -> IdlcResult<()> {
+    let stem = input
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty())
+        .ok_or_else(|| {
+            crate::error::IdlcError::fmt(format!(
+                "invalid openapi input path '{}': missing valid UTF-8 file stem",
+                input.display()
+            ))
+        })?;
+
     let content = fs::read_to_string(input)?;
-    let openapi: Value = serde_json::from_str(&content)
-        .map_err(|err| crate::error::IdlcError::fmt(format!("failed to parse openapi: {err}")))?;
+    let openapi: Value = serde_json::from_str(&content).map_err(|err| {
+        crate::error::IdlcError::fmt(format!(
+            "failed to parse openapi input '{}': {err}",
+            input.display()
+        ))
+    })?;
 
     let mut idl = String::new();
 
@@ -109,7 +125,6 @@ pub fn import_openapi(input: &Path, out_dir: &Path) -> IdlcResult<()> {
     }
     idl.push_str("};\n");
 
-    let stem = input.file_stem().unwrap().to_str().unwrap();
     let out_path = out_dir.join(format!("{stem}.idl"));
     fs::write(out_path, idl)?;
 
@@ -132,16 +147,22 @@ impl ImportCtx {
     }
 
     fn resolve_param<'a>(&'a self, param: &'a Value) -> &'a Value {
-        if let Some(ref_val) = param.get("$ref").and_then(|v| v.as_str()) {
-            let name = ref_val.split('/').next_back().unwrap();
+        if let Some(name) = param
+            .get("$ref")
+            .and_then(|v| v.as_str())
+            .and_then(|ref_val| ref_val.split('/').next_back())
+        {
             return self.parameters.get(name).unwrap_or(param);
         }
         param
     }
 
     fn resolve_body<'a>(&'a self, body: &'a Value) -> &'a Value {
-        if let Some(ref_val) = body.get("$ref").and_then(|v| v.as_str()) {
-            let name = ref_val.split('/').next_back().unwrap();
+        if let Some(name) = body
+            .get("$ref")
+            .and_then(|v| v.as_str())
+            .and_then(|ref_val| ref_val.split('/').next_back())
+        {
             return self.request_bodies.get(name).unwrap_or(body);
         }
         body
@@ -294,7 +315,7 @@ fn render_type(schema: &Value, _ctx: &ImportCtx) -> String {
 }
 
 fn resolve_ref_name(ref_val: &str) -> String {
-    to_camel_case(ref_val.split('/').next_back().unwrap())
+    to_camel_case(ref_val.split('/').next_back().unwrap_or(ref_val))
 }
 
 fn render_operation(method: &str, path: &str, op: &Value, ctx: &ImportCtx) -> String {
@@ -394,7 +415,7 @@ fn fix_ident(s: &str) -> String {
         _ => {}
     }
     // Ensure it doesn't start with a number
-    if s.chars().next().unwrap().is_ascii_digit() {
+    if s.starts_with(|ch: char| ch.is_ascii_digit()) {
         return format!("_{}", s);
     }
     s

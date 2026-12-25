@@ -1,6 +1,5 @@
 use crate::error::IdlcResult;
 use crate::generate::go_rest::{GoRestRenderer, MethodMeta, ParamMeta};
-use xidl_parser::hir;
 
 use super::definition_templates::{FormatPathReplacement, FormatPathTemplate};
 
@@ -36,46 +35,6 @@ pub(crate) fn render_format_path_fn(
     Ok(())
 }
 
-/// Retains model declarations in their original module and interface scopes.
-pub(crate) fn model_spec(spec: hir::Specification) -> hir::Specification {
-    hir::Specification(strip_defs(spec.0))
-}
-
 fn path_param_expr(param: &ParamMeta) -> String {
     format!("req.{}", param.field_name)
-}
-
-fn strip_defs(defs: Vec<hir::Definition>) -> Vec<hir::Definition> {
-    let mut out = Vec::new();
-    for def in defs {
-        match def {
-            hir::Definition::InterfaceDcl(mut interface) => {
-                let hir::InterfaceDclInner::InterfaceDef(def) = &mut interface.decl else {
-                    continue;
-                };
-                let Some(body) = &mut def.interface_body else {
-                    continue;
-                };
-                body.0.retain(|export| {
-                    matches!(
-                        export,
-                        hir::Export::TypeDcl(_)
-                            | hir::Export::ConstDcl(_)
-                            | hir::Export::ExceptDcl(_)
-                    )
-                });
-                if !body.0.is_empty() {
-                    out.push(hir::Definition::InterfaceDcl(interface));
-                }
-            }
-            hir::Definition::ModuleDcl(mut module) => {
-                module.definition = strip_defs(module.definition);
-                if !module.definition.is_empty() {
-                    out.push(hir::Definition::ModuleDcl(module));
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }

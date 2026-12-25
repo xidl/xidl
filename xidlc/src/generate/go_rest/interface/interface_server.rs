@@ -1,5 +1,5 @@
 use crate::error::IdlcResult;
-use crate::generate::go_rest::{HttpMethod, MethodMeta, definition};
+use crate::generate::go_rest::{MethodMeta, definition};
 use serde::Serialize;
 use xidl_parser::hir::HttpParameterLocation;
 use xidl_parser::rest_hir::semantics::{HttpCorsProfile, HttpStreamKind};
@@ -66,15 +66,7 @@ fn build_route_template<'a>(
     path: &str,
     renderer: &GoRestRenderer,
 ) -> IdlcResult<ServerRouteTemplate<'a>> {
-    let gin_method = match method.http_method {
-        HttpMethod::Get => "GET",
-        HttpMethod::Post => "POST",
-        HttpMethod::Put => "PUT",
-        HttpMethod::Patch => "PATCH",
-        HttpMethod::Delete => "DELETE",
-        HttpMethod::Head => "HEAD",
-        HttpMethod::Options => "OPTIONS",
-    };
+    let gin_method = definition::http_method_name(method.http_method);
 
     let cors_mw = method.cors.as_ref().map(|cors| {
         let origins = match cors {

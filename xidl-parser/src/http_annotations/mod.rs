@@ -57,7 +57,7 @@ impl StatusSite {
     fn operation_literal(params: &hir::AnnotationParams) -> Result<String, String> {
         let expr = match params {
             hir::AnnotationParams::Raw(raw) => {
-                let raw = crate::parser::raw::RawArguments::without_comments(raw);
+                let raw = crate::annotations::RawArguments::without_comments(raw);
                 return match raw.split_once('=') {
                     Some((key, value)) if key.trim().eq_ignore_ascii_case("status") => {
                         Ok(value.trim().to_owned())

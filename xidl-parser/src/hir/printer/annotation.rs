@@ -147,7 +147,7 @@ impl IdlPrinter {
                 })
                 .collect::<Vec<_>>()
                 .join(", "),
-            AnnotationParams::Raw(value) => crate::parser::raw::RawArguments::canonical(value),
+            AnnotationParams::Raw(value) => crate::annotations::RawArguments::canonical(value),
         };
         format!("@{name}({value})")
     }

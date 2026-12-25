@@ -42,10 +42,7 @@ impl PluginBindings {
         cache: &PluginCache,
         key: &str,
     ) -> Result<Option<PathBuf>, LibraryError> {
-        if !matches!(
-            crate::jsonrpc::Plugin::from(key),
-            crate::jsonrpc::Plugin::Custom(_)
-        ) {
+        if crate::targets::Plugin::from(key).is_builtin() {
             return Ok(None);
         }
         let Some(bindings) = self.by_key.get(key) else {

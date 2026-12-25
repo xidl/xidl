@@ -2,8 +2,8 @@
 //! quote/escape normalization and const-expression rendering.
 
 pub(super) fn parse_raw_annotation_params(raw: &str) -> Vec<(String, String)> {
-    let raw = crate::parser::raw::RawArguments::without_comments(raw);
-    crate::parser::raw::RawArguments::split(&raw, ',')
+    let raw = crate::annotations::RawArguments::without_comments(raw);
+    crate::annotations::RawArguments::split(&raw, ',')
         .into_iter()
         .filter(|part| !part.trim().is_empty())
         .map(|part| {
@@ -66,10 +66,10 @@ impl super::VersionParameter {
                     })
             }
             AnnotationParams::Raw(raw) => {
-                let raw = crate::parser::raw::RawArguments::without_comments(raw);
-                let parts = crate::parser::raw::RawArguments::split(&raw, ',');
+                let raw = crate::annotations::RawArguments::without_comments(raw);
+                let parts = crate::annotations::RawArguments::split(&raw, ',');
                 parts.len() == 2 && parts.iter().all(|part| {
-                    let pair = crate::parser::raw::RawArguments::split(part, '=');
+                    let pair = crate::annotations::RawArguments::split(part, '=');
                     matches!(pair.as_slice(), [_, value] if value.starts_with('"') && value.ends_with('"'))
                 })
             }

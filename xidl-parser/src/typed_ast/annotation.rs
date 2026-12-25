@@ -140,7 +140,7 @@ impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationAppl {
 }
 
 fn requires_raw_annotation_parse(raw: &str) -> bool {
-    let raw = crate::parser::raw::RawArguments::without_comments(raw);
+    let raw = crate::annotations::RawArguments::without_comments(raw);
     let source = raw.trim();
     let source = source.strip_prefix("//@").unwrap_or(source);
     let source = source.strip_prefix('@').unwrap_or(source);
@@ -148,7 +148,7 @@ fn requires_raw_annotation_parse(raw: &str) -> bool {
         .split_once('(')
         .map(|(name, _)| name)
         .unwrap_or(source);
-    name.contains('-') || crate::parser::raw::RawArguments::contains_array(source)
+    name.contains('-') || crate::annotations::RawArguments::contains_array(source)
 }
 
 fn parse_annotation_from_raw(

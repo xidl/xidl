@@ -2,10 +2,13 @@ use crate::error::IdlcResult;
 use crate::generate::rust::util::{rust_ident, rust_passthrough_attrs_from_annotations};
 use crate::generate::rust_axum::interface::interface_http::{
     cors_layer, deprecated_context_from_http, http_method_code, http_method_fn,
-    http_method_from_hir, reqwest_method_code, security_context,
+    reqwest_method_code, security_context,
 };
 use crate::generate::rust_axum::interface::interface_method_flags::MethodFlags;
 use crate::generate::rust_axum::interface::interface_method_params::find_input_binding;
+use crate::generate::rust_axum::interface::interface_method_support::{
+    method_struct_prefix, op_decode_expr, op_encode_expr, op_return_ty, param_source_code,
+};
 use crate::generate::rust_axum::interface::{MethodContext, ParamContext, ParamSource, RenderEnv};
 use crate::generate::rust_axum::transport::{
     TransportDirection, TransportTracker, decode_expr, encode_expr,
@@ -14,15 +17,12 @@ use xidl_parser::hir;
 use xidl_parser::rest_hir::{HttpOperation, semantics::HttpStreamKind};
 
 pub(crate) fn render_attr_operation_from_http(
-    attr: Option<&hir::AttrDcl>,
     http_op: &HttpOperation,
     interface_name: &str,
     env: RenderEnv<'_>,
     transport: &mut TransportTracker,
 ) -> IdlcResult<MethodContext> {
-    let rust_attrs = attr
-        .map(|attr| rust_passthrough_attrs_from_annotations(&attr.annotations))
-        .unwrap_or_default();
+    let rust_attrs = rust_passthrough_attrs_from_annotations(&http_op.meta.annotations);
     let deprecated = deprecated_context_from_http(http_op);
     let security = security_context(&http_op.meta.security);
     let has_auth = security.has_basic_auth || security.has_bearer_auth;
@@ -105,30 +105,19 @@ pub(crate) fn render_attr_operation_from_http(
         }
     }
 
-    let ret = http_op
-        .signature
-        .return_type
-        .as_ref()
-        .map(|ty| env.axum_type(ty))
-        .transpose()?
-        .unwrap_or_else(|| "()".to_string());
-    let ret_in_ty = match &http_op.signature.return_type {
+    let return_type = http_op.signature.return_type.as_ref();
+    let ret = op_return_ty(return_type, env)?;
+    let ret_in_ty = match return_type {
         Some(ty) => transport.map_type(ty, TransportDirection::In, env.scope())?,
         None => "()".to_string(),
     };
-    let ret_out_ty = match &http_op.signature.return_type {
+    let ret_out_ty = match return_type {
         Some(ty) => transport.map_type(ty, TransportDirection::Out, env.scope())?,
         None => "()".to_string(),
     };
-    let ret_in_expr = match &http_op.signature.return_type {
-        Some(ty) => decode_expr("body", ty, env.scope())?,
-        None => "()".to_string(),
-    };
-    let ret_out_expr = match &http_op.signature.return_type {
-        Some(ty) => encode_expr("resp_value", ty, env.scope())?,
-        None => "()".to_string(),
-    };
-    let return_is_unit = http_op.signature.return_type.is_none();
+    let ret_in_expr = op_decode_expr(return_type, env)?;
+    let ret_out_expr = op_encode_expr(return_type, env)?;
+    let return_is_unit = return_type.is_none();
     if has_auth {
         let name = "xidl_auth".to_string();
         server_params.push(format!("{name}: {}", security.auth_ty));
@@ -167,9 +156,9 @@ pub(crate) fn render_attr_operation_from_http(
             xidl_parser::rest_hir::HttpResponseBodyShape::ReturnOnly { .. }
                 | xidl_parser::rest_hir::HttpResponseBodyShape::SingleValue { .. }
         ),
-        http_method: http_method_code(http_method_from_hir(http_op.meta.method)),
-        http_method_fn: http_method_fn(http_method_from_hir(http_op.meta.method)),
-        reqwest_method: reqwest_method_code(http_method_from_hir(http_op.meta.method)),
+        http_method: http_method_code(http_op.meta.method),
+        http_method_fn: http_method_fn(http_op.meta.method),
+        reqwest_method: reqwest_method_code(http_op.meta.method),
         paths: http_op
             .meta
             .routes
@@ -252,26 +241,4 @@ pub(crate) fn render_attr_operation_from_http(
         response_union: String::new(),
     }
     .with_computed_flags())
-}
-
-fn method_struct_prefix(interface_name: &str, method_name: &str) -> String {
-    use convert_case::{Case, Casing};
-
-    let interface = interface_name.strip_prefix("r#").unwrap_or(interface_name);
-    let method = method_name.strip_prefix("r#").unwrap_or(method_name);
-    format!(
-        "{}{}",
-        interface.to_case(Case::Pascal),
-        method.to_case(Case::Pascal)
-    )
-}
-
-fn param_source_code(source: ParamSource) -> String {
-    match source {
-        ParamSource::Query => "ParamSource::Query".to_string(),
-        ParamSource::Body => "ParamSource::Body".to_string(),
-        ParamSource::Path => "ParamSource::Path".to_string(),
-        ParamSource::Header => "ParamSource::Header".to_string(),
-        ParamSource::Cookie => "ParamSource::Cookie".to_string(),
-    }
 }

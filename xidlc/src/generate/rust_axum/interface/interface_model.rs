@@ -5,17 +5,6 @@ use serde::Serialize;
 use super::interface_method_flags::MethodFlags;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HttpMethod {
-    Get,
-    Post,
-    Put,
-    Patch,
-    Delete,
-    Head,
-    Options,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParamSource {
     Path,
     Query,

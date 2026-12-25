@@ -82,14 +82,14 @@ impl SourceBinding {
             }
             hir::AnnotationParams::Positional(_) => false,
             hir::AnnotationParams::Raw(raw) => {
-                let raw = crate::parser::raw::RawArguments::without_comments(raw);
+                let raw = crate::annotations::RawArguments::without_comments(raw);
                 if raw.trim().is_empty() {
                     return Ok(None);
                 }
-                let parts = crate::parser::raw::RawArguments::split(&raw, ',');
+                let parts = crate::annotations::RawArguments::split(&raw, ',');
                 parts.len() <= 1
                     && parts.first().is_none_or(|part| {
-                        let pair = crate::parser::raw::RawArguments::split(part, '=');
+                        let pair = crate::annotations::RawArguments::split(part, '=');
                         let value = match pair.as_slice() {
                             [value] | [_, value] => value.trim(),
                             _ => return false,
@@ -100,8 +100,8 @@ impl SourceBinding {
         };
         let normalized_params = match params {
             hir::AnnotationParams::Raw(raw) => {
-                let raw = crate::parser::raw::RawArguments::without_comments(raw);
-                let parts = crate::parser::raw::RawArguments::split(&raw, '=');
+                let raw = crate::annotations::RawArguments::without_comments(raw);
+                let parts = crate::annotations::RawArguments::split(&raw, '=');
                 let (key, value) = match parts.as_slice() {
                     [value] => ("value", *value),
                     [key, value] => (key.trim(), *value),

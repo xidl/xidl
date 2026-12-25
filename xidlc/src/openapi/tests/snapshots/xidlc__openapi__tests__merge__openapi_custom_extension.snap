@@ -1,5 +1,5 @@
 ---
-source: xidlc/src/openapi.rs
+source: xidlc/src/openapi/tests/merge.rs
 expression: api
 ---
 {
