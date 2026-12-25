@@ -1,13 +1,10 @@
-//! Unified compiler diagnostics and layered diagnostic pass traits.
+//! Unified compiler diagnostic data types and accumulator.
 
-mod syntax;
 #[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
-
-pub use syntax::SyntaxPass;
 
 /// Stable identifier of a compiler diagnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -175,27 +172,10 @@ impl DiagnosticBag {
         self.diagnostics
     }
 
-    /// Fails with the first error message if any errors were recorded.
-    pub fn check_errors(&self) -> crate::error::ParserResult<()> {
-        if let Some(first) = self
-            .diagnostics
+    /// Returns the first recorded diagnostic with [`Severity::Error`], if any.
+    pub fn first_error(&self) -> Option<&Diagnostic> {
+        self.diagnostics
             .iter()
             .find(|diagnostic| diagnostic.severity == Severity::Error)
-        {
-            return Err(crate::error::ParseError::Message(first.message.clone()));
-        }
-        Ok(())
     }
-}
-
-/// A read-only diagnostic pass over a parsed [`crate::typed_ast::Specification`].
-pub trait AstDiagnosticPass {
-    /// Inspects `ast` and appends findings into `bag`.
-    fn run(&self, ast: &crate::typed_ast::Specification, bag: &mut DiagnosticBag);
-}
-
-/// A read-only diagnostic pass over a lowered [`crate::hir::Specification`].
-pub trait HirDiagnosticPass {
-    /// Inspects `spec` and appends findings into `bag`.
-    fn run(&self, spec: &crate::hir::Specification, bag: &mut DiagnosticBag);
 }

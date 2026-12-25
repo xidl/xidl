@@ -1,3 +1,4 @@
+{% from "interface/type_macros.rs.j2" import auth_type, request_payload_ty %}
 {%- macro trait_return_ty(method) -%}
 {%- if method.trait_return_kind == "byte_stream" -%}
 xidl_rust_axum::stream::ByteStream
@@ -43,9 +44,10 @@ xidl_rust_axum::stream::SseStream<{{ method.response_ty }}{% if method.has_raise
             {% endif -%}
                 async fn {{ method.name }}(
                 &self{% if method.is_streaming %},
-                req: ::xidl_rust_axum::Request<{{ method.request_payload_ty }}>{% if method.handshake_params | length > 0 %},
+                req: ::xidl_rust_axum::Request<{{ request_payload_ty(method) }}>{% if method.handshake_params | length > 0 %},
                 {{ method.handshake_params | join(", ") }}{% endif %}{% else %}{% if method.server_params | length > 0 %},
-                {{ method.server_params | join(", ") }}{% endif %}{% if method.is_upgrade %},
+                {{ method.server_params | join(", ") }}{% endif %}{% if method.auth_kind != "none" %},
+                xidl_auth: {{ auth_type(method.auth_kind) }}{% endif %}{% if method.is_upgrade %},
                 upgrade: ::xidl_rust_axum::upgrade::Upgrade{% endif %}{% endif %}
                 ) -> {% if method.has_raises %}::std::result::Result<{{ trait_return_ty(method) }}, {{ method.error_ty }}>{% else %}::xidl_rust_axum::Result<{{ trait_return_ty(method) }}>{% endif %};
             {% endfor %}

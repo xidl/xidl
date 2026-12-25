@@ -5,12 +5,14 @@ use std::sync::{Arc, LazyLock};
 use dashmap::DashMap;
 use s2n_quic::client::Connect;
 use tokio::sync::{Mutex, mpsc};
+use tokio::task::{JoinHandle, JoinSet};
 
 use super::tls_config::{TransportUrl, io_other};
-use super::{Listener, Stream};
+use super::{Listener, Stream, loopback_peer_addr};
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
 
+const ACCEPT_CHANNEL_CAPACITY: usize = 128;
 const DEFAULT_CERT: &str = "cert.pem";
 const DEFAULT_KEY: &str = "key.pem";
 const DEFAULT_CA: &str = "cert.pem";
@@ -30,6 +32,10 @@ impl QuicConfig {
     fn addr(&self) -> std::io::Result<String> {
         let (host, port) = self.endpoint.host_port()?;
         Ok(format!("{host}:{port}"))
+    }
+
+    fn resolved_endpoint(&self, local_addr: SocketAddr) -> String {
+        self.endpoint.resolved_endpoint(local_addr)
     }
 
     fn cert_path(&self) -> String {
@@ -55,8 +61,9 @@ impl QuicConfig {
 
 /// QUIC transport listener backed by a background accept loop.
 pub struct QuicListener {
-    rx: Mutex<mpsc::UnboundedReceiver<(DynStream, SocketAddr)>>,
-    _accept_task: tokio::task::JoinHandle<()>,
+    endpoint: String,
+    rx: Mutex<mpsc::Receiver<(DynStream, SocketAddr)>>,
+    accept_task: JoinHandle<()>,
 }
 
 impl QuicListener {
@@ -66,40 +73,58 @@ impl QuicListener {
         let cert = cfg.cert_path();
         let key = cfg.key_path();
         let addr = cfg.addr()?;
-        let mut server = s2n_quic::Server::builder()
+        let server = s2n_quic::Server::builder()
             .with_tls((Path::new(&cert), Path::new(&key)))
             .map_err(io_other)?
             .with_io(addr.as_str())
             .map_err(io_other)?
             .start()
             .map_err(io_other)?;
+        let local_addr = server.local_addr()?;
+        let resolved_endpoint = cfg.resolved_endpoint(local_addr);
 
-        let (tx, rx) = mpsc::unbounded_channel::<(DynStream, SocketAddr)>();
-        let task = tokio::spawn(async move {
-            while let Some(mut connection) = server.accept().await {
-                let tx = tx.clone();
-                tokio::spawn(async move {
-                    let peer = connection
-                        .remote_addr()
-                        .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], 0)));
-                    while let Ok(Some(stream)) = connection.accept_bidirectional_stream().await {
-                        if tx.send((Box::new(stream), peer)).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
-        });
+        let (tx, rx) = mpsc::channel(ACCEPT_CHANNEL_CAPACITY);
+        let accept_task = tokio::spawn(Self::run_accept_loop(server, tx));
         Ok(Self {
+            endpoint: resolved_endpoint,
             rx: Mutex::new(rx),
-            _accept_task: task,
+            accept_task,
         })
+    }
+
+    async fn run_accept_loop(
+        mut server: s2n_quic::Server,
+        tx: mpsc::Sender<(DynStream, SocketAddr)>,
+    ) {
+        let mut connections = JoinSet::new();
+        loop {
+            tokio::select! {
+                accepted = server.accept() => {
+                    let Some(mut connection) = accepted else {
+                        break;
+                    };
+                    let tx = tx.clone();
+                    connections.spawn(async move {
+                        let peer = connection
+                            .remote_addr()
+                            .unwrap_or_else(|_| loopback_peer_addr());
+                        while let Ok(Some(stream)) = connection.accept_bidirectional_stream().await {
+                            if tx.send((Box::new(stream) as DynStream, peer)).await.is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+                Some(_) = connections.join_next(), if !connections.is_empty() => {}
+                _ = tx.closed() => break,
+            }
+        }
     }
 }
 
 impl Drop for QuicListener {
     fn drop(&mut self) {
-        self._accept_task.abort();
+        self.accept_task.abort();
     }
 }
 
@@ -110,6 +135,10 @@ impl Listener for QuicListener {
         rx.recv().await.ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::BrokenPipe, "quic listener closed")
         })
+    }
+
+    fn endpoint(&self) -> Option<String> {
+        Some(self.endpoint.clone())
     }
 }
 
@@ -135,14 +164,14 @@ pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
     // streams. A dead connection is evicted so a later call reconnects.
     let cached_connection = CONNECTIONS.get(&key).map(|entry| Arc::clone(entry.value()));
     if let Some(cached) = cached_connection {
-        let mut connection = cached.connection.lock().await;
-        match connection.open_bidirectional_stream().await {
-            Ok(stream) => return Ok(Box::new(stream)),
-            Err(_) => {
-                drop(connection);
-                CONNECTIONS.remove_if(&key, |_, existing| Arc::ptr_eq(existing, &cached));
-            }
+        let opened = {
+            let mut connection = cached.connection.lock().await;
+            connection.open_bidirectional_stream().await
+        };
+        if let Ok(stream) = opened {
+            return Ok(Box::new(stream));
         }
+        CONNECTIONS.remove_if(&key, |_, existing| Arc::ptr_eq(existing, &cached));
     }
 
     // Serialize concurrent first-time connects to the same endpoint.
@@ -174,15 +203,15 @@ pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
         .map_err(io_other)?;
     let connect = Connect::new(cfg.addr()?.parse::<SocketAddr>().map_err(io_other)?)
         .with_server_name(cfg.server_name());
-    let connection = client.connect(connect).await.map_err(io_other)?;
-
+    let mut connection = client.connect(connect).await.map_err(io_other)?;
+    let stream = connection
+        .open_bidirectional_stream()
+        .await
+        .map_err(io_other)?;
     let shared = Arc::new(QuicClientConnection {
         _client: client,
         connection: Mutex::new(connection),
     });
-    let mut guard = shared.connection.lock().await;
-    let stream = guard.open_bidirectional_stream().await.map_err(io_other)?;
-    drop(guard);
     CONNECTIONS.insert(key, shared);
     Ok(Box::new(stream))
 }

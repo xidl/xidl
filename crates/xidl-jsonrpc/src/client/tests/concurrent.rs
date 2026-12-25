@@ -37,13 +37,13 @@ async fn concurrent_client_multiplexes_calls_and_notifications() {
         .unwrap();
     server.await.unwrap();
 
-    for _ in 0..16 {
-        if client.closed.load(std::sync::atomic::Ordering::Acquire) {
-            break;
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !client.is_closed() {
+            tokio::task::yield_now().await;
         }
-        tokio::task::yield_now().await;
-    }
-    assert!(client.closed.load(std::sync::atomic::Ordering::Acquire));
+    })
+    .await
+    .expect("client must observe stream close");
     assert!(matches!(
         client
             .call::<_, serde_json::Value>("after-close", json!({}))
@@ -68,7 +68,10 @@ async fn concurrent_client_msgpack_roundtrips_a_call() {
             .await
             .unwrap()
             .expect("server must receive the msgpack request");
-        assert!(request.get("method").is_some());
+        assert_eq!(
+            request,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "sum", "params": {"a": 1}})
+        );
         crate::codec::Codec::Msgpack
             .write(
                 &mut server_write,
@@ -107,7 +110,7 @@ async fn concurrent_client_call_write_failure_marks_closed_and_fails_pending() {
     fail_writes.store(true, Ordering::Release);
     let result = client.call::<_, serde_json::Value>("mul", json!({})).await;
     assert!(matches!(result, Err(Error::Io(_))));
-    assert!(client.closed.load(Ordering::Acquire));
+    assert!(client.is_closed());
 
     let call1_result = call1.await.unwrap();
     assert!(matches!(
@@ -205,13 +208,11 @@ async fn concurrent_client_notify_write_failure_marks_closed() {
         .unwrap();
 
     fail_writes.store(true, Ordering::Release);
-    assert!(
-        client
-            .notify("notice", json!({"ready": false}))
-            .await
-            .is_err()
-    );
-    assert!(client.closed.load(Ordering::Acquire));
+    assert!(matches!(
+        client.notify("notice", json!({"ready": false})).await,
+        Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::BrokenPipe
+    ));
+    assert!(client.is_closed());
 }
 
 #[tokio::test]
@@ -247,10 +248,12 @@ async fn concurrent_client_routes_batch_responses_and_ignores_unmatched_entries(
 async fn concurrent_client_times_out_when_response_never_arrives() {
     let (client_side, server_side) = duplex(1024);
     let (server_read, _server_write) = tokio::io::split(server_side);
+    let (seen_tx, seen_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
         let mut line = Vec::new();
         let mut server_read = BufReader::new(server_read);
         server_read.read_until(b'\n', &mut line).await.unwrap();
+        let _ = seen_tx.send(());
         std::future::pending::<()>().await;
     });
 
@@ -261,7 +264,7 @@ async fn concurrent_client_times_out_when_response_never_arrives() {
             .call::<_, serde_json::Value>("sum", json!({}))
             .await
     });
-    tokio::task::yield_now().await;
+    seen_rx.await.expect("request must reach server");
     tokio::task::yield_now().await;
     tokio::time::advance(std::time::Duration::from_secs(31)).await;
 

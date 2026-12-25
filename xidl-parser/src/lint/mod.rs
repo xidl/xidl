@@ -7,7 +7,7 @@ mod arguments;
 mod check;
 mod walk;
 
-use crate::diagnostic::{AstDiagnosticPass, DiagnosticBag};
+use crate::diagnostic::DiagnosticBag;
 
 pub use crate::annotations::{
     AnnotationDefinition, AnnotationKind, ArgumentShape, BUILTIN_ANNOTATIONS, Site,
@@ -33,6 +33,11 @@ impl AnnotationLintPass {
         }
     }
 
+    /// Inspects `ast` and appends annotation diagnostics into `bag`.
+    pub fn run(&self, ast: &crate::typed_ast::Specification, bag: &mut DiagnosticBag) {
+        Self::check(self.selected.as_slice(), ast, bag);
+    }
+
     pub(crate) fn check(
         kinds: &[AnnotationKind],
         ast: &crate::typed_ast::Specification,
@@ -44,12 +49,6 @@ impl AnnotationLintPass {
         }
         checker.definitions(&ast.0);
         bag.extend(checker.finish());
-    }
-}
-
-impl AstDiagnosticPass for AnnotationLintPass {
-    fn run(&self, ast: &crate::typed_ast::Specification, bag: &mut DiagnosticBag) {
-        Self::check(self.selected.as_slice(), ast, bag);
     }
 }
 

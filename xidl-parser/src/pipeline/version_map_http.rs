@@ -90,7 +90,7 @@ fn operation_descriptor(operation: &HttpOperation) -> BTreeMap<String, Value> {
     descriptor([
         (
             "method",
-            Value::String(method_name(operation.meta.method).to_string()),
+            Value::String(operation.meta.method.as_lower_str().to_string()),
         ),
         (
             "route",
@@ -318,18 +318,6 @@ fn param_kind(kind: HttpParamKind) -> &'static str {
         HttpParamKind::Header => "header",
         HttpParamKind::Cookie => "cookie",
         HttpParamKind::Body => "body",
-    }
-}
-
-fn method_name(method: rest_hir::HttpMethod) -> &'static str {
-    match method {
-        rest_hir::HttpMethod::Get => "get",
-        rest_hir::HttpMethod::Post => "post",
-        rest_hir::HttpMethod::Put => "put",
-        rest_hir::HttpMethod::Patch => "patch",
-        rest_hir::HttpMethod::Delete => "delete",
-        rest_hir::HttpMethod::Head => "head",
-        rest_hir::HttpMethod::Options => "options",
     }
 }
 

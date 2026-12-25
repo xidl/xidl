@@ -3,8 +3,10 @@
 //! This module owns annotation metadata only. It MUST NOT depend on `lint`,
 //! `diagnostic`, `typed_ast`, `hir`, or `parser`.
 
+mod deprecated;
 mod raw;
 
+pub(crate) use deprecated::DeprecatedTimestamp;
 pub(crate) use raw::RawArguments;
 
 /// Declaration category used by annotation completion and placement checks.
@@ -269,11 +271,20 @@ impl AnnotationKind {
         matches!(self, Self::Version | Self::Added | Self::Removed)
     }
 
+    /// Whether this annotation selects a streaming direction shared across protocols.
+    pub fn is_stream(self) -> bool {
+        matches!(
+            self,
+            Self::ServerStream | Self::ClientStream | Self::BidiStream
+        )
+    }
+
     /// Whether this annotation participates in HTTP/REST projection.
     pub fn is_http(self) -> bool {
         matches!(
             self,
             Self::Http
+                | Self::Webhooks
                 | Self::Get
                 | Self::Post
                 | Self::Put
@@ -286,16 +297,12 @@ impl AnnotationKind {
                 | Self::Header
                 | Self::Cookie
                 | Self::Body
-                | Self::Flatten
                 | Self::HttpBasic
                 | Self::HttpBearer
                 | Self::ApiKey
                 | Self::NoSecurity
                 | Self::Request
                 | Self::Response
-                | Self::ServerStream
-                | Self::ClientStream
-                | Self::BidiStream
                 | Self::StreamCodec
                 | Self::Upgrade
                 | Self::Cors

@@ -58,7 +58,7 @@
                                 Ok({{ method.ret_in_expr }})
                             {% elif not method.response_struct and method.return_is_unit and method.response_body_params | length == 1 and method.response_header_params | length == 0 and method.response_cookie_params | length == 0 %}
                                 let body: {{ method.response_body_params[0].in_ty }} = xidl_rust_axum::DeserializeFactory::new("{{ method.response_content_type }}").from_slice(&body)?;
-                                Ok({{ method.response_body_params[0].in_expr | replace(method.response_body_params[0].name, "body") }})
+                                Ok({{ method.response_body_params[0].body_in_expr }})
                             {% else %}
                                 xidl_rust_axum::DeserializeFactory::new("{{ method.response_content_type }}").from_slice(&body).map_err(Into::into)
                             {% endif %}

@@ -1,8 +1,11 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "transport-tcp")]
 use tokio::net::TcpStream;
 use xidl_jsonrpc::Client;
 use xidl_jsonrpc::Error;
 use xidl_jsonrpc::Handler;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 struct EchoHandler;
 
@@ -31,38 +34,37 @@ where
         .await
 }
 
-#[cfg(any(feature = "transport-tcp", feature = "transport-ipc"))]
-async fn connect_with_retry(
-    endpoint: &str,
-) -> std::io::Result<Box<dyn xidl_jsonrpc::transport::Stream + Unpin + Send + 'static>> {
-    let mut last_err = None;
-    for _ in 0..50 {
-        match xidl_jsonrpc::connect(endpoint).await {
-            Ok(stream) => return Ok(stream),
-            Err(err) => {
-                last_err = Some(err);
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
+fn random_endpoint(prefix: &str) -> String {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{}-{id}", std::process::id())
+}
+
+#[cfg(all(feature = "transport-ipc", unix))]
+struct TempIpcPath {
+    path: std::path::PathBuf,
+}
+
+#[cfg(all(feature = "transport-ipc", unix))]
+impl TempIpcPath {
+    fn new(prefix: &str) -> Self {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("xj-{prefix}-{}-{id}.sock", std::process::id()));
+        Self { path }
+    }
+
+    fn endpoint(&self) -> String {
+        format!("ipc://{}", self.path.display())
+    }
+}
+
+#[cfg(all(feature = "transport-ipc", unix))]
+impl Drop for TempIpcPath {
+    fn drop(&mut self) {
+        if std::fs::remove_file(&self.path).is_err() {
+            let _ = std::fs::remove_dir_all(&self.path);
         }
     }
-    Err(last_err.unwrap_or_else(|| {
-        std::io::Error::other(format!("failed to connect endpoint: {endpoint}"))
-    }))
-}
-
-fn random_endpoint(prefix: &str) -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system time before epoch")
-        .as_nanos();
-    format!("{prefix}-{nanos}")
-}
-
-#[cfg(all(feature = "transport-tcp", unix))]
-fn random_ipc_uri(prefix: &str) -> String {
-    let path =
-        std::path::Path::new("/tmp").join(format!("xj-{prefix}-{}.sock", random_endpoint("ipc")));
-    format!("ipc://{}", path.display())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -76,13 +78,12 @@ async fn serve_on_inproc_uri() {
             .await
     });
 
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
     let stream = xidl_jsonrpc::connect_inproc(&endpoint).expect("connect inproc");
     let result = call_echo_over_stream(stream).await.expect("rpc call");
     assert_eq!(result, "ok");
 
     task.abort();
+    let _ = task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -102,39 +103,32 @@ async fn build_on_inproc_exposes_endpoint() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(all(feature = "transport-ipc", unix))]
 async fn serve_on_ipc_uri() {
-    let uri = random_ipc_uri("serve-on-ipc");
-    let connect_uri = uri.clone();
-    let task = tokio::spawn(async move {
-        xidl_jsonrpc::Server::builder()
-            .with_service(EchoHandler)
-            .serve_on(&uri)
-            .await
-    });
-
-    let stream = match connect_with_retry(&connect_uri).await {
-        Ok(stream) => stream,
-        Err(err) => {
-            if task.is_finished() {
-                let result = task.await.expect("join ipc server task");
-                if matches!(
-                    &result,
-                    Err(Error::Io(io_err)) if io_err.kind() == std::io::ErrorKind::PermissionDenied
-                ) {
-                    return;
-                }
-                panic!("connect ipc failed: {err}; server result: {result:?}");
-            }
-            panic!("connect ipc: {err}");
-        }
+    let ipc = TempIpcPath::new("serve-on-ipc");
+    let uri = ipc.endpoint();
+    let server = match xidl_jsonrpc::Server::builder()
+        .with_service(EchoHandler)
+        .build_on(&uri)
+        .await
+    {
+        Ok(server) => server,
+        Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::PermissionDenied => return,
+        Err(err) => panic!("build ipc server: {err}"),
     };
+    let connect_uri = server.endpoint().expect("ipc endpoint").to_string();
+    let task = tokio::spawn(async move { server.serve().await });
+
+    let stream = xidl_jsonrpc::connect(&connect_uri)
+        .await
+        .expect("connect ipc");
     let result = call_echo_over_stream(stream).await.expect("rpc call");
     assert_eq!(result, "ok");
 
     task.abort();
+    let _ = task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg(all(feature = "transport-tcp", windows))]
+#[cfg(all(feature = "transport-ipc", windows))]
 async fn ipc_uri_is_unsupported() {
     let endpoint = "ipc://xidl-jsonrpc-unsupported";
     let err = xidl_jsonrpc::Server::builder()
@@ -161,8 +155,6 @@ async fn inproc_connect_before_bind() {
 
     let call_task = tokio::spawn(async move { call_echo_over_stream(stream).await });
 
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
     let uri = format!("inproc://{endpoint}");
     let server_task = tokio::spawn(async move {
         xidl_jsonrpc::Server::builder()
@@ -179,34 +171,33 @@ async fn inproc_connect_before_bind() {
     assert_eq!(result, "ok");
 
     server_task.abort();
+    let _ = server_task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(feature = "transport-tcp")]
 async fn serve_on_tcp_uri() {
-    let probe = match std::net::TcpListener::bind("127.0.0.1:0") {
-        Ok(probe) => probe,
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return,
-        Err(err) => panic!("bind probe: {err}"),
+    let server = match xidl_jsonrpc::Server::builder()
+        .with_service(EchoHandler)
+        .build_on("tcp://127.0.0.1:0")
+        .await
+    {
+        Ok(server) => server,
+        Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::PermissionDenied => return,
+        Err(err) => panic!("build tcp server: {err}"),
     };
-    let addr = probe.local_addr().expect("probe addr");
-    drop(probe);
-
-    let uri = format!("tcp://{addr}");
-    let task = tokio::spawn(async move {
-        xidl_jsonrpc::Server::builder()
-            .with_service(EchoHandler)
-            .serve_on(&uri)
-            .await
-    });
-
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let endpoint = server.endpoint().expect("tcp endpoint").to_string();
+    let addr = endpoint
+        .strip_prefix("tcp://")
+        .expect("resolved tcp endpoint prefix");
+    let task = tokio::spawn(async move { server.serve().await });
 
     let stream = TcpStream::connect(addr).await.expect("connect tcp");
     let result = call_echo_over_stream(stream).await.expect("rpc call");
     assert_eq!(result, "ok");
 
     task.abort();
+    let _ = task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -229,43 +220,39 @@ async fn build_tcp_zero_exposes_bound_endpoint() {
 
     let connect_endpoint = endpoint.clone();
     let task = tokio::spawn(async move { server.serve().await });
-    let stream = connect_with_retry(&connect_endpoint)
+    let stream = xidl_jsonrpc::connect(&connect_endpoint)
         .await
         .expect("connect tcp");
     let result = call_echo_over_stream(stream).await.expect("rpc call");
     assert_eq!(result, "ok");
+
     task.abort();
+    let _ = task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(feature = "transport-websocket")]
 async fn serve_on_websocket_uri() {
-    let probe = match std::net::TcpListener::bind("127.0.0.1:0") {
-        Ok(probe) => probe,
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return,
-        Err(err) => panic!("bind probe: {err}"),
+    let server = match xidl_jsonrpc::Server::builder()
+        .with_service(EchoHandler)
+        .build_on("ws://127.0.0.1:0/rpc")
+        .await
+    {
+        Ok(server) => server,
+        Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::PermissionDenied => return,
+        Err(err) => panic!("build websocket server: {err}"),
     };
-    let addr = probe.local_addr().expect("probe addr");
-    drop(probe);
+    let endpoint = server.endpoint().expect("websocket endpoint").to_string();
+    let task = tokio::spawn(async move { server.serve().await });
 
-    let uri = format!("ws://{addr}/rpc");
-    let serve_uri = uri.clone();
-    let task = tokio::spawn(async move {
-        xidl_jsonrpc::Server::builder()
-            .with_service(EchoHandler)
-            .serve_on(&serve_uri)
-            .await
-    });
-
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
-    let stream = xidl_jsonrpc::connect(&uri)
+    let stream = xidl_jsonrpc::connect(&endpoint)
         .await
         .expect("connect websocket");
     let result = call_echo_over_stream(stream).await.expect("rpc call");
     assert_eq!(result, "ok");
 
     task.abort();
+    let _ = task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -35,18 +35,22 @@ fn project_helpers_cover_request_response_and_interface_collection() {
         ])),
         raises: None,
     };
+    let params = op.parameter.as_ref().unwrap().0.as_slice();
+    let req_names: Vec<_> = request_fields(params).into_iter().map(|f| f.name).collect();
+    assert_eq!(req_names, ["id", "both"]);
+    let resp_fields: Vec<_> = response_fields(&op, params)
+        .into_iter()
+        .map(|f| (f.name, f.source))
+        .collect();
     assert_eq!(
-        request_fields(op.parameter.as_ref().unwrap().0.as_slice()).len(),
-        2
+        resp_fields,
+        [
+            ("return".to_string(), JsonRpcFieldSource::Return),
+            ("etag".to_string(), JsonRpcFieldSource::Param),
+            ("both".to_string(), JsonRpcFieldSource::Param),
+        ]
     );
-    assert_eq!(
-        response_fields(&op, op.parameter.as_ref().unwrap().0.as_slice()).len(),
-        3
-    );
-    assert_eq!(
-        response_kind(&op, op.parameter.as_ref().unwrap().0.as_slice()),
-        JsonRpcResponseKind::MultiOutput
-    );
+    assert_eq!(response_kind(&op, params), JsonRpcResponseKind::MultiOutput);
 
     let interface = InterfaceDcl {
         annotations: Vec::new(),
@@ -75,4 +79,23 @@ fn project_helpers_cover_request_response_and_interface_collection() {
     let projected = project_interface(&forward, &["api".to_string()]).expect("forward");
     assert_eq!(projected.ident, "ForwardOnly");
     assert!(projected.methods.is_empty());
+}
+
+#[test]
+fn project_extracts_document_metadata_and_deserializes_legacy_json() {
+    let spec = Specification(vec![
+        crate::hir::Definition::Pragma(crate::hir::Pragma::XidlcPackage("demo.rpc".to_string())),
+        crate::hir::Definition::Pragma(crate::hir::Pragma::XidlcVersion("= \"1.2.0\"".to_string())),
+    ]);
+    let doc = project(&spec).expect("project document metadata");
+    assert_eq!(doc.document.package.as_deref(), Some("demo.rpc"));
+    assert_eq!(doc.document.version.as_deref(), Some("1.2.0"));
+
+    let legacy = serde_json::json!({
+        "spec": [],
+        "interfaces": []
+    });
+    let restored: JsonRpcHirDocument =
+        serde_json::from_value(legacy).expect("legacy json without document field");
+    assert_eq!(restored.document, JsonRpcDocumentMeta::default());
 }

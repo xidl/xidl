@@ -1,7 +1,8 @@
 #[cfg(test)]
 mod test;
 
-use crate::{Error, FrameKind};
+use crate::Error;
+use crate::transport::FrameKind;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 #[cfg(feature = "msgpack")]
@@ -31,17 +32,28 @@ impl Codec {
         }
     }
 
+    /// Encodes `value` into a framed byte buffer without performing I/O.
+    pub(crate) fn encode<T>(self, value: &T) -> Result<Vec<u8>, Error>
+    where
+        T: Serialize,
+    {
+        match self {
+            Self::Json => encode_json_line(value),
+            #[cfg(feature = "msgpack")]
+            Self::Msgpack => encode_msgpack_frame(value),
+        }
+    }
+
     /// Writes `value` to `writer` using this codec's framing.
     pub(crate) async fn write<W, T>(self, writer: &mut W, value: &T) -> Result<(), Error>
     where
         W: AsyncWrite + Unpin,
         T: Serialize,
     {
-        match self {
-            Self::Json => write_json_line(writer, value).await,
-            #[cfg(feature = "msgpack")]
-            Self::Msgpack => write_msgpack_frame(writer, value).await,
-        }
+        let frame = self.encode(value)?;
+        writer.write_all(&frame).await?;
+        writer.flush().await?;
+        Ok(())
     }
 
     /// Reads the next value from `reader`, returning `None` on a clean EOF.
@@ -58,16 +70,13 @@ impl Codec {
     }
 }
 
-async fn write_json_line<W, T>(writer: &mut W, value: &T) -> Result<(), Error>
+fn encode_json_line<T>(value: &T) -> Result<Vec<u8>, Error>
 where
-    W: AsyncWrite + Unpin,
     T: Serialize,
 {
-    let payload = serde_json::to_string(value)?;
-    writer.write_all(payload.as_bytes()).await?;
-    writer.write_all(b"\n").await?;
-    writer.flush().await?;
-    Ok(())
+    let mut payload = serde_json::to_vec(value)?;
+    payload.push(b'\n');
+    Ok(payload)
 }
 
 async fn read_json_line<R, T>(reader: &mut R) -> Result<Option<T>, Error>
@@ -162,22 +171,19 @@ where
 }
 
 #[cfg(feature = "msgpack")]
-async fn write_msgpack_frame<W, T>(writer: &mut W, value: &T) -> Result<(), Error>
+fn encode_msgpack_frame<T>(value: &T) -> Result<Vec<u8>, Error>
 where
-    W: AsyncWrite + Unpin,
     T: Serialize,
 {
     let mut payload = Vec::new();
     let mut serializer = rmp_serde::Serializer::new(&mut payload).with_struct_map();
-    value
-        .serialize(&mut serializer)
-        .map_err(|err| Error::Msgpack(err.to_string()))?;
+    value.serialize(&mut serializer)?;
     let len = u32::try_from(payload.len())
         .map_err(|_| Error::Protocol("msgpack frame exceeds u32 length"))?;
-    writer.write_all(&len.to_be_bytes()).await?;
-    writer.write_all(&payload).await?;
-    writer.flush().await?;
-    Ok(())
+    let mut frame = Vec::with_capacity(4 + payload.len());
+    frame.extend_from_slice(&len.to_be_bytes());
+    frame.extend_from_slice(&payload);
+    Ok(frame)
 }
 
 #[cfg(feature = "msgpack")]
@@ -205,7 +211,7 @@ where
     }
     let mut payload = vec![0_u8; payload_len];
     reader.read_exact(&mut payload).await?;
-    let value = rmp_serde::from_slice(&payload).map_err(|err| Error::Msgpack(err.to_string()))?;
+    let value = rmp_serde::from_slice(&payload)?;
     Ok(Some(value))
 }
 

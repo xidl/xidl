@@ -1,4 +1,4 @@
-#![cfg(all(feature = "client", feature = "server"))]
+#![cfg(all(feature = "client", feature = "server", feature = "stream"))]
 
 use axum::body::{self, Body};
 use futures_util::{StreamExt, stream};

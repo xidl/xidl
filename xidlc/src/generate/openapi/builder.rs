@@ -1,4 +1,5 @@
 use super::context::OpenApiContext;
+use super::naming::method_to_openapi;
 use super::operation::MethodInfo;
 use super::scope::ReferenceStyle;
 use crate::openapi::header::Header;
@@ -62,7 +63,7 @@ impl OpenApiContext {
         self.add_default_error(&mut responses, "500", "Internal Server Error");
 
         PathItem::new(
-            method.http_method.clone(),
+            method_to_openapi(method.http_method),
             build_operation(method, responses),
         )
     }

@@ -1,3 +1,4 @@
+#[cfg(any(feature = "ws-client", feature = "router"))]
 mod bidi;
 mod bytes;
 mod lifecycle;
@@ -5,23 +6,21 @@ mod ndjson;
 mod sse;
 mod writer;
 
-pub use bidi::BidiClientStream;
+#[cfg(feature = "ws-client")]
+pub use bidi::{BidiClientStream, open_bidi_client, open_bidi_client_with_headers};
 #[cfg(feature = "router")]
-pub use bidi::BidiServerStream;
-#[cfg(feature = "router")]
-pub use bidi::open_bidi_server;
-pub use bidi::{open_bidi_client, open_bidi_client_with_headers};
+pub use bidi::{BidiServerStream, open_bidi_server};
 #[cfg(feature = "client")]
 pub use bytes::open_byte_stream;
 pub use bytes::{ByteReader, boxed_bytes};
 #[cfg(feature = "router")]
 pub use bytes::{byte_stream_response, decode_bytes_body};
 pub use lifecycle::{StreamError, StreamException, StreamFailure, StreamOutcome};
-pub use ndjson::boxed_ndjson;
 #[cfg(feature = "router")]
 pub use ndjson::decode_ndjson_body;
 #[cfg(feature = "client")]
 pub use ndjson::encode_ndjson_body;
+pub use ndjson::{boxed_ndjson, decode_ndjson_reader};
 #[cfg(feature = "client")]
 pub use sse::open_sse;
 #[cfg(feature = "router")]
@@ -31,8 +30,6 @@ pub use writer::ClientStreamWriter;
 
 use crate::Result;
 use futures_util::Stream;
-#[cfg(test)]
-use ndjson::decode_ndjson_reader;
 #[cfg(all(test, feature = "client"))]
 use sse::{SseDecodeState, StreamAction};
 use std::pin::Pin;
@@ -53,6 +50,7 @@ pub type NdjsonSendStream<T> = Pin<Box<dyn Stream<Item = Result<T>> + Send + 'st
 /// Alias for a client-stream writer.
 pub type Writer<T, R, E = crate::Error> = ClientStreamWriter<T, R, E>;
 /// Alias for a bidirectional client stream.
+#[cfg(feature = "ws-client")]
 pub type ReaderWriter<TIn, TOut> = BidiClientStream<TIn, TOut>;
 
 #[cfg(test)]

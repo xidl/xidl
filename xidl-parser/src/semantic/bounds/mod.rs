@@ -2,7 +2,7 @@
 
 use super::constants::{IntegerConstants, IntegerImports};
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
-use crate::error::ParserResult;
+use crate::error::{ParseError, ParserResult};
 use crate::hir;
 
 /// Normalizes scalar contracts, array sizes and collection lengths in shared HIR.
@@ -23,7 +23,7 @@ impl ContractBounds<'_> {
             bag: &mut bag,
         };
         dimensions.definitions(&mut spec.0, &[]);
-        bag.check_errors()
+        ParseError::check_diagnostics(&bag)
     }
 
     /// Collects invalid field constraints and collection bounds into `bag`.

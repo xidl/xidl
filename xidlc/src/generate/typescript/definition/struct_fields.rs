@@ -1,17 +1,16 @@
 use super::annotations::ts_doc_lines;
 use crate::error::IdlcResult;
+use crate::generate::utils::declarator_name;
 use xidl_parser::hir;
 use xidl_parser::hir::has_annotation;
 
 use super::contexts::{TsType, XjsonMeta, ZodSchema};
-use super::names::{declarator_name, ts_prop_name};
+use super::names::ts_prop_name;
 use super::type_expr::{ts_type_for_decl, zod_schema_for_decl};
-use super::type_target::TypeRefTarget;
 
 pub(crate) fn struct_fields(
     members: &[hir::Member],
     container_annotations: &[hir::Annotation],
-    module_path: &[String],
 ) -> IdlcResult<Vec<FieldDecl>> {
     let mut fields = Vec::new();
     for member in members {
@@ -19,12 +18,7 @@ pub(crate) fn struct_fields(
             continue;
         }
         let doc = ts_doc_lines(&member.annotations)?;
-        for mut field in FieldDecl::project(
-            member,
-            container_annotations,
-            module_path,
-            TypeRefTarget::Types,
-        ) {
+        for mut field in FieldDecl::project(member, container_annotations) {
             field.doc = doc.clone();
             fields.push(field);
         }
@@ -36,8 +30,6 @@ impl FieldDecl {
     pub(super) fn project<'a>(
         member: &'a hir::Member,
         container_annotations: &'a [hir::Annotation],
-        module_path: &'a [String],
-        target: TypeRefTarget,
     ) -> impl Iterator<Item = Self> + 'a {
         member.ident.iter().map(move |decl| {
             let raw_name = declarator_name(decl);
@@ -69,8 +61,8 @@ impl FieldDecl {
 
             Self {
                 prop,
-                ty: ts_type_for_decl(&member.ty, decl, module_path, target),
-                schema: zod_schema_for_decl(&member.ty, decl, module_path),
+                ty: ts_type_for_decl(&member.ty, decl),
+                schema: zod_schema_for_decl(&member.ty, decl),
                 optional: member.is_optional(),
                 xjson_meta,
                 doc: Vec::new(),

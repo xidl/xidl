@@ -1,19 +1,16 @@
 use super::super::model::{
     MethodModel, PathParamContext, RequestPayloadEntry, TsRaisesContext, TsRepresentationContext,
 };
+use super::super::types::{ParamDeclContext, RestNames, RestTsType, RestZodSchema};
 use super::helpers::{
     build_client_params, build_response_body_mode, build_response_fields,
-    build_response_value_params, build_server_stream_ty, build_value_params, http_method_name,
-    only_direct_return, security_contexts, validate_stream_support,
+    build_response_value_params, build_server_stream_ty, build_value_params, only_direct_return,
+    security_contexts, validate_stream_support,
 };
 use crate::error::IdlcResult;
-use crate::generate::typescript::definition::TypeRefTarget;
-use crate::generate::typescript::definition::contexts::{ParamDeclContext, TsType, ZodSchema};
-use crate::generate::typescript::definition::names::{method_struct_prefix, scoped_name, ts_ident};
-use crate::generate::typescript::definition::type_expr::{
-    ts_type_for_type_spec, zod_coerced_schema_for_type_spec_with_prefix,
-    zod_schema_for_type_spec_with_prefix,
-};
+use crate::generate::typescript::definition::annotations::DeprecatedJsDoc;
+use crate::generate::typescript::definition::contexts::TsType;
+use crate::generate::typescript::definition::names::{ts_ident, ts_prop_name};
 use crate::generate::utils::doc::js_doc_lines;
 use xidl_parser::hir;
 use xidl_parser::rest_hir::{
@@ -42,15 +39,13 @@ impl MethodModel {
         }: OperationModelInput<'_>,
     ) -> IdlcResult<MethodModel> {
         validate_stream_support(op)?;
-        let prefix = method_struct_prefix(interface_name, &op.meta.name);
+        let prefix = RestNames::method_struct_prefix(interface_name, &op.meta.name);
         let is_websocket = matches!(op.meta.stream.kind, Some(HttpStreamKind::Bidi));
         let websocket_subprotocol = op
             .meta
             .websocket
             .as_ref()
             .and_then(|cfg| cfg.subprotocol.clone());
-        let stream_in_name = format!("{prefix}Request");
-        let stream_out_name = format!("{prefix}Response");
 
         // A lone `sequence<octet>` body is raw bytes: it carries no schema and
         // surfaces to clients as `Uint8Array`.
@@ -69,34 +64,32 @@ impl MethodModel {
                 )
             })
             .map(|p| ParamDeclContext {
-                prop: crate::generate::typescript::definition::names::ts_prop_name(&p.name),
+                prop: ts_prop_name(&p.name),
                 // The iface file is separate from the model file, so model types are
                 // referenced through the `types` namespace import.
                 ty: if byte_body_param == Some(p.name.as_str()) {
                     TsType::Primitive("Uint8Array".into())
                 } else {
-                    ts_type_for_type_spec(&p.ty, module_path, TypeRefTarget::Client)
+                    RestNames::client_ts_type(&p.ty, module_path)
                 },
                 schema: if byte_body_param == Some(p.name.as_str()) {
-                    ZodSchema::ByteBuffer {
-                        maximum: match text_aliases.expand(&p.ty, module_path) {
-                            hir::TypeSpec::SequenceType(sequence) => sequence
-                                .len
-                                .as_ref()
-                                .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
-                            _ => None,
-                        },
-                    }
+                    RestZodSchema::byte_buffer(match text_aliases.expand(&p.ty, module_path) {
+                        hir::TypeSpec::SequenceType(sequence) => sequence
+                            .len
+                            .as_ref()
+                            .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
+                        _ => None,
+                    })
                 } else if let Some(ty) = text_inputs.get(p.name.as_str()) {
                     let ty = text_aliases.expand(ty, module_path);
-                    zod_coerced_schema_for_type_spec_with_prefix(&ty, module_path, Some("models"))
+                    RestZodSchema::coerced(&ty, module_path, "models")
                 } else {
-                    zod_schema_for_type_spec_with_prefix(&p.ty, module_path, Some("models"))
+                    RestZodSchema::strict(&p.ty, module_path, "models")
                 },
                 optional: p.is_optional,
                 doc: js_doc_lines(p.doc.as_deref())
                     .into_iter()
-                    .chain(p.deprecated.iter().map(|info| info.tag()))
+                    .chain(p.deprecated.iter().map(DeprecatedJsDoc::jsdoc_tag))
                     .collect(),
             })
             .collect::<Vec<_>>();
@@ -107,16 +100,13 @@ impl MethodModel {
             .then(|| format!("{prefix}Response"));
         let request_schema_ref = request_name
             .as_ref()
-            .map(|name| scoped_name(module_path, name));
+            .map(|name| RestNames::scoped_name(module_path, name));
         let response_schema_ref = response_name
             .as_ref()
-            .map(|name| scoped_name(module_path, name))
+            .map(|name| RestNames::scoped_name(module_path, name))
             .or_else(|| match op.signature.return_type.as_ref()? {
                 hir::TypeSpec::ScopedName(scoped) => {
-                    let parts = crate::generate::typescript::definition::names::scoped_name_parts(
-                        scoped,
-                        module_path,
-                    );
+                    let parts = RestNames::scoped_name_parts(scoped, module_path);
                     Some(format!("models.{}", parts.join(".")))
                 }
                 _ => None,
@@ -131,26 +121,29 @@ impl MethodModel {
         );
 
         let mut return_ty = if let Some(wrapper) = &union_wrapper {
-            wrapper.clone()
+            RestTsType::base(wrapper.clone())
         } else {
             response_name
                 .as_ref()
                 .map(|name| {
-                    TsType::ScopedName(format!("ifaceTypes.{}", scoped_name(module_path, name)))
+                    RestTsType::base(TsType::ScopedName(format!(
+                        "ifaceTypes.{}",
+                        RestNames::scoped_name(module_path, name)
+                    )))
                 })
                 .or_else(|| {
                     op.signature
                         .return_type
                         .as_ref()
-                        .map(|ty| ts_type_for_type_spec(ty, module_path, TypeRefTarget::Client))
+                        .map(|ty| RestTsType::from_type_spec(ty, module_path))
                 })
-                .unwrap_or(TsType::Void)
+                .unwrap_or_else(|| RestTsType::base(TsType::Void))
         };
         if matches!(
             op.meta.stream.kind,
             Some(xidl_parser::rest_hir::semantics::HttpStreamKind::Server)
         ) {
-            return_ty = TsType::AsyncIterable(Box::new(return_ty));
+            return_ty = RestTsType::async_iterable(return_ty);
         }
 
         let paths = op
@@ -269,11 +262,7 @@ impl MethodModel {
                 } else {
                     match ty {
                         hir::TypeSpec::ScopedName(scoped) => {
-                            let parts =
-                                crate::generate::typescript::definition::names::scoped_name_parts(
-                                    scoped,
-                                    module_path,
-                                );
+                            let parts = RestNames::scoped_name_parts(scoped, module_path);
                             Some(format!("models.{}", parts.join(".")))
                         }
                         _ => None,
@@ -284,22 +273,18 @@ impl MethodModel {
             HttpRequestBodyShape::Stream { .. } => request_schema_ref.clone(),
         };
 
-        let stream_item_schema_ref = if let HttpResponseBodyShape::Stream { item_ty, .. } =
-            &op.http.response.body.shape
-        {
-            match item_ty {
-                hir::TypeSpec::ScopedName(scoped) => {
-                    let parts = crate::generate::typescript::definition::names::scoped_name_parts(
-                        scoped,
-                        module_path,
-                    );
-                    Some(format!("models.{}", parts.join(".")))
+        let stream_item_schema_ref =
+            if let HttpResponseBodyShape::Stream { item_ty, .. } = &op.http.response.body.shape {
+                match item_ty {
+                    hir::TypeSpec::ScopedName(scoped) => {
+                        let parts = RestNames::scoped_name_parts(scoped, module_path);
+                        Some(format!("models.{}", parts.join(".")))
+                    }
+                    _ => None,
                 }
-                _ => None,
-            }
-        } else {
-            None
-        };
+            } else {
+                None
+            };
 
         let params = build_client_params(op, module_path, &request_name);
         let mut doc = js_doc_lines(op.meta.doc.as_deref());
@@ -318,7 +303,7 @@ impl MethodModel {
             }
         }
         if !doc.is_empty() {
-            doc.extend(op.meta.deprecated.iter().map(|info| info.tag()));
+            doc.extend(op.meta.deprecated.iter().map(DeprecatedJsDoc::jsdoc_tag));
         }
         Ok(MethodModel {
             doc,
@@ -350,7 +335,7 @@ impl MethodModel {
                 .unwrap_or_default(),
             path: path.clone(),
             paths,
-            http_method: http_method_name(op.meta.method).to_string(),
+            http_method: op.meta.method.as_str().to_string(),
             path_params: build_value_params(&op.http.request.path)
                 .into_iter()
                 .map(|param| PathParamContext {
@@ -382,8 +367,6 @@ impl MethodModel {
             is_client_stream: matches!(op.meta.stream.kind, Some(HttpStreamKind::Client)),
             is_websocket,
             websocket_subprotocol,
-            stream_in_ty: stream_in_name.clone(),
-            stream_out_ty: stream_out_name.clone(),
             security: security_contexts(op),
             request_fields,
             response_fields,

@@ -16,6 +16,7 @@ mod union_def;
 pub(crate) mod util;
 
 pub use render::{RustRender, RustRenderOutput, RustRenderer};
+pub(crate) use render::{RustRenderScope, RustScopedNameResolver};
 
 use crate::error::IdlcResult;
 use crate::jsonrpc::{Artifact, ArtifactFile};
@@ -48,15 +49,14 @@ pub fn generate_with_properties(
 
 pub(crate) struct RustCodegen;
 
-impl crate::jsonrpc::Codegen for RustCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for RustCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(crate::macros::hashmap! {
-            "enable_render_header" => true,
-            "enable_metadata" => true
+            crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }
 
@@ -65,10 +65,9 @@ impl crate::jsonrpc::Codegen for RustCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         input: String,
         props: ::xidl_parser::hir::ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let hir = input_hir.try_into_rpc_hir()?;
         generate_with_properties(&hir, Path::new(&input), &props)
-            .map_err(crate::jsonrpc::RpcError::from)
     }
 }
 

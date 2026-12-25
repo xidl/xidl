@@ -23,32 +23,32 @@ fn unauthorized_response_uses_default_realm_when_sanitized_empty() {
 #[test]
 fn parse_basic_auth_handles_password_and_missing_password() {
     let with_password = format!("Basic {}", STANDARD.encode("alice:secret"));
-    let parsed = parse_basic_auth(&with_password).unwrap();
+    let parsed: crate::BasicAuth = parse_basic_auth(&with_password).unwrap();
     assert_eq!(parsed.username, "alice");
     assert_eq!(parsed.password.as_deref(), Some("secret"));
 
     let without_password = format!("Basic {}", STANDARD.encode("alice"));
-    let parsed = parse_basic_auth(&without_password).unwrap();
+    let parsed: crate::BasicAuth = parse_basic_auth(&without_password).unwrap();
     assert_eq!(parsed.username, "alice");
     assert_eq!(parsed.password, None);
 }
 
 #[test]
 fn parse_basic_auth_rejects_invalid_values() {
-    assert!(matches!(
-        parse_basic_auth("Bearer token"),
-        Err(BasicAuthError::Invalid)
-    ));
-    assert!(matches!(
-        parse_basic_auth("Basic !!!"),
-        Err(BasicAuthError::Invalid)
-    ));
+    assert_eq!(
+        parse_basic_auth("Bearer token").unwrap_err(),
+        crate::BasicAuthError::Invalid
+    );
+    assert_eq!(
+        parse_basic_auth("Basic !!!").unwrap_err(),
+        crate::BasicAuthError::Invalid
+    );
 }
 
 #[test]
 fn extract_basic_auth_reports_missing_header() {
-    assert!(matches!(
-        extract_basic_auth(&HeaderMap::new()),
-        Err(BasicAuthError::Missing)
-    ));
+    assert_eq!(
+        extract_basic_auth(&HeaderMap::new()).unwrap_err(),
+        crate::BasicAuthError::Missing
+    );
 }

@@ -7,8 +7,8 @@ use serde::Serialize;
 use xidl_parser::hir;
 
 use super::definition_names::go_export_name;
-use super::definition_support::declarator_name;
 use super::definition_types::{constr_type_name, type_with_decl};
+use crate::generate::utils::declarator_name;
 
 #[derive(Serialize)]
 struct UnionCase {

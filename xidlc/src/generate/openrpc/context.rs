@@ -5,11 +5,11 @@ use xidl_parser::jsonrpc_hir::{JsonRpcHirDocument, JsonRpcInterface};
 
 use super::annotations::doc_text;
 use super::methods::render_method;
-use super::names::{declarator_name, scoped_name};
 use super::schema::{
     apply_schema_description, schema_for_constr_type, schema_for_decl, schema_for_struct,
     schema_for_union,
 };
+use crate::generate::utils::{declarator_name, dotted_scoped_name as scoped_name};
 
 #[derive(Default)]
 pub(super) struct OpenRpcContext {
@@ -20,19 +20,17 @@ pub(super) struct OpenRpcContext {
 }
 
 impl OpenRpcContext {
-    fn apply_pragma(&mut self, pragma: &hir::Pragma) {
-        match pragma {
-            hir::Pragma::XidlcPackage(value) if !value.is_empty() => {
-                self.info_title = Some(value.clone());
-            }
-            hir::Pragma::XidlcVersion(value) if !value.is_empty() => {
-                self.info_version = Some(value.clone());
-            }
-            _ => {}
-        }
-    }
-
     pub(super) fn collect_doc(&mut self, doc: &JsonRpcHirDocument) {
+        self.info_title = doc
+            .document
+            .package
+            .clone()
+            .filter(|value| !value.is_empty());
+        self.info_version = doc
+            .document
+            .version
+            .clone()
+            .filter(|value| !value.is_empty());
         self.collect_spec(&doc.spec, &[]);
         for interface in &doc.interfaces {
             self.collect_interface(interface);
@@ -54,7 +52,6 @@ impl OpenRpcContext {
                 let name = scoped_name(module_path, &except.ident);
                 self.schemas.insert(name, schema_for_struct(&except.member));
             }
-            hir::Definition::Pragma(pragma) => self.apply_pragma(pragma),
             _ => {}
         }
     }
@@ -71,7 +68,7 @@ impl OpenRpcContext {
         match type_dcl {
             hir::TypeDcl::TypedefDcl(typedef) => {
                 for decl in &typedef.decl {
-                    let name = scoped_name(module_path, &declarator_name(decl));
+                    let name = scoped_name(module_path, declarator_name(decl));
                     let schema = match &typedef.ty {
                         hir::TypedefType::TypeSpec(ty) => schema_for_decl(ty, decl),
                         hir::TypedefType::ConstrTypeDcl(constr) => {

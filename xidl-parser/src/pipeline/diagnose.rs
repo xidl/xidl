@@ -1,8 +1,6 @@
 //! Multi-error diagnostic orchestration across syntax, AST, HIR, and protocol passes.
 
-use crate::diagnostic::{
-    AstDiagnosticPass, Diagnostic, DiagnosticBag, DiagnosticCode, HirDiagnosticPass,
-};
+use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
 use crate::error::ParseError;
 use crate::hir::{Specification, VersionParameter};
 use crate::lint::AnnotationLintPass;
@@ -14,8 +12,8 @@ use crate::versioning::{VersionDef, VersioningRecord};
 use std::path::PathBuf;
 
 use super::passes::{
-    CollectionBoundsPass, HttpSourcePasses, JsonRpcProtocolPass, RestProtocolPass, SourceHirPasses,
-    StructInheritancePass,
+    CollectionBoundsPass, HirDiagnosticPass, HttpSourcePasses, JsonRpcProtocolPass,
+    RestProtocolPass, SourceHirPasses, StructInheritancePass,
 };
 use super::versioned_include::VersionedIncludes;
 use super::{HirProjectionKind, Pipeline};
@@ -102,7 +100,8 @@ impl Pipeline {
         AnnotationLintPass::all().run(&ast, &mut bag);
 
         let current = Self::current_path(&options.path);
-        let mut includes = VersionedIncludes::new(resolver, current);
+        let mut includes =
+            VersionedIncludes::new(resolver, current, options.integer_imports.clone());
         let source_spec = match Specification::lower_raw(ast, &mut includes) {
             Ok(spec) => spec,
             Err(err) => {

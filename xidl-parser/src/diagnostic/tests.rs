@@ -1,49 +1,39 @@
-use super::{Diagnostic, DiagnosticBag, DiagnosticCode, Severity, SyntaxPass};
-
-#[test]
-fn syntax_pass_reports_sorted_deduped_syntax_errors() {
-    let valid = "struct Item { string id; };";
-    assert!(SyntaxPass::check_source(valid).unwrap().is_empty());
-
-    let broken = "struct Item { string id };";
-    let diagnostics = SyntaxPass::check_source(broken).unwrap();
-    assert!(!diagnostics.is_empty());
-    assert!(
-        diagnostics.iter().all(
-            |item| item.code == DiagnosticCode::SyntaxError && item.severity == Severity::Error
-        )
-    );
-    assert!(diagnostics.iter().all(Diagnostic::has_span));
-}
+use super::{Diagnostic, DiagnosticBag, DiagnosticCode};
 
 #[test]
 fn diagnostic_bag_tracks_errors_and_sorts_by_span() {
     let mut bag = DiagnosticBag::new();
     assert!(bag.is_empty());
     assert!(!bag.has_errors());
-    assert!(bag.check_errors().is_ok());
+    assert!(bag.first_error().is_none());
 
     bag.push(
         Diagnostic::warning(DiagnosticCode::UnknownAnnotation, 20..25, "unknown")
             .with_suggestion("known"),
     );
+    bag.push(Diagnostic::warning(
+        DiagnosticCode::UnknownAnnotation,
+        20..22,
+        "shorter",
+    ));
     assert!(!bag.has_errors());
-    assert!(bag.check_errors().is_ok());
-    assert_eq!(bag.as_slice().len(), 1);
+    assert!(bag.first_error().is_none());
+    assert_eq!(bag.as_slice().len(), 2);
 
     bag.push(
         Diagnostic::error(DiagnosticCode::SemanticError, 0..0, "bad union")
             .with_location("MyUnion"),
     );
     assert!(bag.has_errors());
-    let err = bag.check_errors().unwrap_err();
-    assert!(err.to_string().contains("bad union"));
+    let first = bag.first_error().expect("first error");
+    assert!(first.message.contains("bad union"));
 
     let sorted = bag.into_sorted();
     assert_eq!(sorted[0].span, 0..0);
     assert_eq!(sorted[0].location.as_deref(), Some("MyUnion"));
-    assert_eq!(sorted[1].span, 20..25);
-    assert_eq!(sorted[1].suggestion.as_deref(), Some("known"));
+    assert_eq!(sorted[1].span, 20..22);
+    assert_eq!(sorted[2].span, 20..25);
+    assert_eq!(sorted[2].suggestion.as_deref(), Some("known"));
 }
 
 #[test]

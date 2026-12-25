@@ -41,7 +41,7 @@ impl DeriveInput {
                         } else {
                             gen_variants.extend(quote! {
                             #ts_node_id => {
-                                Ok(Self::#variant_ident(crate::parser::FromTreeSitter::from_node(ch, ctx)?))
+                                Ok(Self::#variant_ident(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?))
                             }
                         });
                         }
@@ -52,11 +52,16 @@ impl DeriveInput {
         }
 
         if self.transparent {
+            let match_target = if using_id {
+                quote! { node.kind_id() }
+            } else {
+                quote! { node.kind() }
+            };
             quote! {
-                impl<'a> crate::parser::FromTreeSitter<'a> for #ident {
-                    fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::parser::ParseContext<'a>) -> crate::error::ParserResult<Self> {
+                impl<'a> crate::typed_ast::FromTreeSitter<'a> for #ident {
+                    fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::typed_ast::ParseContext<'a>) -> crate::error::ParserResult<Self> {
                         let ch = node;
-                        match node.kind_id() {
+                        match #match_target {
                             #gen_variants
                             _ => Err(crate::error::ParseError::UnexpectedNode(node.kind().to_string()))
                         }
@@ -64,11 +69,16 @@ impl DeriveInput {
                 }
             }
         } else {
+            let match_target = if using_id {
+                quote! { ch.kind_id() }
+            } else {
+                quote! { ch.kind() }
+            };
             quote! {
-                impl<'a> crate::parser::FromTreeSitter<'a> for #ident {
-                    fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::parser::ParseContext<'a>) -> crate::error::ParserResult<Self> {
+                impl<'a> crate::typed_ast::FromTreeSitter<'a> for #ident {
+                    fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::typed_ast::ParseContext<'a>) -> crate::error::ParserResult<Self> {
                         for ch in node.children(&mut node.walk()) {
-                            return match ch.kind_id() {
+                            return match #match_target {
                                 #gen_variants
                                 _ => Err(crate::error::ParseError::UnexpectedNode(format!("parent: {}, got: {}", node.kind(), ch.kind())))
                             }

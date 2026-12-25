@@ -9,8 +9,8 @@ impl DeriveInput {
         let ts_node_name = self.ts_node_name();
 
         quote! {
-            impl<'a> crate::parser::FromTreeSitter<'a> for #ident {
-                fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::parser::ParseContext<'a>) -> crate::error::ParserResult<Self> {
+            impl<'a> crate::typed_ast::FromTreeSitter<'a> for #ident {
+                fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::typed_ast::ParseContext<'a>) -> crate::error::ParserResult<Self> {
                     if node.kind_id() != xidl_parser_derive::node_id!(#ts_node_name) {
                         return Err(crate::error::ParseError::UnexpectedNode(format!(
                             "expected: {}, got: {}",
@@ -29,8 +29,8 @@ impl DeriveInput {
         let ts_node_name = self.ts_node_name();
 
         quote! {
-            impl<'a> crate::parser::FromTreeSitter<'a> for #ident {
-                fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::parser::ParseContext<'a>) -> crate::error::ParserResult<Self> {
+            impl<'a> crate::typed_ast::FromTreeSitter<'a> for #ident {
+                fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::typed_ast::ParseContext<'a>) -> crate::error::ParserResult<Self> {
                     if node.kind_id() != xidl_parser_derive::node_id!(#ts_node_name) {
                         return Err(crate::error::ParseError::UnexpectedNode(format!(
                             "expected: {}, got: {}",
@@ -38,7 +38,7 @@ impl DeriveInput {
                             node.kind()
                         )));
                     }
-                    Ok(Self(crate::parser::FromTreeSitter::from_node(node, ctx)?))
+                    Ok(Self(crate::typed_ast::FromTreeSitter::from_node(node, ctx)?))
                 }
             }
         }
@@ -53,7 +53,7 @@ impl DeriveInput {
         }
     }
 
-    /// Whether this struct is a transparent newtype.
+    /// Whether this struct is a unit struct or marked with `#[ts(mark)]`.
     pub fn is_mark(&self) -> bool {
         let is_marked_type = match &self.data {
             Data::Enum(_) => false,
@@ -111,7 +111,7 @@ impl DeriveInput {
                     });
                     gen_fields.extend(quote! {
                         #condition => {
-                            #name.push(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                            #name.push(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                         }
                     });
                 } else {
@@ -120,7 +120,7 @@ impl DeriveInput {
                     });
                     gen_fields.extend(quote! {
                         #condition => {
-                            #name = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                            #name = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                         }
                     });
                 }
@@ -150,8 +150,8 @@ impl DeriveInput {
             };
 
             return quote! {
-                impl<'a> crate::parser::FromTreeSitter<'a> for #ident {
-                    fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::parser::ParseContext<'a>) -> crate::error::ParserResult<Self> {
+                impl<'a> crate::typed_ast::FromTreeSitter<'a> for #ident {
+                    fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::typed_ast::ParseContext<'a>) -> crate::error::ParserResult<Self> {
                         #gen_declare
                         for ch in node.children(&mut node.walk()) {
                             match ch.kind_id() {
@@ -211,13 +211,13 @@ impl DeriveInput {
                     if field.is_vec() {
                         gen_fields.extend(quote! {
                             xidl_parser_derive::node_id!(#ts_node_name) => {
-                                #name.push(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                                #name.push(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                             }
                         });
                     } else {
                         gen_fields.extend(quote! {
                             xidl_parser_derive::node_id!(#ts_node_name) => {
-                                #name = Some(crate::parser::FromTreeSitter::from_node(ch, ctx)?);
+                                #name = Some(crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?);
                             }
                         });
                     }
@@ -239,8 +239,8 @@ impl DeriveInput {
             }
         }
         quote! {
-            impl<'a> crate::parser::FromTreeSitter<'a> for #ident {
-                fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::parser::ParseContext<'a>) -> crate::error::ParserResult<Self> {
+            impl<'a> crate::typed_ast::FromTreeSitter<'a> for #ident {
+                fn from_node(node: tree_sitter::Node<'a>, ctx: &mut crate::typed_ast::ParseContext<'a>) -> crate::error::ParserResult<Self> {
                     if node.kind_id() != xidl_parser_derive::node_id!(#ts_node_name) {
                         return Err(crate::error::ParseError::UnexpectedNode(format!(
                             "expected: {}, got: {}",

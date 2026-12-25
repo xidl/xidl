@@ -1,9 +1,10 @@
 use crate::cli::Cli;
 use crate::driver::ArgsGenerate;
 use crate::error::{IdlcError, IdlcResult};
-use crate::jsonrpc::Plugin;
+#[cfg(feature = "gen-openapi")]
+use crate::targets::OPENAPI_VERSION_PROPERTY;
+use crate::targets::Plugin;
 use clap::{Args, CommandFactory, Subcommand};
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -193,10 +194,7 @@ impl GenLang {
             Self::Openapi(args) => {
                 let mut generate = shared.into_plain(Plugin::Openapi, args.files);
                 if let Some(version) = args.version.property() {
-                    generate = generate.with_target_option(
-                        crate::generate::openapi::OPENAPI_VERSION_PROPERTY,
-                        version,
-                    );
+                    generate = generate.with_target_option(OPENAPI_VERSION_PROPERTY, version);
                 }
                 Ok(generate)
             }
@@ -278,18 +276,10 @@ impl GenLang {
 
 impl SharedGenArgs {
     fn into_plain(self, plugin: Plugin, files: Vec<PathBuf>) -> ArgsGenerate {
-        ArgsGenerate {
-            lang: plugin.canonical_name().to_owned(),
-            out_dir: self.out_dir,
-            client: false,
-            server: true,
-            dry_run: self.dry_run,
-            mock: false,
-            api_version: self.api_version,
-            api_versions: self.api_versions,
-            target_props: HashMap::new(),
-            files,
-        }
+        ArgsGenerate::new(plugin.canonical_name(), self.out_dir, files)
+            .with_dry_run(self.dry_run)
+            .with_api_version(self.api_version)
+            .with_api_versions(self.api_versions)
     }
 
     #[cfg(any(
@@ -307,18 +297,13 @@ impl SharedGenArgs {
         } else {
             (args.client, args.server)
         };
-        ArgsGenerate {
-            lang: plugin.canonical_name().to_owned(),
-            out_dir: self.out_dir,
-            client,
-            server,
-            mock: args.mock,
-            dry_run: self.dry_run,
-            api_version: self.api_version,
-            api_versions: self.api_versions,
-            target_props: HashMap::new(),
-            files: args.files,
-        }
+        ArgsGenerate::new(plugin.canonical_name(), self.out_dir, args.files)
+            .with_client(client)
+            .with_server(server)
+            .with_mock(args.mock)
+            .with_dry_run(self.dry_run)
+            .with_api_version(self.api_version)
+            .with_api_versions(self.api_versions)
     }
 
     fn into_external(self, values: Vec<OsString>) -> IdlcResult<ArgsGenerate> {

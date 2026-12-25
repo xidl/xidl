@@ -1,10 +1,10 @@
 use crate::error::IdlcResult;
 use crate::generate::rust::util::{
-    declarator_name, is_skipped_from_annotations, rust_deprecated_attr,
-    rust_derive_info_with_extra, rust_passthrough_attrs_from_annotations, rust_scoped_name,
+    is_skipped_from_annotations, rust_deprecated_attr, rust_derive_info_with_extra,
+    rust_passthrough_attrs_from_annotations,
 };
-use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderer};
-use crate::generate::utils::{doc_lines_from_annotations, has_annotation};
+use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderScope, RustRenderer};
+use crate::generate::utils::{declarator_name, doc_lines_from_annotations, has_annotation};
 use serde_json::json;
 use xidl_parser::hir;
 
@@ -16,16 +16,16 @@ impl RustRender for hir::StructForwardDcl {
 
 impl RustRender for hir::StructDcl {
     fn render(&self, renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
-        render_struct_with_config(self, renderer, &[])
+        render_struct_with_config(self, renderer, RustRenderScope::default_in(&[]))
     }
 }
 
 pub(crate) fn render_struct_with_config(
     def: &hir::StructDcl,
     renderer: &RustRenderer,
-    module_path: &[String],
+    scope: RustRenderScope<'_>,
 ) -> IdlcResult<RustRenderOutput> {
-    let parent = def.parent.first().map(rust_scoped_name);
+    let parent = def.parent.first().map(|name| scope.resolve_type(name));
     let deprecated = def
         .member
         .iter()
@@ -45,8 +45,8 @@ pub(crate) fn render_struct_with_config(
             rust_attrs.extend(deprecated);
             member.ident.iter().map(move |decl| {
                 let raw_name = declarator_name(decl);
-                let name = crate::generate::rust::util::rust_ident(&raw_name);
-                let mut ty = renderer.declared_type(&member.ty, decl)?;
+                let name = crate::generate::rust::util::rust_ident(raw_name);
+                let mut ty = renderer.declared_type_in_scope(&member.ty, decl, scope)?;
                 if member.recursive {
                     ty = format!("Box<{ty}>");
                 }
@@ -54,7 +54,7 @@ pub(crate) fn render_struct_with_config(
                     ty = format!("Option<{ty}>");
                 }
                 let wire_name =
-                    hir::effective_wire_name(&raw_name, &member.annotations, &def.annotations);
+                    hir::effective_wire_name(raw_name, &member.annotations, &def.annotations);
                 let rename = (wire_name != raw_name).then_some(wire_name);
                 Ok(json!({
                     "ty": ty,
@@ -77,7 +77,7 @@ pub(crate) fn render_struct_with_config(
     // while consumer code outside stays warned.
     let allow_deprecated = renderer
         .deprecated()
-        .struct_references_deprecated(module_path, def)
+        .struct_references_deprecated(scope.module_path, def)
         || rust_deprecated_attr(&[&def.annotations])?.is_some();
     let mut rust_attrs = rust_passthrough_attrs_from_annotations(&def.annotations);
     if allow_deprecated {
@@ -94,7 +94,7 @@ pub(crate) fn render_struct_with_config(
             "deprecated": allow_deprecated,
         }),
         &doc_lines_from_annotations(&def.annotations),
-        module_path,
+        scope.module_path,
     );
     renderer.render_source_template("struct.rs.j2", &ctx)
 }

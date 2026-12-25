@@ -106,3 +106,35 @@ fn plugin_from_name_preserves_unmatched_and_boundary_inputs_as_custom() {
         assert_eq!(plugin.cache_key(), raw);
     }
 }
+
+#[test]
+fn template_properties_sanitize_strips_only_internal_keys() {
+    let props = std::collections::HashMap::from([
+        (IDL_PROPERTY.to_string(), serde_json::json!("struct A {};")),
+        (TARGET_LANG_PROPERTY.to_string(), serde_json::json!("rust")),
+        (
+            MOUNT_PROPERTY.to_string(),
+            serde_json::json!({"dep": "/tmp"}),
+        ),
+        (
+            ENABLE_METADATA_PROPERTY.to_string(),
+            serde_json::json!(true),
+        ),
+        (
+            XIDLC_VERSION_PROPERTY.to_string(),
+            serde_json::json!("1.0.0"),
+        ),
+    ]);
+    let sanitized = TemplateProperties::sanitize(&props);
+    assert!(!sanitized.contains_key(IDL_PROPERTY));
+    assert!(!sanitized.contains_key(TARGET_LANG_PROPERTY));
+    assert!(!sanitized.contains_key(MOUNT_PROPERTY));
+    assert_eq!(
+        sanitized.get(ENABLE_METADATA_PROPERTY),
+        Some(&serde_json::json!(true))
+    );
+    assert_eq!(
+        sanitized.get(XIDLC_VERSION_PROPERTY),
+        Some(&serde_json::json!("1.0.0"))
+    );
+}

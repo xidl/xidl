@@ -14,7 +14,26 @@ use tokio::task::JoinSet;
 use buffered_stream::BufferedStream;
 use response::ResponseCodec;
 
-const DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION: usize = 64;
+pub(crate) const DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION: usize = 64;
+
+/// Concurrency limits applied to a [`ServerSession`].
+#[derive(Clone)]
+pub(crate) struct SessionLimits {
+    global_in_flight: Arc<Semaphore>,
+    max_in_flight_per_connection: usize,
+}
+
+impl SessionLimits {
+    pub(crate) fn new(
+        global_in_flight: Arc<Semaphore>,
+        max_in_flight_per_connection: usize,
+    ) -> Self {
+        Self {
+            global_in_flight,
+            max_in_flight_per_connection: max_in_flight_per_connection.max(1),
+        }
+    }
+}
 
 /// A parsed JSON-RPC request with the id separated from the payload.
 struct ParsedRequest {
@@ -44,25 +63,15 @@ where
     H: Handler + 'static,
     RW: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    #[cfg(test)]
-    pub(crate) fn with_codec(stream: RW, handler: H, codec: Codec) -> Self {
-        Self::with_limits(stream, handler, codec, Arc::new(Semaphore::new(256)))
-    }
-
-    pub(crate) fn with_limits(
-        stream: RW,
-        handler: H,
-        codec: Codec,
-        global_in_flight: Arc<Semaphore>,
-    ) -> Self {
+    pub(crate) fn with_limits(stream: RW, handler: H, codec: Codec, limits: SessionLimits) -> Self {
         let (read_half, write_half) = tokio::io::split(stream);
         Self {
             reader: Some(BufReader::new(read_half)),
             writer: Some(Arc::new(Mutex::new(BufWriter::new(write_half)))),
             handler: Arc::new(handler),
             codec,
-            local_in_flight: Arc::new(Semaphore::new(DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION)),
-            global_in_flight,
+            local_in_flight: Arc::new(Semaphore::new(limits.max_in_flight_per_connection)),
+            global_in_flight: limits.global_in_flight,
             tasks: JoinSet::new(),
         }
     }
@@ -95,13 +104,10 @@ where
     }
 
     fn is_decode_error(error: &Error) -> bool {
-        match error {
-            Error::Json(_) => true,
-            #[cfg(feature = "msgpack")]
-            Error::Msgpack(_) => true,
-            Error::FrameTooLarge { .. } => true,
-            _ => false,
-        }
+        matches!(
+            error,
+            Error::Json(_) | Error::Msgpack(_) | Error::FrameTooLarge { .. }
+        )
     }
 
     fn parse_request(value: Value) -> Result<ParsedRequest, InvalidRequest> {

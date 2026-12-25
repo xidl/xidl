@@ -27,7 +27,7 @@ pub struct StreamFailure {
 
 impl StreamFailure {
     pub(super) fn validate(&self) -> Result<()> {
-        if !(300..=599).contains(&self.status) {
+        if !xidl_http::EXCEPTION_STATUS_RANGE.contains(&self.status) {
             return Err(Error::message(
                 "stream failure status must be 300 through 599",
             ));

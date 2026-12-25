@@ -350,16 +350,25 @@ fn build_param_context(
         inner_ty: input.inner_ty.to_string(),
         flatten: input.flatten,
         in_expr: map_expr(input.name, input.optional, |e| {
-            decode_expr(e, &input.sig_param.ty, env.scope())
+            decode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
         })?,
         out_expr: map_expr(input.name, input.optional, |e| {
-            encode_expr(e, &input.sig_param.ty, env.scope())
+            encode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
         })?,
         field_in_expr: map_expr(&format!("value.{}", input.name), input.optional, |e| {
-            decode_expr(e, &input.sig_param.ty, env.scope())
+            decode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
         })?,
         field_out_expr: map_expr(&format!("value.{}", input.name), input.optional, |e| {
-            encode_expr(e, &input.sig_param.ty, env.scope())
+            encode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
+        })?,
+        value_in_expr: map_expr("value", input.optional, |e| {
+            decode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
+        })?,
+        body_in_expr: map_expr("body", input.optional, |e| {
+            decode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
+        })?,
+        resp_out_expr: map_expr("resp_value", input.optional, |e| {
+            encode_expr(e, &input.sig_param.ty, env.scope(), env.renderer)
         })?,
     })
 }

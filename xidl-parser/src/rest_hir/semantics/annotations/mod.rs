@@ -17,6 +17,7 @@ pub fn normalize_annotation_params(params: &hir::AnnotationParams) -> HashMap<St
     params.normalize_with(&render_const_expr)
 }
 
+/// Resolves the effective MIME media type for `@request` or `@response` annotations.
 pub fn effective_media_type(
     interface_annotations: &[hir::Annotation],
     method_annotations: &[hir::Annotation],
@@ -48,11 +49,11 @@ pub(crate) fn annotation_value(annotations: &[hir::Annotation], target: &str) ->
 /// or `msgpack`.
 pub(crate) fn media_type_token_to_mime(token: &str) -> Option<&'static str> {
     if token.eq_ignore_ascii_case("json") {
-        Some("application/json")
+        Some(xidl_http::MIME_JSON)
     } else if token.eq_ignore_ascii_case("urlencoded") {
-        Some("application/x-www-form-urlencoded")
+        Some(xidl_http::MIME_FORM_URLENCODED)
     } else if token.eq_ignore_ascii_case("msgpack") {
-        Some("application/msgpack")
+        Some(xidl_http::MIME_MSGPACK)
     } else {
         None
     }

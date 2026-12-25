@@ -1,7 +1,7 @@
 use super::super::{render::RustAxumRenderer, scope::TypeScope};
 use super::TransportTypeDef;
 use crate::error::{IdlcError, IdlcResult};
-use crate::generate::rust::util::declarator_dims;
+use crate::generate::rust::util::declarator_dims_with_resolver;
 use serde::Serialize;
 use xidl_parser::hir;
 
@@ -9,21 +9,18 @@ pub(crate) fn encode_expr(
     expr: &str,
     ty: &hir::TypeSpec,
     scope: TypeScope<'_>,
+    renderer: &RustAxumRenderer,
 ) -> IdlcResult<String> {
-    convert_expr(expr, ty, scope)
+    OwnedConversion::new(scope, renderer).value(expr, ty)
 }
 
 pub(crate) fn decode_expr(
     expr: &str,
     ty: &hir::TypeSpec,
     scope: TypeScope<'_>,
+    renderer: &RustAxumRenderer,
 ) -> IdlcResult<String> {
-    convert_expr(expr, ty, scope)
-}
-
-fn convert_expr(expr: &str, ty: &hir::TypeSpec, scope: TypeScope<'_>) -> IdlcResult<String> {
-    let renderer = RustAxumRenderer::new()?;
-    OwnedConversion::new(scope, &renderer).value(expr, ty)
+    OwnedConversion::new(scope, renderer).value(expr, ty)
 }
 
 /// Converts owned values while preserving array and container layers.
@@ -125,19 +122,21 @@ impl<'a> OwnedConversion<'a> {
             Some(TransportTypeDef::Struct(_))
             | Some(TransportTypeDef::Exception(_))
             | Some(TransportTypeDef::Enum(_)) => Ok(format!("{source}.into()")),
-            Some(TransportTypeDef::Typedef { ty, declarator }) => {
-                match ty {
-                    hir::TypedefType::TypeSpec(inner) => {
-                        let mut parent = key.split("::").map(str::to_string).collect::<Vec<_>>();
-                        parent.pop();
-                        OwnedConversion::new(self.scope.in_declaration(&parent), self.renderer)
-                            .array(source, inner, declarator_dims(declarator).len())
-                    }
-                    hir::TypedefType::ConstrTypeDcl(_) => Err(IdlcError::rpc(format!(
-                        "unsupported inline typedef transport for '{key}'"
-                    ))),
+            Some(TransportTypeDef::Typedef { ty, declarator }) => match ty {
+                hir::TypedefType::TypeSpec(inner) => {
+                    let mut parent = key.split("::").map(str::to_string).collect::<Vec<_>>();
+                    parent.pop();
+                    let nested_scope = self.scope.in_declaration(&parent);
+                    OwnedConversion::new(nested_scope, self.renderer).array(
+                        source,
+                        inner,
+                        declarator_dims_with_resolver(declarator, &nested_scope).len(),
+                    )
                 }
-            }
+                hir::TypedefType::ConstrTypeDcl(_) => Err(IdlcError::rpc(format!(
+                    "unsupported inline typedef transport for '{key}'"
+                ))),
+            },
             Some(TransportTypeDef::Public) | None => Ok(source.to_owned()),
         }
     }

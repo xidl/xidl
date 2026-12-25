@@ -1,23 +1,24 @@
 use super::utils::{spawn_plugin, spawn_plugin_at, verify_engine_version};
-use crate::error::IdlcResult;
-use crate::jsonrpc::{
-    Artifact, Codegen, CodegenInput, GenerateParams, Plugin, PluginClient, RpcError,
-};
+use crate::error::{IdlcError, IdlcResult};
+use crate::generate::BuiltinCodegen;
+use crate::jsonrpc::{Artifact, CodegenInput, GenerateParams, PluginClient};
 use crate::macros::log_info;
+use crate::targets::Plugin;
 use xidl_parser::hir::ParserProperties;
 
 enum Inner {
-    Builtin(Box<dyn Codegen + Send + Sync>),
+    Builtin(Box<dyn BuiltinCodegen>),
     External(PluginClient),
 }
 
-/// One generator stage. Built-ins are called in-process; external plugins are
-/// spoken to over the NDJSON stdio protocol.
+/// One generator stage. Built-ins run in-process preserving typed errors;
+/// external plugins speak the NDJSON stdio protocol.
 pub struct CodegenSession {
     inner: Inner,
 }
 
 impl CodegenSession {
+    /// Spawns a built-in backend or an external `xidl-<lang>` plugin.
     pub fn spawn(lang: &str) -> IdlcResult<Self> {
         Self::open(lang, None)
     }
@@ -33,41 +34,49 @@ impl CodegenSession {
         Ok(session)
     }
 
-    pub(super) fn from_codegen(generator: Box<dyn Codegen + Send + Sync>) -> Self {
+    pub(super) fn from_builtin(generator: Box<dyn BuiltinCodegen>) -> Self {
         Self {
             inner: Inner::Builtin(generator),
         }
     }
 
-    pub fn get_engine_version(&mut self) -> Result<String, RpcError> {
+    /// Queries the engine semver requirement supported by this session.
+    pub fn get_engine_version(&mut self) -> IdlcResult<String> {
         match &mut self.inner {
             Inner::Builtin(generator) => generator.get_engine_version(),
-            Inner::External(client) => client.get_engine_version(),
+            Inner::External(client) => client.get_engine_version().map_err(IdlcError::from),
         }
     }
 
-    pub fn get_properties(&mut self) -> Result<ParserProperties, RpcError> {
+    /// Queries the parser and pipeline properties required by this session.
+    pub fn get_properties(&mut self) -> IdlcResult<ParserProperties> {
         match &mut self.inner {
             Inner::Builtin(generator) => generator.get_properties(),
-            Inner::External(client) => client.call("get_properties", serde_json::Value::Null),
+            Inner::External(client) => client
+                .call("get_properties", serde_json::Value::Null)
+                .map_err(IdlcError::from),
         }
     }
 
+    /// Generates output or intermediate artifacts for `input`.
     pub fn generate(
         &mut self,
         input: CodegenInput,
         path: String,
         props: ParserProperties,
-    ) -> Result<Vec<Artifact>, RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         match &mut self.inner {
             Inner::Builtin(generator) => generator.generate(input, path, props),
             Inner::External(client) => {
                 let params = GenerateParams { input, path, props };
-                client.call("generate", serde_json::to_value(params)?)
+                client
+                    .call("generate", serde_json::to_value(params)?)
+                    .map_err(IdlcError::from)
             }
         }
     }
 
+    /// Shuts down an external plugin child process if one is attached.
     pub fn finish(self) {
         match self.inner {
             Inner::Builtin(_) => {}
@@ -89,40 +98,11 @@ impl CodegenSession {
     }
 
     fn spawn_builtin_session(plugin: Plugin) -> IdlcResult<Self> {
-        #[allow(unreachable_patterns)]
-        let generator: Box<dyn Codegen + Send + Sync> = match plugin {
-            Plugin::Hir => Box::new(crate::generate::hir_gen::HirGen),
-            Plugin::RestHir => Box::new(crate::generate::rest_hir_gen::RestHirCodegen),
-            Plugin::JsonRpcHir => Box::new(crate::generate::jsonrpc_hir_gen::JsonRpcHirCodegen),
-            Plugin::TypedAst => Box::new(crate::generate::typed_ast_gen::TypedAstGen),
-            #[cfg(feature = "gen-go")]
-            Plugin::Go => Box::new(crate::generate::go::GoCodegen),
-            #[cfg(feature = "gen-go-rest")]
-            Plugin::GoRest => Box::new(crate::generate::go_rest::GoRestCodegen),
-            #[cfg(feature = "gen-rust")]
-            Plugin::Rust => Box::new(crate::generate::rust::RustCodegen),
-            #[cfg(feature = "gen-rust-jsonrpc")]
-            Plugin::RustJsonRpc => Box::new(crate::generate::rust_jsonrpc::RustJsonRpcCodegen),
-            #[cfg(feature = "gen-rust-axum")]
-            Plugin::Axum => Box::new(crate::generate::rust_axum::RustAxumCodegen),
-            #[cfg(feature = "gen-openapi")]
-            Plugin::Openapi => Box::new(crate::generate::openapi::OpenApiCodegen),
-            #[cfg(feature = "gen-openrpc")]
-            Plugin::Openrpc => Box::new(crate::generate::openrpc::OpenRpcCodegen),
-            #[cfg(feature = "gen-typescript")]
-            Plugin::Typescript => Box::new(crate::generate::typescript::TypescriptCodegen),
-            #[cfg(feature = "gen-typescript-rest")]
-            Plugin::TypescriptRest => {
-                Box::new(crate::generate::typescript_rest::TypescriptRestCodegen)
-            }
-            Plugin::VersionMap => Box::new(crate::generate::hir_gen::HirGen),
-            Plugin::Custom(_) => unreachable!("custom plugins use spawn_custom_session"),
-            var => {
-                return Err(crate::error::IdlcError::rpc(format!(
-                    "generator {var:?} is unavailable in this build; enable its Cargo feature"
-                )));
-            }
+        let Some(generator) = crate::generate::BuiltinRegistry::spawn(&plugin) else {
+            return Err(IdlcError::rpc(format!(
+                "generator {plugin:?} is unavailable in this build; enable its Cargo feature"
+            )));
         };
-        Ok(Self::from_codegen(generator))
+        Ok(Self::from_builtin(generator))
     }
 }

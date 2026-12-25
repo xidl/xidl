@@ -1,95 +1,45 @@
-use convert_case::{Case, Casing};
 use xidl_parser::hir;
 
-use super::type_target::TypeRefTarget;
+/// Renders a lexically scoped TypeScript model reference.
+pub(crate) fn ts_scoped_name(value: &hir::ScopedName) -> String {
+    let parts = value
+        .name
+        .iter()
+        .map(|part| ts_ident(part))
+        .collect::<Vec<_>>();
+    if parts.is_empty() {
+        return "unknown".to_string();
+    }
+    let name = parts.join(".");
+    if value.is_root {
+        format!("$xidl_root.{name}")
+    } else {
+        name
+    }
+}
 
-/// Builds the TypeScript parts for a scoped-name reference.
-///
-/// A bare name (single segment, not rooted with `::`) that resolves inside the
-/// current module is qualified with the enclosing module path, so generated
-/// files keep the namespace even when the reference crosses a file boundary.
-/// Multi-segment and root-qualified names keep their written form.
-pub(crate) fn scoped_name_parts(value: &hir::ScopedName, module_path: &[String]) -> Vec<String> {
+/// Renders a lexically scoped Zod schema reference.
+pub(crate) fn zod_schema_ref(value: &hir::ScopedName) -> String {
     let mut parts = value
         .name
         .iter()
         .map(|part| ts_ident(part))
         .collect::<Vec<_>>();
-    if !value.is_root && parts.len() == 1 && !module_path.is_empty() {
-        let mut qualified = module_path
-            .iter()
-            .map(|part| ts_ident(part))
-            .collect::<Vec<_>>();
-        qualified.append(&mut parts);
-        parts = qualified;
-    }
-    parts
-}
-
-pub(crate) fn ts_scoped_name(
-    value: &hir::ScopedName,
-    module_path: &[String],
-    target: TypeRefTarget,
-) -> String {
-    // Only cross-file contexts (Client target) need the full module path:
-    // model files wrap each module in `export namespace <ident>`, so refs
-    // inside that namespace must stay lexically bare (TS resolves them via
-    // the enclosing namespaces). Iface/client/server files import the model
-    // file through `import type * as types`, so they need `types.<path>`.
-    let parts = if matches!(target, TypeRefTarget::Client) {
-        scoped_name_parts(value, module_path)
-    } else {
-        value
-            .name
-            .iter()
-            .map(|part| ts_ident(part))
-            .collect::<Vec<_>>()
-    };
     if parts.is_empty() {
-        return "unknown".to_string();
-    }
-    let name = parts.join(".");
-    match target {
-        TypeRefTarget::Types if value.is_root => format!("$xidl_root.{name}"),
-        TypeRefTarget::Types => name,
-        TypeRefTarget::Client => format!("types.{name}"),
-    }
-}
-
-pub(crate) fn zod_schema_ref(
-    value: &hir::ScopedName,
-    module_path: &[String],
-    prefix: Option<&str>,
-) -> String {
-    // Same split as ts_scoped_name: only prefixed (cross-file `models.*`)
-    // refs get the full module path; model-file refs stay lexically bare.
-    let mut parts = if prefix.is_some() {
-        scoped_name_parts(value, module_path)
-    } else {
-        value
-            .name
-            .iter()
-            .map(|part| ts_ident(part))
-            .collect::<Vec<_>>()
-    };
-    if parts.is_empty() {
-        return "unknownSchema".to_string(); // Fallback
+        return "unknownSchema".to_string();
     }
     if let Some(last) = parts.last_mut() {
-        *last = format!("{}Schema", last);
+        *last = format!("{last}Schema");
     }
     let joined = parts.join(".");
-    if let Some(p) = prefix {
-        format!("{}.{}", p, joined)
-    } else if value.is_root {
+    if value.is_root {
         format!("$xidl_root.{joined}")
     } else {
         joined
     }
 }
 
-/// JSON positions reject values whose JSON type differs from the declared
-/// member type, matching the Rust target's strict serde decoding.
+/// Escapes an identifier for TypeScript declaration positions.
 pub(crate) fn ts_ident(value: &str) -> String {
     let mut out = String::new();
     for (idx, ch) in value.chars().enumerate() {
@@ -194,36 +144,6 @@ fn is_ts_keyword(value: &str) -> bool {
             | "from"
             | "of"
     )
-}
-
-pub(crate) fn declarator_name(decl: &hir::Declarator) -> &str {
-    match decl {
-        hir::Declarator::SimpleDeclarator(simple) => &simple.0,
-        hir::Declarator::ArrayDeclarator(array) => &array.ident,
-    }
-}
-
-pub(crate) fn method_struct_prefix(interface_name: &str, method_name: &str) -> String {
-    let interface = interface_name.strip_prefix("r#").unwrap_or(interface_name);
-    let method = method_name.strip_prefix("r#").unwrap_or(method_name);
-    format!(
-        "{}{}",
-        interface.to_case(Case::Pascal),
-        method.to_case(Case::Pascal)
-    )
-}
-
-pub(crate) fn scoped_name(module_path: &[String], ident: &str) -> String {
-    if module_path.is_empty() {
-        ts_ident(ident)
-    } else {
-        let mut parts = module_path
-            .iter()
-            .map(|part| ts_ident(part))
-            .collect::<Vec<_>>();
-        parts.push(ts_ident(ident));
-        parts.join(".")
-    }
 }
 
 pub(crate) fn indent_block(value: &str, level: usize) -> String {

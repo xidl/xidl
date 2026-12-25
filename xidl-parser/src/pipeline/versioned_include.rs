@@ -4,7 +4,8 @@ use crate::diagnostic::DiagnosticBag;
 use crate::error::{ParseError, ParserResult};
 use crate::hir::{Definition, Pragma, Specification, VersionedIncludeExpander};
 use crate::parser::{IncludeResolver, parser_text_with_resolver, split_version_selector};
-use crate::pipeline::passes::{HttpSourcePasses, SourceAstPasses};
+use crate::pipeline::passes::{HttpSourcePasses, SourceAstPasses, SourceHirPasses};
+use crate::semantic::{self, IntegerImports};
 use crate::versioning::VersioningRecord;
 
 /// Expands versioned includes while a specification is lowered.
@@ -15,15 +16,21 @@ use crate::versioning::VersioningRecord;
 pub(crate) struct VersionedIncludes<'a> {
     resolver: &'a mut dyn IncludeResolver,
     current: Option<String>,
+    integer_imports: IntegerImports,
     stack: Vec<String>,
 }
 
 impl<'a> VersionedIncludes<'a> {
     /// Creates an expander rooted at `current`, the file being lowered.
-    pub(crate) fn new(resolver: &'a mut dyn IncludeResolver, current: Option<String>) -> Self {
+    pub(crate) fn new(
+        resolver: &'a mut dyn IncludeResolver,
+        current: Option<String>,
+        integer_imports: IntegerImports,
+    ) -> Self {
         Self {
             resolver,
             current,
+            integer_imports,
             stack: Vec::new(),
         }
     }
@@ -39,12 +46,16 @@ impl<'a> VersionedIncludes<'a> {
         let mut bag = DiagnosticBag::new();
         SourceAstPasses::run(&typed, &mut bag);
         HttpSourcePasses::run_ast(&typed, &mut bag);
-        bag.check_errors()?;
+        ParseError::check_diagnostics(&bag)?;
 
         let current = self.current.replace(file.to_string());
         let lowered = Specification::lower_raw(typed, self);
         self.current = current;
         let spec = lowered?;
+
+        SourceHirPasses::run(&spec, &mut bag);
+        HttpSourcePasses::run_hir(&spec, &mut bag);
+        ParseError::check_diagnostics(&bag)?;
 
         let Some(record) = VersioningRecord::analyze(&spec)? else {
             return Err(ParseError::Message(format!(
@@ -52,6 +63,7 @@ impl<'a> VersionedIncludes<'a> {
                  version timeline"
             )));
         };
+        HttpSourcePasses::validate_version_transport(&record)?;
         let timeline = record.timeline();
         let id = timeline
             .iter()
@@ -63,7 +75,8 @@ impl<'a> VersionedIncludes<'a> {
                 timeline.declared()
             )));
         };
-        let projected = record.project(&spec, id)?;
+        let mut projected = record.project_source(&spec, id)?;
+        semantic::Analysis::run(&mut projected, &self.integer_imports)?;
         Ok(projected
             .0
             .into_iter()

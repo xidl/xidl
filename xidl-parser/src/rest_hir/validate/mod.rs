@@ -9,19 +9,15 @@ use super::{HttpMethod, HttpParam, HttpParamKind, HttpRoute, RestHirResult};
 
 mod routes;
 mod version_parameter;
+mod webhooks;
 
+pub(super) use crate::hir::ParamDirection as HttpParamDirection;
 pub(super) use routes::{validate_unique_route_bindings, validate_unique_route_bindings_into};
-pub(super) use version_parameter::VersionParameterValidator;
+pub(crate) use version_parameter::VersionParameterValidator;
+pub(super) use webhooks::WebhookValidator;
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HttpParamDirection {
-    In,
-    Out,
-    InOut,
-}
 
 pub(super) fn default_param_source(method: HttpMethod) -> HttpParamKind {
     match method {
@@ -29,14 +25,6 @@ pub(super) fn default_param_source(method: HttpMethod) -> HttpParamKind {
             HttpParamKind::Query
         }
         HttpMethod::Post | HttpMethod::Put | HttpMethod::Patch => HttpParamKind::Body,
-    }
-}
-
-pub(super) fn param_direction(attr: Option<&hir::ParamAttribute>) -> HttpParamDirection {
-    match attr.map(|value| value.0.as_str()) {
-        Some("out") => HttpParamDirection::Out,
-        Some("inout") => HttpParamDirection::InOut,
-        _ => HttpParamDirection::In,
     }
 }
 
@@ -122,7 +110,7 @@ pub(super) fn validate_stream_method(
         return Err(format!(
             "{label} method '{}' must use {}",
             op_name,
-            http_method_name(required)
+            required.as_str()
         ));
     }
     Ok(())
@@ -323,47 +311,43 @@ pub(super) fn validate_head_constraints(
     Ok(())
 }
 
-pub(super) fn http_method_name(method: HttpMethod) -> &'static str {
-    match method {
-        HttpMethod::Get => "GET",
-        HttpMethod::Post => "POST",
-        HttpMethod::Put => "PUT",
-        HttpMethod::Patch => "PATCH",
-        HttpMethod::Delete => "DELETE",
-        HttpMethod::Head => "HEAD",
-        HttpMethod::Options => "OPTIONS",
-    }
+pub(super) struct UpgradeValidationInput<'a> {
+    pub(super) op_name: &'a str,
+    pub(super) upgrade_mode: Option<super::semantics::UpgradeMode>,
+    pub(super) method: HttpMethod,
+    pub(super) request_params: &'a [HttpParam],
+    pub(super) return_type: Option<&'a hir::TypeSpec>,
 }
 
-pub(super) fn validate_upgrade_constraints(
-    op_name: &str,
-    upgrade_mode: Option<super::semantics::UpgradeMode>,
-    method: HttpMethod,
-    request_params: &[HttpParam],
-    return_type: Option<&hir::TypeSpec>,
-) -> RestHirResult<()> {
-    use super::semantics::UpgradeMode;
-    let Some(mode) = upgrade_mode else {
-        return Ok(());
-    };
-    if return_type.is_some() {
-        return Err(format!("@upgrade method '{}' must return void", op_name));
-    }
-    if method != HttpMethod::Get {
-        return Err(format!("@upgrade method '{}' must use GET", op_name));
-    }
-    if mode == UpgradeMode::Raw {
-        let has_body_param = request_params
-            .iter()
-            .any(|param| matches!(param.kind, HttpParamKind::Body));
-        if has_body_param {
+impl UpgradeValidationInput<'_> {
+    pub(super) fn validate(self) -> RestHirResult<()> {
+        use super::semantics::UpgradeMode;
+        let Some(mode) = self.upgrade_mode else {
+            return Ok(());
+        };
+        if self.return_type.is_some() {
             return Err(format!(
-                "@upgrade method '{}' cannot have @body parameters",
-                op_name
+                "@upgrade method '{}' must return void",
+                self.op_name
             ));
         }
+        if self.method != HttpMethod::Get {
+            return Err(format!("@upgrade method '{}' must use GET", self.op_name));
+        }
+        if mode == UpgradeMode::Raw {
+            let has_body_param = self
+                .request_params
+                .iter()
+                .any(|param| matches!(param.kind, HttpParamKind::Body));
+            if has_body_param {
+                return Err(format!(
+                    "@upgrade method '{}' cannot have @body parameters",
+                    self.op_name
+                ));
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) fn validate_websocket_stream_items(

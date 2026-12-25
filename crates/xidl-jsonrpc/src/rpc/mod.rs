@@ -7,18 +7,45 @@
 //! channel. Request ids start after the id reserved by the stream handshake.
 
 use crate::stream::{ClientStreamWriter, Reader, ReaderWriter};
-use crate::{Error, JSONRPC_VERSION, Pending, PendingRequest, RpcRequest};
+use crate::{DispatcherConfig, Error, RequestDispatcher, RpcReader, RpcWriter};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use serde_json::Value;
 use std::time::Duration;
-use tokio::sync::{Mutex, mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::sync::{Mutex, mpsc};
 
 /// Default time a request waits for its response before timing out.
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct StreamWriter {
+    writer: Mutex<ClientStreamWriter<Value, ()>>,
+}
+
+impl RpcWriter for StreamWriter {
+    type Frame = Value;
+
+    fn encode<T: Serialize>(&self, message: &T) -> Result<Self::Frame, Error> {
+        serde_json::to_value(message).map_err(Error::from)
+    }
+
+    async fn write_frame(&self, frame: Self::Frame) -> Result<(), Error> {
+        self.writer.lock().await.write(frame).await
+    }
+}
+
+struct StreamReader {
+    reader: Reader<'static, Value>,
+}
+
+impl RpcReader for StreamReader {
+    async fn next_value(&mut self) -> Result<Option<Value>, Error> {
+        match self.reader.read().await {
+            Some(Ok(value)) => Ok(Some(value)),
+            Some(Err(err)) => Err(err),
+            None => Ok(None),
+        }
+    }
+}
 
 /// A concurrent JSON-RPC client multiplexing requests over one stream.
 ///
@@ -29,12 +56,7 @@ const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// dropped, every pending request fails immediately instead of waiting for its
 /// timeout.
 pub struct RpcClient {
-    writer: Mutex<ClientStreamWriter<Value, ()>>,
-    pending: Arc<Pending>,
-    next_request_id: AtomicU64,
-    request_timeout: Duration,
-    read_task: JoinHandle<()>,
-    closed: Arc<AtomicBool>,
+    dispatcher: RequestDispatcher<StreamWriter>,
 }
 
 impl RpcClient {
@@ -53,23 +75,21 @@ impl RpcClient {
         request_timeout: Duration,
     ) -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (writer, reader) = session.into_parts();
-        let pending = Arc::new(Pending::new());
-        let closed = Arc::new(AtomicBool::new(false));
         let (notifications_tx, notifications_rx) = mpsc::unbounded_channel();
-        let read_task =
-            Self::spawn_dispatch(reader, pending.clone(), notifications_tx, closed.clone());
-        let next_request_id = AtomicU64::new(2);
-        (
-            Self {
+        let config = DispatcherConfig {
+            first_request_id: 2,
+            request_timeout,
+            write_error_message: "rpc stream write failed",
+        };
+        let dispatcher = RequestDispatcher::new(
+            StreamWriter {
                 writer: Mutex::new(writer),
-                pending,
-                next_request_id,
-                request_timeout,
-                read_task,
-                closed,
             },
-            notifications_rx,
-        )
+            StreamReader { reader },
+            config,
+            Some(notifications_tx),
+        );
+        (Self { dispatcher }, notifications_rx)
     }
 
     /// Sends a JSON-RPC request and awaits its correlated response.
@@ -81,32 +101,7 @@ impl RpcClient {
         P: Serialize,
         T: DeserializeOwned,
     {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(Error::Protocol("rpc client closed"));
-        }
-        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
-        let request = RpcRequest {
-            jsonrpc: JSONRPC_VERSION,
-            id: request_id,
-            method,
-            params,
-        };
-        let message = serde_json::to_value(request)?;
-        let (tx, rx) = oneshot::channel();
-        self.pending.insert(request_id, tx);
-        let _guard = PendingRequest::new(request_id, self.pending.clone());
-        if let Err(error) = self.writer.lock().await.write(message).await {
-            self.closed.store(true, Ordering::SeqCst);
-            self.pending.fail_all("rpc stream write failed");
-            return Err(error);
-        }
-
-        match tokio::time::timeout(self.request_timeout, rx).await {
-            Ok(Ok(Ok(value))) => serde_json::from_value(value).map_err(Error::from),
-            Ok(Ok(Err(error))) => Err(error),
-            Ok(Err(_)) => Err(Error::Protocol("rpc request canceled")),
-            Err(_) => Err(Error::RequestTimeout),
-        }
+        self.dispatcher.call(method, params).await
     }
 
     /// Sends a fire-and-forget JSON-RPC notification.
@@ -114,52 +109,12 @@ impl RpcClient {
     where
         P: Serialize,
     {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(Error::Protocol("rpc client closed"));
-        }
-        let params = serde_json::to_value(params)?;
-        let message = json!({
-            "jsonrpc": JSONRPC_VERSION,
-            "method": method,
-            "params": params,
-        });
-        if let Err(error) = self.writer.lock().await.write(message).await {
-            self.closed.store(true, Ordering::SeqCst);
-            self.pending.fail_all("rpc stream write failed");
-            return Err(error);
-        }
-        Ok(())
+        self.dispatcher.notify(method, params).await
     }
-}
 
-impl Drop for RpcClient {
-    fn drop(&mut self) {
-        self.closed.store(true, Ordering::SeqCst);
-        self.pending.fail_all("rpc client closed");
-        self.read_task.abort();
-    }
-}
-
-impl RpcClient {
-    /// Spawns the background task that routes incoming messages by request id.
-    fn spawn_dispatch(
-        mut reader: Reader<'static, Value>,
-        pending: Arc<Pending>,
-        notifications: mpsc::UnboundedSender<Value>,
-        closed: Arc<AtomicBool>,
-    ) -> JoinHandle<()> {
-        tokio::spawn(async move {
-            while let Some(result) = reader.read().await {
-                match result {
-                    Ok(value) => pending.route(value, &mut |value| {
-                        let _ = notifications.send(value);
-                    }),
-                    Err(_) => break,
-                }
-            }
-            closed.store(true, Ordering::SeqCst);
-            pending.fail_all("rpc stream closed");
-        })
+    /// Returns whether the client's underlying stream has been marked closed.
+    pub fn is_closed(&self) -> bool {
+        self.dispatcher.is_closed()
     }
 }
 

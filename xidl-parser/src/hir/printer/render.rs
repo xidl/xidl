@@ -18,7 +18,7 @@ impl IdlPrinter {
         }
     }
 
-    pub(super) fn render_type(value: &TypeSpec) -> String {
+    pub(crate) fn render_type(value: &TypeSpec) -> String {
         match value {
             TypeSpec::IntegerType(value) => Self::render_integer_type(value),
             TypeSpec::FloatingPtType => "double".to_string(),
@@ -105,7 +105,7 @@ impl IdlPrinter {
         value.idl_name().to_string()
     }
 
-    pub(super) fn render_switch_type(value: &SwitchTypeSpec) -> String {
+    pub(crate) fn render_switch_type(value: &SwitchTypeSpec) -> String {
         match value {
             SwitchTypeSpec::IntegerType(value) => Self::render_integer_type(value),
             SwitchTypeSpec::CharType => "char".to_string(),
@@ -204,11 +204,11 @@ impl IdlPrinter {
             .join(", ")
     }
 
-    pub(super) fn render_scoped(value: &ScopedName) -> String {
+    pub(crate) fn render_scoped(value: &ScopedName) -> String {
         value.idl_name()
     }
 
-    pub(super) fn render_expr(value: &ConstExpr) -> String {
+    pub(crate) fn render_expr(value: &ConstExpr) -> String {
         match value {
             ConstExpr::ScopedName(value) => Self::render_scoped(value),
             ConstExpr::Literal(value) => Self::render_literal(value),

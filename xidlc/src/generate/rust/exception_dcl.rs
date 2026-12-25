@@ -1,32 +1,31 @@
 use crate::error::IdlcResult;
 use crate::generate::rust::util::{
-    declarator_name, rust_deprecated_attr, rust_derive_info_with_extra,
-    rust_passthrough_attrs_from_annotations,
+    rust_deprecated_attr, rust_derive_info_with_extra, rust_passthrough_attrs_from_annotations,
 };
-use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderer};
-use crate::generate::utils::doc_lines_from_annotations;
+use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderScope, RustRenderer};
+use crate::generate::utils::{declarator_name, doc_lines_from_annotations};
 use serde_json::json;
 use xidl_parser::hir::{self, has_annotation};
 
 impl RustRender for hir::ExceptDcl {
     fn render(&self, renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
-        renderer.render_exception(self, &[])
+        renderer.render_exception(self, RustRenderScope::default_in(&[]))
     }
 }
 
 impl RustRenderer {
-    /// Renders an exception declaration using `module_path` for deprecation scope lookup.
+    /// Renders an exception declaration using `scope` for module and name resolution.
     pub(crate) fn render_exception(
         &self,
         def: &hir::ExceptDcl,
-        module_path: &[String],
+        scope: RustRenderScope<'_>,
     ) -> IdlcResult<RustRenderOutput> {
         // Like structs: the whole exception silences the lint when its
         // members reach deprecated declarations, so field type paths and
         // derive expansions stay quiet while consumers stay warned.
         let allow_deprecated = self
             .deprecated()
-            .exception_references_deprecated(module_path, def)
+            .exception_references_deprecated(scope.module_path, def)
             || rust_deprecated_attr(&[&def.annotations])?.is_some();
         let deprecated = def
             .member
@@ -49,14 +48,14 @@ impl RustRenderer {
                     || has_annotation(&member.annotations, "cookie");
                 member.ident.iter().map(move |decl| {
                     let raw_name = declarator_name(decl);
-                    let name = crate::generate::rust::util::rust_ident(&raw_name);
-                    let mut ty = self.declared_type(&member.ty, decl)?;
+                    let name = crate::generate::rust::util::rust_ident(raw_name);
+                    let mut ty = self.declared_type_in_scope(&member.ty, decl, scope)?;
                     let optional = member.is_optional();
                     if optional {
                         ty = format!("Option<{ty}>");
                     }
                     let wire_name =
-                        hir::effective_wire_name(&raw_name, &member.annotations, &def.annotations);
+                        hir::effective_wire_name(raw_name, &member.annotations, &def.annotations);
                     let rename = (wire_name != raw_name).then_some(wire_name);
                     Ok(json!({
                         "ty": ty,

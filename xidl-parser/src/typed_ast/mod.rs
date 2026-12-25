@@ -1,3 +1,7 @@
+mod doc_comments;
+mod parse_context;
+pub use parse_context::{FromTreeSitter, ParseContext};
+
 mod base_types;
 pub use base_types::*;
 use serde::Serialize;
@@ -76,10 +80,10 @@ pub enum TypeDclInner {
     TypedefDcl(TypedefDcl),
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for TypeDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for TypeDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("type_dcl"));
         let mut annotations = Vec::new();
@@ -153,10 +157,10 @@ pub struct Member {
     pub default: Option<Default>,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for Member {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for Member {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("member"));
         let mut annotations = Vec::new();
@@ -214,10 +218,10 @@ pub struct ConstDcl {
     pub value: ConstExpr,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for ConstDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for ConstDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("const_dcl"));
         let mut annotations = Vec::new();

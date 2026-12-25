@@ -48,10 +48,7 @@ pub fn generate(
     let non_interface = crate::generate::utils::strip_interfaces(document.spec);
     if !non_interface.0.is_empty() {
         let props = hashmap! {
-            "enable_render_header" => false,
-            "enable_metadata" => false,
-            "enable_serialize" => false,
-            "enable_deserialize" => false,
+            crate::targets::ENABLE_METADATA_PROPERTY => false,
             "enable_default_derive" => false,
             "bounded_runtime" => "::xidl_jsonrpc"
         };
@@ -68,18 +65,15 @@ pub fn generate(
 
 pub(crate) struct RustJsonRpcCodegen;
 
-impl crate::jsonrpc::Codegen for RustJsonRpcCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for RustJsonRpcCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(hashmap! {
-            "hir_kind" => "jsonrpc",
-            "enable_render_header" => true,
-            "enable_serialize" => true,
-            "enable_deserialize" => true,
-            "enable_metadata" => true
+            crate::targets::HIR_KIND_PROPERTY => "jsonrpc",
+            crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }
 
@@ -88,9 +82,8 @@ impl crate::jsonrpc::Codegen for RustJsonRpcCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         path: String,
         props: ::xidl_parser::hir::ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let jsonrpc_hir = input_hir.try_into_jsonrpc_hir()?;
         generate(jsonrpc_hir, Path::new(&path), props)
-            .map_err(|err| crate::jsonrpc::RpcError::new(err.to_string()))
     }
 }

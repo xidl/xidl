@@ -1,7 +1,8 @@
 use crate::generate::render_const_expr;
+use crate::generate::rust::render::RustScopedNameResolver;
 use xidl_parser::hir;
 
-pub fn rust_scoped_name(value: &hir::ScopedName) -> String {
+pub(crate) fn rust_scoped_name(value: &hir::ScopedName) -> String {
     let mut iter = value.name.iter();
     let mut parts = Vec::new();
     if let Some(first) = iter.next() {
@@ -12,11 +13,7 @@ pub fn rust_scoped_name(value: &hir::ScopedName) -> String {
         }
     }
     for part in iter {
-        parts.push(if part == "super" {
-            part.clone()
-        } else {
-            rust_ident(part)
-        });
+        parts.push(rust_ident(part));
     }
     let mut name = parts.join("::");
     if value.is_root {
@@ -25,7 +22,7 @@ pub fn rust_scoped_name(value: &hir::ScopedName) -> String {
     name
 }
 
-pub fn rust_integer_type(value: &hir::IntegerType) -> String {
+pub(crate) fn rust_integer_type(value: &hir::IntegerType) -> String {
     match value {
         hir::IntegerType::Char => "i8".to_string(),
         hir::IntegerType::UChar | hir::IntegerType::Octet | hir::IntegerType::U8 => {
@@ -41,7 +38,7 @@ pub fn rust_integer_type(value: &hir::IntegerType) -> String {
     }
 }
 
-pub fn rust_ident(value: &str) -> String {
+pub(crate) fn rust_ident(value: &str) -> String {
     const KEYWORDS: &[&str] = &[
         "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn",
         "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref",
@@ -56,7 +53,10 @@ pub fn rust_ident(value: &str) -> String {
     }
 }
 
-pub fn rust_const_type(ty: &hir::ConstType) -> String {
+pub(crate) fn rust_const_type_with_resolver(
+    ty: &hir::ConstType,
+    resolver: &dyn RustScopedNameResolver,
+) -> String {
     match ty {
         hir::ConstType::IntegerType(value) => rust_integer_type(value),
         hir::ConstType::FloatingPtType | hir::ConstType::FixedPtConstType => "f64".to_string(),
@@ -66,53 +66,25 @@ pub fn rust_const_type(ty: &hir::ConstType) -> String {
         hir::ConstType::StringType(_) | hir::ConstType::WideStringType(_) => {
             "&'static str".to_string()
         }
-        hir::ConstType::ScopedName(value) => rust_scoped_name(value),
+        hir::ConstType::ScopedName(value) => resolver.resolve_type(value),
         hir::ConstType::SequenceType(_) => "*const c_void".to_string(),
     }
 }
 
-pub fn rust_type(ty: &hir::TypeSpec) -> String {
-    match ty {
-        hir::TypeSpec::IntegerType(value) => rust_integer_type(value),
-        hir::TypeSpec::FloatingPtType => "f64".to_string(),
-        hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => "char".to_string(),
-        hir::TypeSpec::Boolean => "bool".to_string(),
-        hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
-            "::serde_json::Value".to_string()
-        }
-        hir::TypeSpec::ScopedName(value) => rust_scoped_name(value),
-        hir::TypeSpec::SequenceType(seq) => format!("Vec<{}>", rust_type(&seq.ty)),
-        hir::TypeSpec::StringType(_) | hir::TypeSpec::WideStringType(_) => "String".to_string(),
-        hir::TypeSpec::FixedPtType(_) => "f64".to_string(),
-        hir::TypeSpec::MapType(map) => format!(
-            "::std::collections::BTreeMap<{}, {}>",
-            rust_type(&map.key),
-            rust_type(&map.value)
-        ),
-        hir::TypeSpec::TemplateType(value) => format!(
-            "{}<{}>",
-            rust_ident(&value.ident),
-            value
-                .args
-                .iter()
-                .map(rust_type)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
-}
-
-pub fn rust_switch_type(value: &hir::SwitchTypeSpec) -> String {
+pub(crate) fn rust_switch_type_with_resolver(
+    value: &hir::SwitchTypeSpec,
+    resolver: &dyn RustScopedNameResolver,
+) -> String {
     match value {
         hir::SwitchTypeSpec::IntegerType(ty) => rust_integer_type(ty),
         hir::SwitchTypeSpec::CharType | hir::SwitchTypeSpec::WideCharType => "char".to_string(),
         hir::SwitchTypeSpec::BooleanType => "bool".to_string(),
-        hir::SwitchTypeSpec::ScopedName(value) => rust_scoped_name(value),
+        hir::SwitchTypeSpec::ScopedName(value) => resolver.resolve_type(value),
         hir::SwitchTypeSpec::OctetType => "u8".to_string(),
     }
 }
 
-pub fn rust_literal(value: &hir::Literal) -> String {
+pub(crate) fn rust_literal(value: &hir::Literal) -> String {
     match value {
         hir::Literal::IntegerLiteral(lit) => lit.0.clone(),
         hir::Literal::FloatingPtLiteral(lit) => {
@@ -133,11 +105,14 @@ pub fn rust_literal(value: &hir::Literal) -> String {
     }
 }
 
-/// Renders retained constant expressions using Rust unary syntax.
-pub fn render_const(expr: &hir::ConstExpr) -> String {
+/// Renders retained constant expressions using Rust unary syntax and `resolver`.
+pub(crate) fn render_const_with_resolver(
+    expr: &hir::ConstExpr,
+    resolver: &dyn RustScopedNameResolver,
+) -> String {
     render_const_expr(
         expr,
-        &rust_scoped_name,
+        &|name| resolver.resolve_const(name),
         &rust_literal,
         &|operator| match operator {
             hir::UnaryOperator::Add => "",
@@ -147,7 +122,7 @@ pub fn render_const(expr: &hir::ConstExpr) -> String {
     )
 }
 
-pub fn bitfield_type(value: &hir::BitFieldType) -> String {
+pub(crate) fn bitfield_type(value: &hir::BitFieldType) -> String {
     match value {
         hir::BitFieldType::Bool => "bool".to_string(),
         hir::BitFieldType::Octec => "u8".to_string(),

@@ -1,4 +1,4 @@
-#![cfg(not(tarpaulin_include))]
+#![cfg(all(not(tarpaulin_include), feature = "server", feature = "ws-client"))]
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -319,29 +319,39 @@ async fn ndjson_helpers_cover_success_streaming_and_stream_errors() {
     let body = encode_ndjson_body::<Payload>(boxed_ndjson(stream::iter(vec![Err(Error::new(
         500, "fail",
     ))])));
-    let result = http
+    let response = http
         .post(format!("http://{addr}/echo"))
         .body(body)
         .send()
-        .await;
-    match result {
-        Ok(response) => {
-            let _ = response.text().await.unwrap();
-        }
-        Err(err) => {
-            assert!(err.is_body() || err.is_request());
-        }
-    }
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = response.text().await.unwrap();
+    let lines = text
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        vec![serde_json::json!(
+            {"t":"error","error":{"status":500,"body":{"code":500,"msg":"fail"}}}
+        )]
+    );
 
     stop_server(handle).await;
 }
 
 #[tokio::test]
-async fn decode_ndjson_body_reports_codec_errors_for_long_lines() {
-    let long_line = format!("{}\n", "x".repeat(9_000));
-    let mut stream = decode_ndjson_body::<Payload>(Body::from(long_line));
+async fn decode_ndjson_body_reports_codec_errors_for_invalid_utf8() {
+    let mut stream = decode_ndjson_body::<Payload>(Body::from(vec![0xff_u8, b'\n']));
     let err = stream.next().await.unwrap().unwrap_err();
     assert_eq!(err.code, 400);
+    assert!(
+        err.message.starts_with("NDJSON transport:"),
+        "{}",
+        err.message
+    );
+    assert!(stream.next().await.is_none());
 }
 
 #[tokio::test]

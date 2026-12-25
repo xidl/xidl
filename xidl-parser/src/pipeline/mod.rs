@@ -25,8 +25,8 @@ use std::path::Path;
 
 pub use diagnose::DiagnoseOptions;
 pub use passes::{
-    CollectionBoundsPass, HttpUnionPass, JsonRpcProtocolPass, RestProtocolPass,
-    StructInheritancePass, UnionCasePass, VersioningPass,
+    AstDiagnosticPass, CollectionBoundsPass, HirDiagnosticPass, HttpUnionPass, JsonRpcProtocolPass,
+    RestProtocolPass, StructInheritancePass, UnionCasePass, VersioningPass,
 };
 use passes::{HttpSourcePasses, SourceAstPasses, SourceHirPasses};
 pub use types::{
@@ -36,6 +36,12 @@ use versioned_include::VersionedIncludes;
 
 /// Coordinates syntax, AST, HIR, semantic, versioning, and protocol passes.
 pub struct Pipeline;
+
+struct SourceLowering<'a> {
+    path: &'a Path,
+    resolver: &'a mut dyn IncludeResolver,
+    integer_imports: &'a semantic::IntegerImports,
+}
 
 struct ProjectionRequest<'a> {
     properties: &'a ParserProperties,
@@ -100,10 +106,15 @@ impl Pipeline {
         resolver: &mut dyn IncludeResolver,
     ) -> ParserResult<CompiledUnit> {
         let mut bag = DiagnosticBag::new();
-        let source_spec = Self::lower_source_with_bag(typed, &options.path, resolver, &mut bag)?;
         let layout = versioning::VersionLayout::from_properties(&options.properties)?;
         let selection = versioning::selection_from_properties(&options.properties)?;
         let integer_imports = semantic::IntegerImports::from_properties(&options.properties)?;
+        let mut lowering = SourceLowering {
+            path: &options.path,
+            resolver,
+            integer_imports: &integer_imports,
+        };
+        let source_spec = Self::lower_source_with_bag(typed, &mut lowering, &mut bag)?;
 
         let Some(record) = VersioningRecord::analyze(&source_spec)? else {
             if let Some(selection) = &selection {
@@ -183,7 +194,13 @@ impl Pipeline {
         resolver: &mut dyn IncludeResolver,
     ) -> ParserResult<Option<VersionMap>> {
         let mut bag = DiagnosticBag::new();
-        let source_spec = Self::lower_source_with_bag(typed, &options.path, resolver, &mut bag)?;
+        let integer_imports = semantic::IntegerImports::from_properties(&options.properties)?;
+        let mut lowering = SourceLowering {
+            path: &options.path,
+            resolver,
+            integer_imports: &integer_imports,
+        };
+        let source_spec = Self::lower_source_with_bag(typed, &mut lowering, &mut bag)?;
         let Some(record) = VersioningRecord::analyze(&source_spec)? else {
             return Ok(None);
         };
@@ -194,7 +211,6 @@ impl Pipeline {
             .and_then(|name| name.to_str())
             .map(str::to_owned)
             .unwrap_or_else(|| options.path.to_string_lossy().into_owned());
-        let integer_imports = semantic::IntegerImports::from_properties(&options.properties)?;
         Self::version_map_from_spec(
             &source_spec,
             &record,
@@ -214,7 +230,13 @@ impl Pipeline {
         resolver: &mut dyn IncludeResolver,
     ) -> ParserResult<Specification> {
         let mut bag = DiagnosticBag::new();
-        Self::lower_source_with_bag(value, path, resolver, &mut bag)
+        let imports = semantic::IntegerImports::default();
+        let mut lowering = SourceLowering {
+            path,
+            resolver,
+            integer_imports: &imports,
+        };
+        Self::lower_source_with_bag(value, &mut lowering, &mut bag)
     }
 
     /// Lowers a typed AST through source validation, versioning validation, and semantic analysis.
@@ -225,11 +247,16 @@ impl Pipeline {
         resolver: &mut dyn IncludeResolver,
     ) -> ParserResult<Specification> {
         let mut bag = DiagnosticBag::new();
-        let spec = Self::lower_source_with_bag(value, path, resolver, &mut bag)?;
+        let imports = semantic::IntegerImports::from_properties(properties)?;
+        let mut lowering = SourceLowering {
+            path,
+            resolver,
+            integer_imports: &imports,
+        };
+        let spec = Self::lower_source_with_bag(value, &mut lowering, &mut bag)?;
         if let Some(record) = VersioningRecord::analyze(&spec)? {
             HttpSourcePasses::validate_version_transport(&record)?;
         }
-        let imports = semantic::IntegerImports::from_properties(properties)?;
         let spec = Self::finalize(spec, &imports)?;
         semantic::StructFields::validate(&spec, properties)?;
         Ok(spec)
@@ -238,38 +265,29 @@ impl Pipeline {
     /// Lowers a typed AST using the default filesystem resolver.
     pub fn lower_spec_default(value: typed_ast::Specification) -> ParserResult<Specification> {
         let mut resolver = FsIncludeResolver;
-        let mut includes = VersionedIncludes::new(&mut resolver, None);
-        let mut bag = DiagnosticBag::new();
-        SourceAstPasses::run(&value, &mut bag);
-        HttpSourcePasses::run_ast(&value, &mut bag);
-        Self::check_ast_bag(&bag)?;
-        let spec = Specification::lower_raw(value, &mut includes)?;
-        SourceHirPasses::run(&spec, &mut bag);
-        HttpSourcePasses::run_hir(&spec, &mut bag);
-        bag.check_errors()?;
-        if let Some(record) = VersioningRecord::analyze(&spec)? {
-            HttpSourcePasses::validate_version_transport(&record)?;
-        }
-        let spec = Self::finalize(spec, &semantic::IntegerImports::default())?;
-        semantic::StructFields::validate(&spec, &Default::default())?;
-        Ok(spec)
+        Self::lower_spec(
+            value,
+            &ParserProperties::default(),
+            Path::new(""),
+            &mut resolver,
+        )
     }
 
     fn lower_source_with_bag(
         value: typed_ast::Specification,
-        path: &Path,
-        resolver: &mut dyn IncludeResolver,
+        lowering: &mut SourceLowering<'_>,
         bag: &mut DiagnosticBag,
     ) -> ParserResult<Specification> {
         SourceAstPasses::run(&value, bag);
         HttpSourcePasses::run_ast(&value, bag);
         Self::check_ast_bag(bag)?;
-        let current = Self::current_path(path);
-        let mut includes = VersionedIncludes::new(resolver, current);
+        let current = Self::current_path(lowering.path);
+        let mut includes =
+            VersionedIncludes::new(lowering.resolver, current, lowering.integer_imports.clone());
         let spec = Specification::lower_raw(value, &mut includes)?;
         SourceHirPasses::run(&spec, bag);
         HttpSourcePasses::run_hir(&spec, bag);
-        bag.check_errors()?;
+        ParseError::check_diagnostics(bag)?;
         Ok(spec)
     }
 
@@ -301,6 +319,8 @@ impl Pipeline {
     }
 
     fn current_path(path: &Path) -> Option<String> {
-        path.to_str().map(str::to_string)
+        (!path.as_os_str().is_empty())
+            .then(|| path.to_str().map(str::to_string))
+            .flatten()
     }
 }

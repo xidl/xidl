@@ -98,13 +98,13 @@ impl Default for Schema {
     }
 }
 
-impl From<RefOr<Schema>> for Schema {
-    fn from(value: RefOr<Schema>) -> Self {
+impl TryFrom<RefOr<Schema>> for Schema {
+    type Error = Ref;
+
+    fn try_from(value: RefOr<Schema>) -> Result<Self, Self::Error> {
         match value {
-            RefOr::Ref(_) => {
-                panic!("Invalid type `RefOr::Ref` provided, cannot convert to RefOr::T<Schema>")
-            }
-            RefOr::T(value) => value,
+            RefOr::Ref(reference) => Err(reference),
+            RefOr::T(schema) => Ok(schema),
         }
     }
 }

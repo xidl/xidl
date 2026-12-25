@@ -41,7 +41,14 @@ pub(crate) struct SecurityContext {
     pub(crate) api_key_requirements: Vec<ApiKeyContext>,
     pub(crate) auth_source_interface: bool,
     pub(crate) auth_source_method: bool,
-    pub(crate) auth_ty: String,
+    pub(crate) auth_kind: &'static str,
+}
+
+impl SecurityContext {
+    /// Returns whether any HTTP authentication requirement applies.
+    pub(crate) fn has_auth(&self) -> bool {
+        self.has_basic_auth || self.has_bearer_auth || !self.api_key_requirements.is_empty()
+    }
 }
 
 pub(crate) fn security_context(profile: &Option<HttpSecurityProfile>) -> SecurityContext {
@@ -84,16 +91,16 @@ pub(crate) fn security_context(profile: &Option<HttpSecurityProfile>) -> Securit
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let auth_ty = if has_basic_auth && !has_bearer_auth && api_key_requirements.is_empty() {
-        "xidl_rust_axum::auth::basic::BasicAuth".to_string()
+    let auth_kind = if has_basic_auth && !has_bearer_auth && api_key_requirements.is_empty() {
+        "basic"
     } else if has_bearer_auth && !has_basic_auth && api_key_requirements.is_empty() {
-        "xidl_rust_axum::auth::bearer::BearerAuth".to_string()
+        "bearer"
     } else if api_key_requirements.len() == 1 && !has_basic_auth && !has_bearer_auth {
-        "xidl_rust_axum::ApiKeyAuth".to_string()
+        "api_key"
     } else if has_basic_auth || has_bearer_auth || !api_key_requirements.is_empty() {
-        "xidl_rust_axum::ClientAuth".to_string()
+        "client"
     } else {
-        String::new()
+        "none"
     };
 
     SecurityContext {
@@ -102,7 +109,7 @@ pub(crate) fn security_context(profile: &Option<HttpSecurityProfile>) -> Securit
         api_key_requirements,
         auth_source_interface,
         auth_source_method,
-        auth_ty,
+        auth_kind,
     }
 }
 
@@ -127,25 +134,9 @@ pub(crate) fn http_method_code(method: HttpMethod) -> String {
 }
 
 pub(crate) fn http_method_fn(method: HttpMethod) -> String {
-    match method {
-        HttpMethod::Get => "get".to_string(),
-        HttpMethod::Post => "post".to_string(),
-        HttpMethod::Put => "put".to_string(),
-        HttpMethod::Patch => "patch".to_string(),
-        HttpMethod::Delete => "delete".to_string(),
-        HttpMethod::Head => "head".to_string(),
-        HttpMethod::Options => "options".to_string(),
-    }
+    method.as_lower_str().to_string()
 }
 
 pub(crate) fn reqwest_method_code(method: HttpMethod) -> String {
-    match method {
-        HttpMethod::Get => "GET".to_string(),
-        HttpMethod::Post => "POST".to_string(),
-        HttpMethod::Put => "PUT".to_string(),
-        HttpMethod::Patch => "PATCH".to_string(),
-        HttpMethod::Delete => "DELETE".to_string(),
-        HttpMethod::Head => "HEAD".to_string(),
-        HttpMethod::Options => "OPTIONS".to_string(),
-    }
+    method.as_str().to_string()
 }

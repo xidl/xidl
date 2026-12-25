@@ -4,12 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::scope::resolve_canonical;
 use crate::openapi::schema::Schema;
-use crate::openapi::{OpenApiFilename, Ref, RefOr};
+use crate::openapi::{Ref, RefOr};
+use crate::targets::OpenApiFilename;
 use xidl_parser::hir;
 use xidl_parser::semantic::{MapKind, MapSources};
 
-use super::naming::scoped_name;
 use super::units::{DocumentUnits, ImportedSchema};
+use crate::generate::utils::{declarator_name, dotted_scoped_name as scoped_name};
 
 /// A case writes its tag inline. Only a schema reference needs the enum
 /// component, regardless of whether the reference occurs before or after the union.
@@ -71,7 +72,7 @@ impl SchemaNames {
                 }
                 hir::Definition::TypeDcl(hir::TypeDcl::TypedefDcl(alias)) => {
                     for decl in &alias.decl {
-                        self.insert(module_path, &super::naming::declarator_name(decl));
+                        self.insert(module_path, declarator_name(decl));
                     }
                     if let hir::TypedefType::ConstrTypeDcl(constr) = &alias.ty {
                         self.collect_constructed(constr, module_path);

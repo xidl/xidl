@@ -17,10 +17,10 @@ pub enum InterfaceDclInner {
     InterfaceDef(InterfaceDef),
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for InterfaceDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for InterfaceDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -106,10 +106,10 @@ pub struct OpDcl {
     pub raises: Option<RaisesExpr>,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for OpDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for OpDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("op_dcl"));
         let mut annotations = Vec::new();
@@ -167,10 +167,10 @@ pub enum OpTypeSpec {
     TypeSpec(TypeSpec),
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for OpTypeSpec {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for OpTypeSpec {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         let child = node.children(&mut node.walk()).next().ok_or_else(|| {
             crate::error::ParseError::UnexpectedNode(format!(
@@ -183,7 +183,7 @@ impl<'a> crate::parser::FromTreeSitter<'a> for OpTypeSpec {
         }
         match child.kind_id() {
             xidl_parser_derive::node_id!("type_spec") => Ok(Self::TypeSpec(
-                crate::parser::FromTreeSitter::from_node(child, ctx)?,
+                crate::typed_ast::FromTreeSitter::from_node(child, ctx)?,
             )),
             _ => Err(crate::error::ParseError::UnexpectedNode(format!(
                 "parent: {}, got: {}",
@@ -205,10 +205,10 @@ pub struct ParamDcl {
     pub declarator: SimpleDeclarator,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for ParamDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for ParamDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("param_dcl"));
         let mut annotations = Vec::new();
@@ -258,10 +258,10 @@ impl<'a> crate::parser::FromTreeSitter<'a> for ParamDcl {
 #[derive(Clone, Debug, Serialize)]
 pub struct ParamAttribute(pub String);
 
-impl<'a> crate::parser::FromTreeSitter<'a> for ParamAttribute {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for ParamAttribute {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -288,10 +288,10 @@ pub enum AttrDclInner {
     AttrSpec(AttrSpec),
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for AttrDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for AttrDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(node.kind_id(), xidl_parser_derive::node_id!("attr_dcl"));
         let mut annotations = vec![];

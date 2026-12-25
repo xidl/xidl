@@ -66,13 +66,9 @@ pub enum Error {
     /// JSON serialization or deserialization failed.
     Json(serde_json::Error),
     /// MessagePack serialization or deserialization failed.
-    #[cfg(feature = "msgpack")]
     Msgpack(String),
     /// Indicates a wire frame exceeded the configured maximum length.
-    FrameTooLarge {
-        max: usize,
-        framing: &'static str,
-    },
+    FrameTooLarge { max: usize, framing: &'static str },
     /// A JSON-RPC error returned by the peer.
     Rpc {
         code: ErrorCode,
@@ -81,6 +77,7 @@ pub enum Error {
     },
     /// A request did not receive a response before its deadline.
     RequestTimeout,
+    /// A JSON-RPC protocol contract was violated.
     Protocol(&'static str),
 }
 
@@ -89,7 +86,6 @@ impl std::fmt::Display for Error {
         match self {
             Self::Io(err) => write!(f, "io error: {err}"),
             Self::Json(err) => write!(f, "json error: {err}"),
-            #[cfg(feature = "msgpack")]
             Self::Msgpack(message) => write!(f, "msgpack error: {message}"),
             Self::FrameTooLarge { max, framing } => {
                 write!(f, "frame exceeds maximum length {max} bytes ({framing})")
@@ -120,6 +116,20 @@ impl From<std::io::Error> for Error {
 impl From<serde_json::Error> for Error {
     fn from(err: serde_json::Error) -> Self {
         Self::Json(err)
+    }
+}
+
+#[cfg(feature = "msgpack")]
+impl From<rmp_serde::encode::Error> for Error {
+    fn from(err: rmp_serde::encode::Error) -> Self {
+        Self::Msgpack(err.to_string())
+    }
+}
+
+#[cfg(feature = "msgpack")]
+impl From<rmp_serde::decode::Error> for Error {
+    fn from(err: rmp_serde::decode::Error) -> Self {
+        Self::Msgpack(err.to_string())
     }
 }
 

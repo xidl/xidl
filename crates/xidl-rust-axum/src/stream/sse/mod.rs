@@ -1,4 +1,4 @@
-use super::{SseClientStream, SseStream, StreamException, StreamOutcome};
+use super::{SseClientStream, SseStream, StreamOutcome};
 use crate::Error;
 use futures_util::{Stream, StreamExt};
 

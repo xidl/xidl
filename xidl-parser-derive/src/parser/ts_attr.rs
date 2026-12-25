@@ -27,9 +27,6 @@ pub(crate) fn parse(attrs: &[syn::Attribute], target: &str) -> syn::Result<TsAtt
                 parsed.transparent = bool_value(&meta)?;
             } else if meta.path.is_ident("mark") {
                 parsed.mark = bool_value(&meta)?;
-            } else if meta.path.is_ident("name") {
-                let value = meta.value()?;
-                let _: LitStr = value.parse()?;
             } else {
                 return Err(meta.error(format!(
                     "unknown ts attribute `{}` on {target}",

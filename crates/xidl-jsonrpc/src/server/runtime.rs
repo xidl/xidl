@@ -1,14 +1,18 @@
 use crate::Error;
 use crate::codec::Codec;
 use crate::server::handler::MultiHandler;
-use crate::transport::{IoListener, Listener, Stream};
+use crate::server::session::{DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, ServerSession, SessionLimits};
+use crate::transport::{IoListener, Listener, Stream, TransportOptions};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 struct ServerBinding {
     listener: Box<dyn Listener>,
     endpoint: Option<String>,
 }
+
+type SessionErrorCallback = Arc<dyn Fn(Error) + Send + Sync>;
 
 const DEFAULT_MAX_IN_FLIGHT: usize = 256;
 
@@ -19,6 +23,8 @@ pub struct ServerBuilder {
     services: Vec<Arc<dyn crate::Handler>>,
     codec: Codec,
     max_in_flight: usize,
+    max_in_flight_per_connection: usize,
+    on_session_error: Option<SessionErrorCallback>,
 }
 
 /// JSON-RPC server bound to a transport listener.
@@ -28,6 +34,8 @@ pub struct Server {
     services: Vec<Arc<dyn crate::Handler>>,
     codec: Codec,
     max_in_flight: usize,
+    max_in_flight_per_connection: usize,
+    on_session_error: Option<SessionErrorCallback>,
 }
 
 impl Server {
@@ -39,6 +47,8 @@ impl Server {
             services: Vec::new(),
             codec: Codec::Json,
             max_in_flight: DEFAULT_MAX_IN_FLIGHT,
+            max_in_flight_per_connection: DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
+            on_session_error: None,
         }
     }
 
@@ -50,28 +60,42 @@ impl Server {
     /// Serves incoming connections until the listener stops accepting streams.
     pub async fn serve(self) -> Result<(), Error> {
         let handler = Arc::new(MultiHandler::new(self.services));
-        let global_in_flight = Arc::new(Semaphore::new(self.max_in_flight));
-        self.listener.set_frame_kind(self.codec.frame_kind());
-        loop {
-            let (stream, _peer) = match self.listener.accept().await {
-                Ok(v) => v,
-                Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
-                Err(err) => return Err(err.into()),
-            };
-            let handler = handler.clone();
-            let global_in_flight = global_in_flight.clone();
-            tokio::spawn(async move {
-                let mut session = super::session::ServerSession::with_limits(
-                    stream,
-                    handler,
-                    self.codec,
-                    global_in_flight,
-                );
-                if let Err(error) = session.run().await {
-                    eprintln!("xidl-jsonrpc session failed: {error}");
+        let limits = SessionLimits::new(
+            Arc::new(Semaphore::new(self.max_in_flight)),
+            self.max_in_flight_per_connection,
+        );
+        let on_session_error = self.on_session_error;
+        let mut sessions = JoinSet::new();
+        let exit_result = loop {
+            tokio::select! {
+                accepted = self.listener.accept() => {
+                    let (stream, _peer) = match accepted {
+                        Ok(v) => v,
+                        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => break Ok(()),
+                        Err(err) => break Err(err.into()),
+                    };
+                    let handler = handler.clone();
+                    let limits = limits.clone();
+                    let on_session_error = on_session_error.clone();
+                    sessions.spawn(async move {
+                        let mut session = ServerSession::with_limits(
+                            stream,
+                            handler,
+                            self.codec,
+                            limits,
+                        );
+                        if let Err(error) = session.run().await {
+                            if let Some(callback) = on_session_error.as_ref() {
+                                callback(error);
+                            }
+                        }
+                    });
                 }
-            });
-        }
+                Some(_) = sessions.join_next(), if !sessions.is_empty() => {}
+            }
+        };
+        while sessions.join_next().await.is_some() {}
+        exit_result
     }
 }
 
@@ -106,6 +130,21 @@ impl ServerBuilder {
         self
     }
 
+    /// Sets the maximum number of in-flight requests per accepted connection.
+    pub fn with_max_in_flight_per_connection(mut self, max_in_flight: usize) -> Self {
+        self.max_in_flight_per_connection = max_in_flight.max(1);
+        self
+    }
+
+    /// Registers a callback invoked when a connection session terminates with an error.
+    pub fn with_session_error_handler<F>(mut self, on_error: F) -> Self
+    where
+        F: Fn(Error) + Send + Sync + 'static,
+    {
+        self.on_session_error = Some(Arc::new(on_error));
+        self
+    }
+
     /// Serves requests over an existing stream by wrapping it in a listener.
     pub fn with_stream<S>(self, stream: S) -> Self
     where
@@ -132,7 +171,8 @@ impl ServerBuilder {
                 listener,
             }
         } else if let Some(endpoint) = self.endpoint {
-            let (listener, endpoint) = crate::transport::bind(&endpoint).await?.into_parts();
+            let options = TransportOptions::new().with_frame_kind(self.codec.frame_kind());
+            let (listener, endpoint) = options.bind(&endpoint).await?.into_parts();
             ServerBinding {
                 listener,
                 endpoint: Some(endpoint),
@@ -148,6 +188,8 @@ impl ServerBuilder {
     pub async fn build(self) -> Result<Server, Error> {
         let codec = self.codec;
         let max_in_flight = self.max_in_flight;
+        let max_in_flight_per_connection = self.max_in_flight_per_connection;
+        let on_session_error = self.on_session_error.clone();
         let (binding, services) = self.resolve_binding().await?;
 
         Ok(Server {
@@ -156,6 +198,8 @@ impl ServerBuilder {
             services,
             codec,
             max_in_flight,
+            max_in_flight_per_connection,
+            on_session_error,
         })
     }
 

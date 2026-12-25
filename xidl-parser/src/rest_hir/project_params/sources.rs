@@ -2,7 +2,7 @@
 
 use super::super::semantics::SourceBinding;
 use super::super::semantics::{HttpStreamKind, has_annotation, has_optional_annotation};
-use super::super::validate::{HttpParamDirection, default_param_source, param_direction};
+use super::super::validate::{HttpParamDirection, default_param_source};
 use super::super::{HttpMethod, HttpParam, HttpParamKind, HttpRoute, RestHirResult};
 use crate::hir;
 use std::collections::HashSet;
@@ -42,7 +42,7 @@ impl ParameterSources {
     /// Projects a request parameter, excluding response-only declarations.
     pub(crate) fn request(&self, param: &hir::ParamDcl) -> RestHirResult<Option<HttpParam>> {
         if matches!(
-            param_direction(param.attr.as_ref()),
+            hir::ParamAttribute::direction(param.attr.as_ref()),
             HttpParamDirection::Out
         ) {
             return Ok(None);
@@ -52,7 +52,10 @@ impl ParameterSources {
 
     /// Projects a response parameter, excluding input-only declarations.
     pub(crate) fn response(&self, param: &hir::ParamDcl) -> RestHirResult<Option<HttpParam>> {
-        if matches!(param_direction(param.attr.as_ref()), HttpParamDirection::In) {
+        if matches!(
+            hir::ParamAttribute::direction(param.attr.as_ref()),
+            HttpParamDirection::In
+        ) {
             return Ok(None);
         }
         self.project(param).map(Some)
@@ -65,7 +68,7 @@ impl ParameterSources {
             || hir::field_rename(&param.annotations).unwrap_or_else(|| param.declarator.0.clone()),
             |binding| binding.wire_name(&param.declarator.0, &param.annotations, &[]),
         );
-        let kind = match param_direction(param.attr.as_ref()) {
+        let kind = match hir::ParamAttribute::direction(param.attr.as_ref()) {
             HttpParamDirection::Out | HttpParamDirection::InOut => binding
                 .map(|value| value.source)
                 .unwrap_or(HttpParamKind::Body),

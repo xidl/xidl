@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fs::File;
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
 use std::io::BufReader;
+use std::net::SocketAddr;
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
 use std::sync::Arc;
 
@@ -18,9 +19,8 @@ pub(crate) fn io_other<E: std::fmt::Display>(err: E) -> std::io::Error {
     std::io::Error::other(err.to_string())
 }
 
-#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
 pub(crate) fn socket_bind_addr(host: &str, port: u16) -> String {
-    let bind_host = if host.contains(':') {
+    let bind_host = if host.contains(':') && !host.starts_with('[') {
         format!("[{host}]")
     } else {
         host.to_string()
@@ -52,7 +52,7 @@ impl TransportUrl {
         Ok(Self { url, params })
     }
 
-    #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
+    #[cfg(feature = "transport-websocket")]
     pub(crate) fn scheme(&self) -> &str {
         self.url.scheme()
     }
@@ -70,6 +70,22 @@ impl TransportUrl {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "endpoint missing port")
         })?;
         Ok((host.to_string(), port))
+    }
+
+    /// Formats the bound endpoint with the resolved OS-assigned port and without
+    /// server-side credential query parameters.
+    pub(crate) fn resolved_endpoint(&self, local_addr: SocketAddr) -> String {
+        let host = self
+            .url
+            .host_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| local_addr.ip().to_string());
+        let authority = socket_bind_addr(&host, local_addr.port());
+        let path = match self.url.path() {
+            "" | "/" => "",
+            other => other,
+        };
+        format!("{}://{authority}{path}", self.url.scheme())
     }
 
     #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]

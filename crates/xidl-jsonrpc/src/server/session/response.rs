@@ -38,7 +38,6 @@ impl ResponseCodec {
                 message: err.to_string(),
                 data: None,
             },
-            #[cfg(feature = "msgpack")]
             Error::Msgpack(message) => RpcError {
                 code: ErrorCode::ParseError.code(),
                 message,

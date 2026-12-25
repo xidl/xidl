@@ -42,16 +42,12 @@ pub(crate) fn is_composite_type(ty: &hir::TypeSpec) -> bool {
 }
 
 pub(crate) fn map_body_codec(content_type: &str) -> Option<HttpBodyCodec> {
-    if content_type.eq_ignore_ascii_case("application/json") {
-        Some(HttpBodyCodec::Json)
-    } else if content_type.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
-        Some(HttpBodyCodec::FormUrlEncoded)
-    } else if content_type.eq_ignore_ascii_case("application/msgpack") {
-        Some(HttpBodyCodec::Msgpack)
-    } else if content_type.eq_ignore_ascii_case("text/plain") {
-        Some(HttpBodyCodec::Text)
-    } else {
-        None
+    match xidl_http::canonical_media_type(content_type).as_str() {
+        xidl_http::MIME_JSON => Some(HttpBodyCodec::Json),
+        xidl_http::MIME_FORM_URLENCODED => Some(HttpBodyCodec::FormUrlEncoded),
+        xidl_http::MIME_MSGPACK => Some(HttpBodyCodec::Msgpack),
+        xidl_http::MIME_TEXT_PLAIN => Some(HttpBodyCodec::Text),
+        _ => None,
     }
 }
 

@@ -1,31 +1,29 @@
 //! Type and schema projections of an IDL union's shared wire layout.
 
 use super::contexts::{FieldTypeContext, FieldZodContext, TaggedCase, TsType, ZodSchema};
-use super::names::{declarator_name, ts_prop_name};
+use super::names::ts_prop_name;
 use super::struct_fields::FieldDecl;
 use super::type_expr::{ts_type_for_element, zod_schema_for_element};
-use super::type_target::TypeRefTarget;
+use crate::generate::utils::declarator_name;
 use crate::generate::utils::union_wire::UnionWire;
 use xidl_parser::hir;
 use xidl_parser::hir::has_annotation;
 
 pub(super) struct TsUnion<'a> {
     pub(super) definition: &'a hir::UnionDef,
-    pub(super) module_path: &'a [String],
 }
 
 impl TsUnion<'_> {
-    pub(super) fn types(&self, target: TypeRefTarget) -> Vec<TsType> {
+    pub(super) fn types(&self) -> Vec<TsType> {
         let discriminator = self.definition.discriminator();
         self.definition
             .case
             .iter()
             .map(|case| {
                 let element = &case.element;
-                let payload =
-                    || ts_type_for_element(&element.ty, &element.value, self.module_path, target);
+                let payload = || ts_type_for_element(&element.ty, &element.value);
                 if let Some(member) = &discriminator {
-                    let payload = match self.inline_fields(element, target) {
+                    let payload = match self.inline_fields(element) {
                         Some(fields) => TsType::InlineStruct(
                             fields
                                 .map(|field| FieldTypeContext {
@@ -65,9 +63,8 @@ impl TsUnion<'_> {
 
     pub(super) fn schema(&self) -> ZodSchema {
         let discriminator = self.definition.discriminator();
-        let payload = |case: &hir::Case| {
-            zod_schema_for_element(&case.element.ty, &case.element.value, self.module_path)
-        };
+        let payload =
+            |case: &hir::Case| zod_schema_for_element(&case.element.ty, &case.element.value);
         if let Some(member) = &discriminator {
             let cases = self
                 .definition
@@ -75,7 +72,7 @@ impl TsUnion<'_> {
                 .iter()
                 .map(|case| TaggedCase {
                     labels: UnionWire::tags(case),
-                    payload: match self.inline_fields(&case.element, TypeRefTarget::Types) {
+                    payload: match self.inline_fields(&case.element) {
                         Some(fields) => ZodSchema::Object(
                             fields
                                 .map(|field| FieldZodContext {
@@ -126,7 +123,6 @@ impl TsUnion<'_> {
     fn inline_fields<'a>(
         &'a self,
         element: &'a hir::ElementSpec,
-        target: TypeRefTarget,
     ) -> Option<impl Iterator<Item = FieldDecl> + 'a> {
         let hir::ElementSpecTy::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(record)) = &element.ty
         else {
@@ -136,9 +132,7 @@ impl TsUnion<'_> {
             record
                 .members()
                 .filter(|member| !hir::is_skipped(&member.annotations))
-                .flat_map(move |member| {
-                    FieldDecl::project(member, &record.annotations, self.module_path, target)
-                }),
+                .flat_map(move |member| FieldDecl::project(member, &record.annotations)),
         )
     }
 

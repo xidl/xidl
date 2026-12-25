@@ -35,6 +35,57 @@ fn rejects_interface_declarations() {
             .contains("does not support the `interface Greeter`"),
         "unexpected error: {error}"
     );
+    assert!(
+        !error.to_string().contains("rust-axum"),
+        "plain rust error must not name sibling targets: {error}"
+    );
+}
+
+#[test]
+fn accepts_generic_bounded_runtime_and_rejects_invalid_paths() {
+    let custom = RustRenderer::new(HashMap::from([(
+        "bounded_runtime".to_string(),
+        json!("::custom_runtime"),
+    )]))
+    .expect("valid custom runtime path");
+    let ty = hir::TypeSpec::StringType(hir::StringType {
+        bound: Some(hir::PositiveIntConst(hir::ConstExpr::Literal(
+            hir::Literal::IntegerLiteral(hir::IntegerLiteral("16".to_string())),
+        ))),
+    });
+    assert_eq!(
+        custom
+            .type_name_with_resolver(&ty, &super::render::DefaultRustNameResolver)
+            .expect("render bounded string"),
+        "::custom_runtime::BoundedString<16>"
+    );
+
+    let with_rt = RustRenderer::new(HashMap::new())
+        .expect("default renderer")
+        .with_runtime("::my_transport");
+    assert_eq!(
+        with_rt
+            .type_name_with_resolver(
+                &hir::TypeSpec::AnyType,
+                &super::render::DefaultRustNameResolver
+            )
+            .expect("render any"),
+        "::my_transport::serde_json::Value"
+    );
+    assert_eq!(
+        with_rt
+            .type_name_with_resolver(&ty, &super::render::DefaultRustNameResolver)
+            .expect("render bounded string"),
+        "::my_transport::BoundedString<16>"
+    );
+
+    let err = RustRenderer::new(HashMap::from([(
+        "bounded_runtime".to_string(),
+        json!("not valid::path!"),
+    )]))
+    .err()
+    .expect("invalid runtime path must fail");
+    assert!(err.to_string().contains("bounded_runtime"), "got: {err}");
 }
 
 #[test]

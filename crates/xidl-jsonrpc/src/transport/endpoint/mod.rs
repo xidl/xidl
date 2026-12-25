@@ -1,7 +1,7 @@
 use super::core::{BoundListener, Listener, Stream};
-use super::{InprocListener, connect_inproc};
+use super::{InprocListener, TransportOptions, connect_inproc};
 
-enum Endpoint {
+pub(super) enum Endpoint {
     Inproc(String),
     Ipc(String),
     Quic(String),
@@ -13,7 +13,7 @@ enum Endpoint {
 }
 
 impl Endpoint {
-    fn parse(endpoint: &str) -> Self {
+    pub(super) fn parse(endpoint: &str) -> Self {
         if let Some(name) = endpoint.strip_prefix("inproc://") {
             Self::Inproc(name.to_string())
         } else if let Some(path) = endpoint.strip_prefix("ipc://") {
@@ -33,7 +33,7 @@ impl Endpoint {
         }
     }
 
-    async fn bind(self) -> std::io::Result<BoundListener> {
+    pub(super) async fn bind(self, options: TransportOptions) -> std::io::Result<BoundListener> {
         let endpoint = self.display();
         let listener: Box<dyn Listener> = match self {
             Endpoint::Inproc(name) => Box::new(InprocListener::bind(name)?),
@@ -93,11 +93,17 @@ impl Endpoint {
             Endpoint::WebSocket(endpoint) => {
                 #[cfg(feature = "transport-websocket")]
                 {
-                    Box::new(super::WebSocketListener::bind(&endpoint).await?)
+                    Box::new(
+                        super::WebSocketListener::bind_with_frame_kind(
+                            &endpoint,
+                            options.frame_kind(),
+                        )
+                        .await?,
+                    )
                 }
                 #[cfg(not(feature = "transport-websocket"))]
                 {
-                    let _ = endpoint;
+                    let _ = (endpoint, options);
                     return Err(super::unsupported(
                         "websocket transport requires `transport-websocket` feature",
                     ));
@@ -128,7 +134,10 @@ impl Endpoint {
         Ok(BoundListener::new(listener, resolved))
     }
 
-    async fn connect(self) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
+    pub(super) async fn connect(
+        self,
+        options: TransportOptions,
+    ) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
         match self {
             Endpoint::Inproc(name) => Ok(Box::new(connect_inproc(&name)?)),
             Endpoint::Ipc(path) => {
@@ -174,11 +183,11 @@ impl Endpoint {
             Endpoint::WebSocket(endpoint) => {
                 #[cfg(feature = "transport-websocket")]
                 {
-                    super::connect_websocket(&endpoint).await
+                    options.connect_websocket(&endpoint).await
                 }
                 #[cfg(not(feature = "transport-websocket"))]
                 {
-                    let _ = endpoint;
+                    let _ = (endpoint, options);
                     Err(super::unsupported(
                         "websocket transport requires `transport-websocket` feature",
                     ))
@@ -229,16 +238,6 @@ impl Endpoint {
             Endpoint::Unsupported(endpoint) => endpoint.clone(),
         }
     }
-}
-
-pub(super) async fn bind(endpoint: &str) -> std::io::Result<BoundListener> {
-    Endpoint::parse(endpoint).bind().await
-}
-
-pub(super) async fn connect(
-    endpoint: &str,
-) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
-    Endpoint::parse(endpoint).connect().await
 }
 
 #[cfg(test)]

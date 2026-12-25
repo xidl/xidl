@@ -1,7 +1,8 @@
 //! Map model types using the selected target runtime's collection primitives.
 
-use super::{RustRenderer, util};
+use super::{RustRenderScope, RustRenderer, RustScopedNameResolver, util};
 use crate::error::{IdlcError, IdlcResult};
+use crate::generate::utils::positive_bound;
 use serde::Serialize;
 use xidl_parser::hir;
 
@@ -14,27 +15,38 @@ pub(crate) enum CollectionKind {
 }
 
 impl RustRenderer {
-    /// Selects the runtime providing bounded model containers for this target.
-    #[cfg(feature = "gen-rust-axum")]
-    pub(crate) fn with_runtime(mut self, runtime: &'static str) -> Self {
-        self.runtime = Some(runtime);
+    /// Selects the runtime crate providing JSON values and bounded model containers.
+    pub fn with_runtime(mut self, runtime: impl Into<String>) -> Self {
+        let runtime = runtime.into();
+        self.runtime = Some(runtime.clone());
         self.bounded_runtime = runtime;
         self
     }
 
-    /// Renders one type, including bounded containers and strings at every nesting level.
-    pub(crate) fn type_name(&self, ty: &hir::TypeSpec) -> IdlcResult<String> {
+    /// Renders one type, resolving scoped names through `resolver`.
+    pub(crate) fn type_name_with_resolver(
+        &self,
+        ty: &hir::TypeSpec,
+        resolver: &dyn RustScopedNameResolver,
+    ) -> IdlcResult<String> {
         match ty {
+            hir::TypeSpec::IntegerType(value) => Ok(util::rust_integer_type(value)),
+            hir::TypeSpec::FloatingPtType | hir::TypeSpec::FixedPtType(_) => Ok("f64".to_string()),
+            hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => Ok("char".to_string()),
+            hir::TypeSpec::Boolean => Ok("bool".to_string()),
             hir::TypeSpec::StringType(value) => self.string_type(value.bound.as_ref()),
             hir::TypeSpec::WideStringType(value) => self.string_type(value.bound.as_ref()),
             hir::TypeSpec::SequenceType(value) => self.collection_type(
                 CollectionKind::Sequence,
-                &[self.type_name(&value.ty)?],
+                &[self.type_name_with_resolver(&value.ty, resolver)?],
                 value.len.as_ref(),
             ),
             hir::TypeSpec::MapType(value) => self.collection_type(
                 CollectionKind::Map,
-                &[self.type_name(&value.key)?, self.type_name(&value.value)?],
+                &[
+                    self.type_name_with_resolver(&value.key, resolver)?,
+                    self.type_name_with_resolver(&value.value, resolver)?,
+                ],
                 value.len.as_ref(),
             ),
             hir::TypeSpec::TemplateType(value) => Ok(format!(
@@ -43,7 +55,7 @@ impl RustRenderer {
                 value
                     .args
                     .iter()
-                    .map(|ty| self.type_name(ty))
+                    .map(|ty| self.type_name_with_resolver(ty, resolver))
                     .collect::<IdlcResult<Vec<_>>>()?
                     .join(", "),
             )),
@@ -53,19 +65,20 @@ impl RustRenderer {
                     &serde_json::json!({ "runtime": self.runtime }),
                 )
             }
-            _ => Ok(util::rust_type(ty)),
+            hir::TypeSpec::ScopedName(value) => Ok(resolver.resolve_type(value)),
         }
     }
 
-    /// Wraps a base type in its exact fixed-array dimensions.
-    pub(crate) fn declared_type(
+    /// Wraps a base type in its exact fixed-array dimensions using `scope`.
+    pub(crate) fn declared_type_in_scope(
         &self,
         ty: &hir::TypeSpec,
         decl: &hir::Declarator,
+        scope: RustRenderScope<'_>,
     ) -> IdlcResult<String> {
         Ok(util::array_type(
-            &self.type_name(ty)?,
-            &util::declarator_dims(decl),
+            &self.type_name_with_resolver(ty, scope.resolver)?,
+            &util::declarator_dims_with_resolver(decl, scope.resolver),
         ))
     }
 
@@ -106,13 +119,11 @@ impl RustRenderer {
     ) -> IdlcResult<Option<i64>> {
         bound
             .map(|bound| {
-                hir::const_expr_to_i64(&bound.0)
-                    .filter(|value| *value > 0)
-                    .ok_or_else(|| {
-                        IdlcError::rpc(format!(
-                            "Rust {kind} bound must be normalized before rendering"
-                        ))
-                    })
+                positive_bound(Some(bound)).ok_or_else(|| {
+                    IdlcError::rpc(format!(
+                        "Rust {kind} bound must be normalized before rendering"
+                    ))
+                })
             })
             .transpose()
     }

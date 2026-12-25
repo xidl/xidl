@@ -29,20 +29,24 @@ use xidl_parser::hir::ParserProperties;
 /// Error carried across the plugin boundary.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RpcError {
+    /// Human-readable error message returned by a plugin or framing layer.
     pub message: String,
 }
 
 impl RpcError {
+    /// Creates an RPC error with `message`.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
         }
     }
 
+    /// Creates an error for an unrecognized RPC method name.
     pub fn method_not_found(method: &str) -> Self {
         Self::new(format!("method not found: {method}"))
     }
 
+    /// Creates an error for malformed or mismatched RPC parameters.
     pub fn invalid_params(message: impl Into<String>) -> Self {
         Self::new(format!("invalid params: {}", message.into()))
     }
@@ -56,12 +60,6 @@ impl std::fmt::Display for RpcError {
 
 impl std::error::Error for RpcError {}
 
-impl From<crate::error::IdlcError> for RpcError {
-    fn from(err: crate::error::IdlcError) -> Self {
-        Self::new(err.to_string())
-    }
-}
-
 impl From<serde_json::Error> for RpcError {
     fn from(err: serde_json::Error) -> Self {
         Self::new(err.to_string())
@@ -74,13 +72,13 @@ impl From<std::io::Error> for RpcError {
     }
 }
 
-/// Generator stage contract.
-///
-/// Built-ins implement this and are dispatched in-process. External plugins
-/// implement the NDJSON methods of the same names on stdio.
+/// External codegen plugin contract spoken over the NDJSON stdio protocol.
 pub trait Codegen {
+    /// Returns the semver requirement for the host `xidlc` version.
     fn get_engine_version(&self) -> Result<String, RpcError>;
+    /// Returns parser and pipeline properties requested by this plugin.
     fn get_properties(&self) -> Result<ParserProperties, RpcError>;
+    /// Generates file or intermediate artifacts for `input`.
     fn generate(
         &self,
         input: CodegenInput,
@@ -89,38 +87,58 @@ pub trait Codegen {
     ) -> Result<Vec<Artifact>, RpcError>;
 }
 
+/// Intermediate RPC HIR artifact forwarded to another target stage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactHir {
+    /// Target language name that will consume this HIR.
     pub lang: String,
+    /// Lowered language-neutral specification.
     pub hir: xidl_parser::hir::Specification,
+    /// Stage properties attached to the forwarded HIR.
     pub props: ParserProperties,
 }
 
+/// Intermediate REST HIR artifact forwarded to an HTTP target stage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactRestHir {
+    /// Target language name that will consume this REST HIR.
     pub lang: String,
+    /// Projected REST HIR document.
     pub rest_hir: xidl_parser::rest_hir::RestHirDocument,
+    /// Stage properties attached to the forwarded REST HIR.
     pub props: ParserProperties,
 }
 
+/// Intermediate JSON-RPC HIR artifact forwarded to a JSON-RPC target stage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactJsonRpcHir {
+    /// Target language name that will consume this JSON-RPC HIR.
     pub lang: String,
+    /// Projected JSON-RPC HIR document.
     pub jsonrpc_hir: xidl_parser::jsonrpc_hir::JsonRpcHirDocument,
+    /// Stage properties attached to the forwarded JSON-RPC HIR.
     pub props: ParserProperties,
 }
 
+/// Generated output file artifact.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactFile {
+    /// Relative output path of the generated file.
     pub path: String,
+    /// Rendered file contents.
     pub content: String,
 }
 
+/// Discriminant identifying the active [`Artifact`] payload variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArtifactKind {
+    /// Lowered RPC HIR payload.
     Hir,
+    /// Projected REST HIR payload.
     RestHir,
+    /// Projected JSON-RPC HIR payload.
     JsonRpcHir,
+    /// Rendered output file payload.
     File,
 }
 
@@ -129,29 +147,38 @@ pub enum ArtifactKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
 pub enum Artifact {
+    /// Forwarded RPC HIR artifact.
     Hir(ArtifactHir),
+    /// Forwarded REST HIR artifact.
     RestHir(ArtifactRestHir),
+    /// Forwarded JSON-RPC HIR artifact.
     JsonRpcHir(ArtifactJsonRpcHir),
+    /// Emitted output file artifact.
     File(ArtifactFile),
 }
 
 impl Artifact {
+    /// Wraps an [`ArtifactHir`] payload.
     pub fn new_hir(value: ArtifactHir) -> Self {
         Self::Hir(value)
     }
 
+    /// Wraps an [`ArtifactRestHir`] payload.
     pub fn new_rest_hir(value: ArtifactRestHir) -> Self {
         Self::RestHir(value)
     }
 
+    /// Wraps an [`ArtifactJsonRpcHir`] payload.
     pub fn new_jsonrpc_hir(value: ArtifactJsonRpcHir) -> Self {
         Self::JsonRpcHir(value)
     }
 
+    /// Wraps an [`ArtifactFile`] payload.
     pub fn new_file(value: ArtifactFile) -> Self {
         Self::File(value)
     }
 
+    /// Returns the discriminant tag of this artifact.
     pub fn tag(&self) -> ArtifactKind {
         match self {
             Self::Hir(_) => ArtifactKind::Hir,
@@ -161,18 +188,22 @@ impl Artifact {
         }
     }
 
+    /// Returns `true` when this artifact holds an RPC HIR payload.
     pub fn is_hir(&self) -> bool {
         matches!(self, Self::Hir(_))
     }
 
+    /// Returns `true` when this artifact holds a REST HIR payload.
     pub fn is_rest_hir(&self) -> bool {
         matches!(self, Self::RestHir(_))
     }
 
+    /// Returns `true` when this artifact holds a JSON-RPC HIR payload.
     pub fn is_jsonrpc_hir(&self) -> bool {
         matches!(self, Self::JsonRpcHir(_))
     }
 
+    /// Returns `true` when this artifact holds an emitted file.
     pub fn is_file(&self) -> bool {
         matches!(self, Self::File(_))
     }
@@ -270,36 +301,55 @@ impl Artifact {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
 pub enum CodegenInput {
+    /// Language-neutral lowered HIR specification.
     RpcHir(xidl_parser::hir::Specification),
+    /// Projected REST HTTP HIR document.
     RestHir(xidl_parser::rest_hir::RestHirDocument),
+    /// Projected JSON-RPC HIR document.
     JsonRpcHir(xidl_parser::jsonrpc_hir::JsonRpcHirDocument),
     /// Compilation inputs for a generator advertising `generation_scope = "compilation"`.
     Compilation(Box<super::CompilationInput>),
 }
 
 impl CodegenInput {
+    /// Creates an [`Self::RpcHir`] input.
     pub fn new_rpc_hir(value: xidl_parser::hir::Specification) -> Self {
         Self::RpcHir(value)
     }
 
+    /// Creates a [`Self::RestHir`] input.
     pub fn new_rest_hir(value: xidl_parser::rest_hir::RestHirDocument) -> Self {
         Self::RestHir(value)
     }
 
+    /// Creates a [`Self::JsonRpcHir`] input.
     pub fn new_jsonrpc_hir(value: xidl_parser::jsonrpc_hir::JsonRpcHirDocument) -> Self {
         Self::JsonRpcHir(value)
     }
 
+    /// Creates a [`Self::Compilation`] input.
+    pub fn new_compilation(value: super::CompilationInput) -> Self {
+        Self::Compilation(Box::new(value))
+    }
+
+    /// Returns `true` when this input is an RPC HIR specification.
     pub fn is_rpc_hir(&self) -> bool {
         matches!(self, Self::RpcHir(_))
     }
 
+    /// Returns `true` when this input is a REST HIR document.
     pub fn is_rest_hir(&self) -> bool {
         matches!(self, Self::RestHir(_))
     }
 
+    /// Returns `true` when this input is a JSON-RPC HIR document.
     pub fn is_jsonrpc_hir(&self) -> bool {
         matches!(self, Self::JsonRpcHir(_))
+    }
+
+    /// Returns `true` when this input is a whole-compilation payload.
+    pub fn is_compilation(&self) -> bool {
+        matches!(self, Self::Compilation(_))
     }
 
     /// Returns the kind label of this input variant.
@@ -362,16 +412,22 @@ impl CodegenInput {
 /// `generate` request payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerateParams {
+    /// Typed semantic input for the generator stage.
     pub input: CodegenInput,
+    /// Logical input path for the unit being generated.
     pub path: String,
+    /// Merged compiler and target properties.
     pub props: ParserProperties,
 }
 
 /// Wire request. `params` is a JSON object (or null for no-arg methods).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RpcRequest {
+    /// Monotonic request identifier echoed in [`RpcResponse::id`].
     pub id: u64,
+    /// RPC method name (`get_engine_version`, `get_properties`, `generate`, `lint`).
     pub method: String,
+    /// Optional JSON parameters object for `method`.
     #[serde(default)]
     pub params: serde_json::Value,
 }
@@ -379,9 +435,12 @@ pub struct RpcRequest {
 /// Wire response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RpcResponse {
+    /// Request identifier echoed from [`RpcRequest::id`].
     pub id: u64,
+    /// Serialized success result, present when `error` is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<serde_json::Value>,
+    /// Serialized RPC failure, present when `result` is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<RpcError>,
 }
@@ -437,6 +496,7 @@ impl PluginClient {
         self.call("get_engine_version", serde_json::Value::Null)
     }
 
+    /// Spawns external plugin executable `exe` connected over piped stdio.
     pub fn spawn(exe: &str) -> Result<Self, RpcError> {
         use std::process::Stdio;
         let mut child = std::process::Command::new(exe)
@@ -456,6 +516,7 @@ impl PluginClient {
         })
     }
 
+    /// Invokes RPC `method` with `params` and decodes the response payload.
     pub fn call<T>(&mut self, method: &str, params: serde_json::Value) -> Result<T, RpcError>
     where
         T: serde::de::DeserializeOwned,

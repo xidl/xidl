@@ -34,10 +34,10 @@ pub enum PreprocIncludePath {
     Identifier(Identifier),
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for PreprocInclude {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for PreprocInclude {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -58,7 +58,7 @@ impl<'a> crate::parser::FromTreeSitter<'a> for PreprocInclude {
                 }
                 xidl_parser_derive::node_id!("identifier") => {
                     path = Some(PreprocIncludePath::Identifier(
-                        crate::parser::FromTreeSitter::from_node(ch, ctx)?,
+                        crate::typed_ast::FromTreeSitter::from_node(ch, ctx)?,
                     ));
                 }
                 _ => {}

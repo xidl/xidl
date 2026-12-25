@@ -46,6 +46,7 @@ fn tracked_item_fields(item: &TransportItemContext) -> &[TransportFieldContext] 
 
 #[test]
 fn render_modules_returns_structured_transport_context() {
+    let renderer = super::super::RustAxumRenderer::new().expect("renderer");
     let mut tracker = TransportTracker::new("DemoApi");
     let registry = TypeRegistry::from([(
         "demo::Widget".to_string(),
@@ -59,16 +60,12 @@ fn render_modules_returns_structured_transport_context() {
                 is_root: false,
             }),
             TransportDirection::In,
-            super::super::scope::TypeScope::new(
-                &registry,
-                &["demo".to_string()],
-                &super::super::RustAxumRenderer::new().unwrap().models,
-            ),
+            super::super::scope::TypeScope::new(&registry, &["demo".to_string()], &renderer.models),
         )
         .expect("track widget type");
 
     let modules = tracker
-        .render_modules(&registry, &["demo".to_string()])
+        .render_modules(&registry, &["demo".to_string()], &renderer)
         .expect("render transport modules");
     let item = modules
         .inbound
@@ -93,6 +90,7 @@ fn render_modules_returns_structured_transport_context() {
 
 #[test]
 fn skipped_members_mark_the_public_struct_for_default_fallback() {
+    let renderer = super::super::RustAxumRenderer::new().expect("renderer");
     let mut widget = widget_struct();
     widget.member[1].annotations = vec![Annotation::Skip];
 
@@ -107,16 +105,12 @@ fn skipped_members_mark_the_public_struct_for_default_fallback() {
                 is_root: false,
             }),
             TransportDirection::Out,
-            super::super::scope::TypeScope::new(
-                &registry,
-                &["demo".to_string()],
-                &super::super::RustAxumRenderer::new().unwrap().models,
-            ),
+            super::super::scope::TypeScope::new(&registry, &["demo".to_string()], &renderer.models),
         )
         .expect("track widget type");
 
     let modules = tracker
-        .render_modules(&registry, &["demo".to_string()])
+        .render_modules(&registry, &["demo".to_string()], &renderer)
         .expect("render transport modules");
     let item = modules
         .outbound
@@ -130,6 +124,7 @@ fn skipped_members_mark_the_public_struct_for_default_fallback() {
 
 #[test]
 fn inherited_base_is_a_flattened_transport_field() {
+    let renderer = super::super::RustAxumRenderer::new().expect("renderer");
     let base = widget_struct();
     let mut child = widget_struct();
     child.ident = "Child".to_string();
@@ -161,15 +156,11 @@ fn inherited_base_is_a_flattened_transport_field() {
                 is_root: false,
             }),
             TransportDirection::Out,
-            super::super::scope::TypeScope::new(
-                &registry,
-                &["demo".to_string()],
-                &super::super::RustAxumRenderer::new().unwrap().models,
-            ),
+            super::super::scope::TypeScope::new(&registry, &["demo".to_string()], &renderer.models),
         )
         .expect("track child type");
     let modules = tracker
-        .render_modules(&registry, &["demo".to_string()])
+        .render_modules(&registry, &["demo".to_string()], &renderer)
         .expect("render transport modules");
     let child = modules
         .outbound
@@ -182,4 +173,67 @@ fn inherited_base_is_a_flattened_transport_field() {
     assert_eq!(child.fields[0].ty, "__xidl_out_DemoApi::demo_Widget");
     assert_eq!(child.fields[0].encode_expr, "value.base.into()");
     assert_eq!(child.fields[0].decode_expr, "value.base.into()");
+}
+
+#[test]
+fn exception_header_and_cookie_fields_skip_body_serialization_from_rest_hir() {
+    let typed = xidl_parser::parser::parser_text(
+        r#"
+        @http(429)
+        exception RateLimited {
+            @header("Retry-After") string retry_after;
+            @cookie("session") string session_id;
+            string detail;
+        };
+        "#,
+    )
+    .expect("parse exception idl");
+    let spec = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower hir");
+    let rest_hir = xidl_parser::rest_hir::project(&spec).expect("project rest hir");
+    let registry = super::build_type_registry(&spec.0);
+    let mut renderer = super::super::RustAxumRenderer::new().expect("renderer");
+    renderer.extend(&std::collections::HashMap::new(), rest_hir);
+
+    let mut tracker = TransportTracker::new("LimitApi");
+    tracker
+        .map_type(
+            &TypeSpec::ScopedName(ScopedName {
+                name: vec!["RateLimited".to_string()],
+                is_root: false,
+            }),
+            TransportDirection::Out,
+            super::super::scope::TypeScope::new(&registry, &[], &renderer.models),
+        )
+        .expect("track exception type");
+
+    let modules = tracker
+        .render_modules(&registry, &[], &renderer)
+        .expect("render transport modules");
+    let item = modules
+        .outbound
+        .items
+        .first()
+        .expect("projected exception transport item");
+    let fields = tracked_item_fields(item);
+    assert!(
+        fields
+            .iter()
+            .find(|f| f.name == "retry_after")
+            .expect("header")
+            .serde_skip
+    );
+    assert!(
+        fields
+            .iter()
+            .find(|f| f.name == "session_id")
+            .expect("cookie")
+            .serde_skip
+    );
+    assert!(
+        !fields
+            .iter()
+            .find(|f| f.name == "detail")
+            .expect("body")
+            .serde_skip
+    );
 }

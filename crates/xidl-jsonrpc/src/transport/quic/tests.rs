@@ -11,18 +11,28 @@ impl Drop for StopSignal {
     }
 }
 
+struct QuicCacheGuard(String);
+
+impl Drop for QuicCacheGuard {
+    fn drop(&mut self) {
+        CONNECTIONS.remove(&self.0);
+        CONNECT_LOCKS.remove(&self.0);
+    }
+}
+
 #[tokio::test]
 async fn dropping_listener_aborts_accept_task() {
     let stopped = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(4);
     let signal = StopSignal(stopped.clone());
     let task = tokio::spawn(async move {
         let _signal = signal;
         std::future::pending::<()>().await;
     });
     let listener = QuicListener {
+        endpoint: "quic://127.0.0.1:0".to_string(),
         rx: Mutex::new(rx),
-        _accept_task: task,
+        accept_task: task,
     };
 
     drop(listener);
@@ -38,22 +48,32 @@ async fn dropping_listener_aborts_accept_task() {
 }
 
 #[tokio::test]
+async fn quic_listener_resolves_ephemeral_port_in_endpoint() {
+    let certs = test_certs::generate();
+    let bind_endpoint = format!(
+        "quic://127.0.0.1:0?cert={}&key={}",
+        certs.cert_path(),
+        certs.key_path()
+    );
+    let listener = QuicListener::bind(&bind_endpoint).expect("bind ephemeral quic listener");
+    let endpoint = listener.endpoint().expect("resolved quic endpoint");
+    assert!(endpoint.starts_with("quic://127.0.0.1:"));
+    assert_ne!(endpoint, "quic://127.0.0.1:0");
+    assert!(!endpoint.contains("key="));
+}
+
+#[tokio::test]
 async fn closed_cached_connection_is_evicted_without_deadlock() {
     let certs = test_certs::generate();
-    let probe = std::net::UdpSocket::bind("127.0.0.1:0").expect("probe udp port");
-    let port = probe.local_addr().expect("probe address").port();
-    drop(probe);
-
     let bind_endpoint = format!(
-        "quic://127.0.0.1:{port}?cert={}&key={}",
+        "quic://127.0.0.1:0?cert={}&key={}",
         certs.cert_path(),
         certs.key_path()
     );
     let listener = QuicListener::bind(&bind_endpoint).expect("bind quic listener");
-    let connect_endpoint = format!(
-        "quic://127.0.0.1:{port}?ca={}&server_name=localhost",
-        certs.ca_path()
-    );
+    let endpoint = listener.endpoint().expect("resolved quic endpoint");
+    let connect_endpoint = format!("{endpoint}?ca={}&server_name=localhost", certs.ca_path());
+    let _cache_guard = QuicCacheGuard(connect_endpoint.clone());
 
     let first = connect_quic(&connect_endpoint)
         .await
@@ -74,8 +94,12 @@ async fn closed_cached_connection_is_evicted_without_deadlock() {
         .expect("eviction must not deadlock")
         .expect("second quic connect");
     drop(second);
-    assert!(CONNECTIONS.contains_key(&connect_endpoint));
 
-    CONNECTIONS.remove(&connect_endpoint);
+    let replaced = CONNECTIONS
+        .get(&connect_endpoint)
+        .map(|entry| Arc::clone(entry.value()))
+        .expect("reconnected connection must be cached");
+    assert!(!Arc::ptr_eq(&cached, &replaced));
+
     drop(listener);
 }

@@ -1,3 +1,4 @@
+use crate::diagnostic::DiagnosticRunner;
 use crate::error::{IdlcError, IdlcResult};
 use crate::fmt::format_idl_source;
 use crate::library::{LibraryLoader, ResolvedInputs};
@@ -8,7 +9,7 @@ use std::path::Path;
 use xidl_parser::hir::printer::IdlPrinter;
 use xidl_parser::hir::{Definition, ParserProperties, Specification};
 use xidl_parser::pipeline::Pipeline;
-use xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY;
+use xidl_parser::semantic::{INTEGER_IMPORTS_PROPERTY, STRUCT_FIELDS_PROPERTY};
 use xidl_parser::versioning::{VersionId, VersioningRecord};
 
 /// One resolved contract shared by version diff and lock operations.
@@ -33,7 +34,8 @@ impl LoadedContract {
                 path.display()
             )));
         };
-        let graph = UnitGraph::build(resolved.files(), resolved.mounts())?;
+        let graph = UnitGraph::from_inputs(&resolved)
+            .map_err(|err| DiagnosticRunner::new_idl().from_import_error(err))?;
         let unit = graph.units().last().ok_or_else(|| {
             IdlcError::contract(format!("contract '{}' has no unit", path.display()))
         })?;
@@ -103,16 +105,23 @@ impl LoadedContract {
         self.format_projection(self.project(version)?)
     }
 
-    /// Lowers a unit with its resolved integer declarations and includes.
+    /// Lowers a unit with its resolved integer declarations, struct fields, and includes.
     pub(crate) fn lower_unit(
         graph: &UnitGraph,
         unit: &Unit,
         resolver: &mut dyn xidl_parser::parser::IncludeResolver,
     ) -> IdlcResult<Specification> {
-        let props = ParserProperties::from([(
+        let mut props = ParserProperties::from([(
             INTEGER_IMPORTS_PROPERTY.to_owned(),
             serde_json::to_value(graph.integer_imports(unit))?,
         )]);
+        let fields = graph.struct_fields(unit);
+        if !fields.is_empty() {
+            props.insert(
+                STRUCT_FIELDS_PROPERTY.to_owned(),
+                serde_json::to_value(fields)?,
+            );
+        }
         Ok(Pipeline::lower_spec(
             unit.typed_ast().clone(),
             &props,

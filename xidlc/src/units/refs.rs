@@ -1,7 +1,6 @@
 //! Cross-unit type references written in a unit's source.
 
 use super::error::ImportError;
-use similar::TextDiff;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use tree_sitter::{Node, Parser};
@@ -73,7 +72,7 @@ impl PreparedSource {
                 refs: Vec::new(),
             });
         }
-        let mut normalized = NormalizedSource::new(source);
+        let normalized = NormalizedSource::new(source)?;
         let mut parser = Parser::new();
         parser
             .set_language(&tree_sitter_idl::language())
@@ -94,7 +93,7 @@ impl PreparedSource {
             });
         }
 
-        let mut rewrite = RefRewrite::new(bindings, &mut normalized);
+        let mut rewrite = RefRewrite::new(bindings, &normalized);
         rewrite.walk(tree.root_node())?;
         let (refs, mut inserts) = rewrite.into_parts();
 
@@ -132,49 +131,46 @@ impl PreparedSource {
     }
 }
 
-/// A source string normalized for tree-sitter plus a map back to raw offsets.
+/// A source string normalized for tree-sitter with verified 1:1 byte offsets.
 struct NormalizedSource<'a> {
     original: &'a str,
     normalized: Cow<'a, str>,
-    offsets: Option<Vec<usize>>,
 }
 
 impl<'a> NormalizedSource<'a> {
-    fn new(original: &'a str) -> Self {
+    fn new(original: &'a str) -> Result<Self, ImportError> {
         let normalized = xidl_parser::parser::normalize_source_for_tree_sitter(original);
-        Self {
+        if normalized.len() != original.len() {
+            return Err(ImportError::Parse {
+                path: std::path::PathBuf::new(),
+                reason: format!(
+                    "tree-sitter normalization changed byte length from {} to {}",
+                    original.len(),
+                    normalized.len()
+                ),
+            });
+        }
+        Ok(Self {
             original,
             normalized,
-            offsets: None,
-        }
+        })
     }
 
     fn as_str(&self) -> &str {
         self.normalized.as_ref()
     }
 
-    fn original_offset(&mut self, offset: usize) -> Result<usize, ImportError> {
-        if matches!(self.normalized, Cow::Borrowed(_)) {
-            return Ok(offset);
-        }
-        if self.offsets.is_none() {
-            self.offsets = Some(Self::diff_offsets(self.original, self.normalized.as_ref()));
-        }
-        let offsets = self.offsets.as_ref().ok_or_else(|| ImportError::Parse {
-            path: std::path::PathBuf::new(),
-            reason: "failed to build the normalized-reference offset map".to_string(),
-        })?;
-        let original = offsets
-            .get(offset)
-            .copied()
-            .ok_or_else(|| ImportError::Parse {
+    fn original_offset(&self, offset: usize) -> Result<usize, ImportError> {
+        if offset > self.original.len() {
+            return Err(ImportError::Parse {
                 path: std::path::PathBuf::new(),
                 reason: format!(
                     "normalized reference offset {offset} exceeds {} bytes",
-                    self.normalized.len()
+                    self.original.len()
                 ),
-            })?;
-        if !self.original.is_char_boundary(original) {
+            });
+        }
+        if !self.original.is_char_boundary(offset) {
             return Err(ImportError::Parse {
                 path: std::path::PathBuf::new(),
                 reason: format!(
@@ -182,41 +178,14 @@ impl<'a> NormalizedSource<'a> {
                 ),
             });
         }
-        Ok(original)
-    }
-
-    fn diff_offsets(original: &str, normalized: &str) -> Vec<usize> {
-        let mut offsets = vec![0; normalized.len() + 1];
-        let mut original_byte = 0;
-        let mut normalized_byte = 0;
-        for change in TextDiff::from_chars(original, normalized).iter_all_changes() {
-            let len = change.value().len();
-            match change.tag() {
-                similar::ChangeTag::Equal => {
-                    for index in 0..len {
-                        offsets[normalized_byte + index] = original_byte + index;
-                    }
-                    original_byte += len;
-                    normalized_byte += len;
-                }
-                similar::ChangeTag::Delete => original_byte += len,
-                similar::ChangeTag::Insert => {
-                    for index in 0..len {
-                        offsets[normalized_byte + index] = original_byte;
-                    }
-                    normalized_byte += len;
-                }
-            }
-        }
-        offsets[normalized.len()] = original.len();
-        offsets
+        Ok(offset)
     }
 }
 
 /// Walk state for cross-unit references and qualified-version insertions.
 struct RefRewrite<'a, 'b> {
     bindings: &'b BTreeMap<String, Option<String>>,
-    normalized: &'b mut NormalizedSource<'a>,
+    normalized: &'b NormalizedSource<'a>,
     refs: Vec<UnitRef>,
     inserts: Vec<(usize, String)>,
 }
@@ -224,7 +193,7 @@ struct RefRewrite<'a, 'b> {
 impl<'a, 'b> RefRewrite<'a, 'b> {
     fn new(
         bindings: &'b BTreeMap<String, Option<String>>,
-        normalized: &'b mut NormalizedSource<'a>,
+        normalized: &'b NormalizedSource<'a>,
     ) -> Self {
         Self {
             bindings,

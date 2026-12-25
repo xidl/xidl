@@ -7,14 +7,16 @@ use super::compilation::CompilationBuilder;
 use super::linter_session::LinterSession;
 use crate::error::{IdlcError, IdlcResult};
 use crate::jsonrpc::{LintDiagnostic, LintParams};
-use crate::library::{LibraryLoader, MOUNT_PROPERTY, PluginSession, include_resolver};
+use crate::library::{
+    LibraryLoader, MOUNT_PROPERTY, PluginSession, ResolvedInputs, include_resolver,
+};
+use crate::targets::HIR_KIND_PROPERTY;
 use crate::units::{ImportError, UnitGraph};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use xidl_parser::diagnostic::{AstDiagnosticPass, Diagnostic, DiagnosticBag, Severity};
+use xidl_parser::diagnostic::{Diagnostic, DiagnosticBag, Severity};
 use xidl_parser::error::ParseError;
 use xidl_parser::lint::AnnotationLintPass;
-use xidl_parser::parser::FsIncludeResolver;
 use xidl_parser::pipeline::{DiagnoseOptions, HirProjectionKind, Pipeline};
 
 /// Configuration for a compiler lint run.
@@ -39,6 +41,10 @@ impl LintOptions {
             HirProjectionKind::JsonRpc => "jsonrpc",
             HirProjectionKind::Rpc => "rpc",
         }
+    }
+
+    fn is_full(&self) -> bool {
+        self.full || self.protocol.is_some() || !self.plugins.is_empty()
     }
 }
 
@@ -156,11 +162,11 @@ impl LintDriver {
             outcome: LintOutcome::default(),
             reporter: &mut reporter,
         };
-        if !self.options.plugins.is_empty() {
-            run.lint_with_plugins()?;
-            return Ok(run.outcome);
+        if self.options.is_full() {
+            run.lint_full()?;
+        } else {
+            run.lint_fragments();
         }
-        run.lint_files();
         Ok(run.outcome)
     }
 
@@ -209,20 +215,16 @@ impl<R: LintReporter> LintRun<'_, R> {
         }
     }
 
-    fn lint_files(&mut self) {
-        let options = self.options;
-        for file in &options.files {
+    fn lint_fragments(&mut self) {
+        for file in &self.options.files {
             let filename = file.display().to_string();
-            match self.lint_file(file) {
+            match self.lint_fragment_file(file) {
                 Ok((source, diagnostics)) => {
                     self.record_compiler_diagnostics(
                         &filename,
                         &source,
                         diagnostics.as_slice().iter().cloned(),
                     );
-                }
-                Err(IdlcError::LintFailed) => {
-                    self.outcome.failed = true;
                 }
                 Err(error) => {
                     self.record(LintFinding::FileError { filename, error });
@@ -231,12 +233,14 @@ impl<R: LintReporter> LintRun<'_, R> {
         }
     }
 
-    fn lint_graph(
-        &mut self,
-        files: &[PathBuf],
-        mounts: &BTreeMap<String, PathBuf>,
-    ) -> IdlcResult<UnitGraph> {
-        match UnitGraph::build(files, mounts) {
+    fn lint_fragment_file(&self, file: &Path) -> IdlcResult<(String, DiagnosticBag)> {
+        let source = std::fs::read_to_string(file)?;
+        let bag = LintDriver::lint_fragment(&source)?;
+        Ok((source, bag))
+    }
+
+    fn lint_graph(&mut self, resolved: &ResolvedInputs) -> IdlcResult<UnitGraph> {
+        match UnitGraph::from_inputs(resolved) {
             Ok(graph) => Ok(graph),
             Err(ImportError::Diagnostics {
                 path,
@@ -252,36 +256,20 @@ impl<R: LintReporter> LintRun<'_, R> {
         }
     }
 
-    fn lint_file(&mut self, file: &Path) -> IdlcResult<(String, DiagnosticBag)> {
-        if !self.options.full && self.options.protocol.is_none() {
-            let source = std::fs::read_to_string(file)?;
-            let bag = LintDriver::lint_fragment(&source)?;
-            return Ok((source, bag));
-        }
-        // Use the generator's prepared AST and imported declarations for full lint.
-        let graph = self.lint_graph(&[file.to_owned()], &BTreeMap::new())?;
-        let unit = graph
-            .units()
-            .last()
-            .ok_or_else(|| IdlcError::contract("missing lint input in the compilation graph"))?;
-        let mut options =
-            DiagnoseOptions::new(file).with_integer_imports(graph.integer_imports(unit));
-        options.struct_fields = graph.struct_fields(unit);
-        if let Some(protocol) = self.options.protocol {
-            options = options.with_protocol(protocol);
-        }
-        let bag =
-            Pipeline::diagnose_typed_ast(unit.typed_ast().clone(), options, &mut FsIncludeResolver);
-        Ok((unit.source().to_owned(), bag))
-    }
-
-    fn lint_with_plugins(&mut self) -> IdlcResult<()> {
-        let options = self.options;
-        let resolved = LibraryLoader::new().resolve(&options.files)?;
+    fn lint_full(&mut self) -> IdlcResult<()> {
+        let resolved = LibraryLoader::new().resolve(&self.options.files)?;
         resolved.check_compiler()?;
-        let graph = match self.lint_graph(resolved.files(), resolved.mounts()) {
+        let graph = match self.lint_graph(&resolved) {
             Ok(graph) => graph,
             Err(IdlcError::LintFailed) => return Ok(()),
+            Err(err) if self.options.plugins.is_empty() => {
+                let filename = Self::failing_filename(&err, resolved.files());
+                self.record(LintFinding::FileError {
+                    filename,
+                    error: err,
+                });
+                return Ok(());
+            }
             Err(err) => return Err(err),
         };
         let mut resolver = include_resolver(resolved.mounts());
@@ -291,7 +279,7 @@ impl<R: LintReporter> LintRun<'_, R> {
             let mut diagnose_options =
                 DiagnoseOptions::new(unit.file()).with_integer_imports(graph.integer_imports(unit));
             diagnose_options.struct_fields = graph.struct_fields(unit);
-            if let Some(protocol) = options.protocol {
+            if let Some(protocol) = self.options.protocol {
                 diagnose_options = diagnose_options.with_protocol(protocol);
             }
             let diagnostics = Pipeline::diagnose_typed_ast(
@@ -312,17 +300,29 @@ impl<R: LintReporter> LintRun<'_, R> {
             self.outcome.failed = true;
             return Ok(());
         }
+        if self.options.plugins.is_empty() {
+            return Ok(());
+        }
 
+        self.run_plugins(&resolved, &graph, &sources)
+    }
+
+    fn run_plugins(
+        &mut self,
+        resolved: &ResolvedInputs,
+        graph: &UnitGraph,
+        sources: &HashMap<&str, (String, &str)>,
+    ) -> IdlcResult<()> {
         let mut properties = HashMap::new();
         if !resolved.mounts().is_empty() {
             properties.insert(MOUNT_PROPERTY.to_owned(), resolved.mount_property());
         }
-        properties.insert("hir_kind".into(), options.hir_kind().into());
+        properties.insert(HIR_KIND_PROPERTY.into(), self.options.hir_kind().into());
         let compilation =
-            CompilationBuilder::new("lint", resolved.files())?.build(&graph, &properties)?;
+            CompilationBuilder::new("lint", resolved.files())?.build(graph, &properties)?;
         let params = LintParams { compilation };
         let plugins = PluginSession::from_manifests(resolved.manifests());
-        for name in &options.plugins {
+        for name in &self.options.plugins {
             for diagnostic in LinterSession::spawn(name, &plugins)?.lint(&params)? {
                 let (filename, source) = match sources.get(diagnostic.unit_id.as_str()) {
                     Some((file, source)) => (file.clone(), (*source).to_owned()),
@@ -336,5 +336,37 @@ impl<R: LintReporter> LintRun<'_, R> {
             }
         }
         Ok(())
+    }
+
+    fn failing_filename(error: &IdlcError, fallback: &[PathBuf]) -> String {
+        if let IdlcError::Import(import_error) = error {
+            match import_error {
+                ImportError::Io { path, .. }
+                | ImportError::Parse { path, .. }
+                | ImportError::Diagnostics { path, .. } => return path.display().to_string(),
+                ImportError::InvalidPath { importer, .. }
+                | ImportError::Unresolved { importer, .. }
+                | ImportError::Unquoted { importer, .. }
+                | ImportError::MissingVersion { importer, .. }
+                | ImportError::UnknownVersion { importer, .. }
+                | ImportError::UnexpectedVersion { importer, .. }
+                | ImportError::UnknownType { importer, .. } => {
+                    return importer.display().to_string();
+                }
+                ImportError::PrefixConflict { second: path, .. }
+                | ImportError::UnitAliased { file: path, .. } => {
+                    return path.display().to_string();
+                }
+                ImportError::Cycle { chain } => {
+                    if let Some(first) = chain.first() {
+                        return first.display().to_string();
+                    }
+                }
+            }
+        }
+        fallback
+            .first()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default()
     }
 }

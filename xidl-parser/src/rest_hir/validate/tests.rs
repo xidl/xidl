@@ -1,4 +1,4 @@
-use super::super::semantics::{deprecated_info, effective_deprecated};
+use super::super::semantics::effective_deprecated;
 use super::*;
 use crate::hir::{Annotation, AnnotationParams, ParamAttribute, TypeSpec};
 
@@ -25,15 +25,15 @@ fn helpers_cover_default_sources_and_names() {
     assert_eq!(default_param_source(HttpMethod::Get), HttpParamKind::Query);
     assert_eq!(default_param_source(HttpMethod::Post), HttpParamKind::Body);
     assert_eq!(
-        param_direction(Some(&ParamAttribute("out".to_string()))),
+        ParamAttribute::direction(Some(&ParamAttribute("out".to_string()))),
         HttpParamDirection::Out
     );
     assert_eq!(
-        param_direction(Some(&ParamAttribute("inout".to_string()))),
+        ParamAttribute::direction(Some(&ParamAttribute("inout".to_string()))),
         HttpParamDirection::InOut
     );
-    assert_eq!(param_direction(None), HttpParamDirection::In);
-    assert_eq!(http_method_name(HttpMethod::Patch), "PATCH");
+    assert_eq!(ParamAttribute::direction(None), HttpParamDirection::In);
+    assert_eq!(HttpMethod::Patch.as_str(), "PATCH");
 }
 
 #[test]
@@ -53,8 +53,16 @@ fn deprecated_and_basic_auth_resolution_prefers_item_annotations() {
     assert_eq!(
         effective_deprecated(&[&item, &interface])
             .unwrap()
-            .and_then(|info| info.since),
-        deprecated_info(&item).unwrap().and_then(|info| info.since)
+            .and_then(|info| info.since)
+            .as_deref(),
+        Some("2026-02-01T00:00:00Z")
+    );
+    assert_eq!(
+        effective_deprecated(&[&[], &interface])
+            .unwrap()
+            .and_then(|info| info.since)
+            .as_deref(),
+        Some("2026-01-01T00:00:00Z")
     );
 }
 
@@ -262,39 +270,56 @@ fn validates_route_bindings_request_shape_and_head_constraints() {
     .unwrap_err();
     assert!(body_error.contains("must return void"));
 
-    assert_eq!(http_method_name(HttpMethod::Post), "POST");
-    assert_eq!(http_method_name(HttpMethod::Put), "PUT");
-    assert_eq!(http_method_name(HttpMethod::Delete), "DELETE");
-    assert_eq!(http_method_name(HttpMethod::Head), "HEAD");
-    assert_eq!(http_method_name(HttpMethod::Options), "OPTIONS");
+    assert_eq!(HttpMethod::Post.as_str(), "POST");
+    assert_eq!(HttpMethod::Put.as_str(), "PUT");
+    assert_eq!(HttpMethod::Delete.as_str(), "DELETE");
+    assert_eq!(HttpMethod::Head.as_str(), "HEAD");
+    assert_eq!(HttpMethod::Options.as_str(), "OPTIONS");
 }
 
 #[test]
 fn test_validate_upgrade_constraints() {
     use super::super::semantics::UpgradeMode;
 
-    assert!(validate_upgrade_constraints("op", None, HttpMethod::Get, &[], None).is_ok());
+    assert!(
+        UpgradeValidationInput {
+            op_name: "op",
+            upgrade_mode: None,
+            method: HttpMethod::Get,
+            request_params: &[],
+            return_type: None,
+        }
+        .validate()
+        .is_ok()
+    );
 
-    let err = validate_upgrade_constraints(
-        "op",
-        Some(UpgradeMode::Raw),
-        HttpMethod::Get,
-        &[],
-        Some(&TypeSpec::Boolean),
-    )
+    let err = UpgradeValidationInput {
+        op_name: "op",
+        upgrade_mode: Some(UpgradeMode::Raw),
+        method: HttpMethod::Get,
+        request_params: &[],
+        return_type: Some(&TypeSpec::Boolean),
+    }
+    .validate()
     .unwrap_err();
     assert!(err.contains("must return void"), "{err}");
 
-    let err =
-        validate_upgrade_constraints("op", Some(UpgradeMode::Raw), HttpMethod::Post, &[], None)
-            .unwrap_err();
+    let err = UpgradeValidationInput {
+        op_name: "op",
+        upgrade_mode: Some(UpgradeMode::Raw),
+        method: HttpMethod::Post,
+        request_params: &[],
+        return_type: None,
+    }
+    .validate()
+    .unwrap_err();
     assert!(err.contains("must use GET"), "{err}");
 
-    let err = validate_upgrade_constraints(
-        "op",
-        Some(UpgradeMode::Raw),
-        HttpMethod::Get,
-        &[HttpParam {
+    let err = UpgradeValidationInput {
+        op_name: "op",
+        upgrade_mode: Some(UpgradeMode::Raw),
+        method: HttpMethod::Get,
+        request_params: &[HttpParam {
             name: "body".into(),
             wire_name: "body".into(),
             ty: TypeSpec::Boolean,
@@ -302,19 +327,21 @@ fn test_validate_upgrade_constraints() {
             optional: false,
             flatten: false,
         }],
-        None,
-    )
+        return_type: None,
+    }
+    .validate()
     .unwrap_err();
     assert!(err.contains("cannot have @body"), "{err}");
 
     assert!(
-        validate_upgrade_constraints(
-            "op",
-            Some(UpgradeMode::WebSocket),
-            HttpMethod::Get,
-            &[],
-            None
-        )
+        UpgradeValidationInput {
+            op_name: "op",
+            upgrade_mode: Some(UpgradeMode::WebSocket),
+            method: HttpMethod::Get,
+            request_params: &[],
+            return_type: None,
+        }
+        .validate()
         .is_ok()
     );
 }

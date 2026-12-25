@@ -1,7 +1,5 @@
-use crate::generate::typescript::definition::contexts::{
-    ClientParamContext, ParamDeclContext, TsType, ZodSchema,
-};
-use crate::generate::typescript::definition::names::scoped_name;
+use super::types::{ClientParamContext, ParamDeclContext, RestNames, RestTsType, RestZodSchema};
+use crate::generate::typescript::definition::contexts::TsType;
 use convert_case::{Case, Casing};
 use serde::Serialize;
 
@@ -82,7 +80,7 @@ pub(super) struct TsRepresentationContext {
     pub(super) kind: String,
     pub(super) content_type: String,
     pub(super) value_ty: TsType,
-    pub(super) schema: ZodSchema,
+    pub(super) schema: RestZodSchema,
     pub(super) is_byte: bool,
 }
 
@@ -125,7 +123,7 @@ impl TsRaisesContext {
 
 #[derive(Clone, Serialize)]
 pub(super) struct TsExceptionMemberContext {
-    pub(super) schema: ZodSchema,
+    pub(super) schema: RestZodSchema,
     pub(super) item_is_string: bool,
     pub(super) field: String,
     pub(super) wire_name: String,
@@ -136,7 +134,7 @@ pub(super) struct TsExceptionMemberContext {
 
 #[derive(Clone, Serialize)]
 pub(super) struct TsExceptionFieldContext {
-    pub(super) schema: ZodSchema,
+    pub(super) schema: RestZodSchema,
     pub(super) optional: bool,
     pub(super) field: String,
     pub(super) wire_name: String,
@@ -161,7 +159,7 @@ pub(super) struct ClientMethodContext {
     pub(super) doc: Vec<String>,
     pub(super) name: String,
     pub(super) params: Vec<ClientParamContext>,
-    pub(super) return_ty: TsType,
+    pub(super) return_ty: RestTsType,
     pub(super) request_schema_ref: Option<String>,
     pub(super) body_schema_ref: Option<String>,
     pub(super) request_payload: Vec<RequestPayloadEntry>,
@@ -178,7 +176,7 @@ pub(super) struct ClientMethodContext {
     pub(super) body_entries: Vec<RequestPayloadEntry>,
     pub(super) body_single: Option<String>,
     pub(super) response_schema_ref: Option<String>,
-    pub(super) response_value_schema: Option<ZodSchema>,
+    pub(super) response_value_schema: Option<RestZodSchema>,
     /// The response schema is a bare model schema, so the body parses without
     /// response wrapping.
     pub(super) response_schema_is_model: bool,
@@ -188,8 +186,6 @@ pub(super) struct ClientMethodContext {
     pub(super) is_client_stream: bool,
     pub(super) is_websocket: bool,
     pub(super) websocket_subprotocol: Option<String>,
-    pub(super) stream_in_ty: String,
-    pub(super) stream_out_ty: String,
     pub(super) stream_item_ty: Option<TsType>,
     pub(super) stream_item_schema_ref: Option<String>,
     pub(super) security: Vec<SecurityContext>,
@@ -215,11 +211,11 @@ pub(super) struct ServerMethodContext {
     pub(super) response_status: String,
     pub(super) name: String,
     pub(super) params: Vec<ClientParamContext>,
-    pub(super) response_ty: TsType,
+    pub(super) response_ty: RestTsType,
     pub(super) request_schema_ref: Option<String>,
     pub(super) body_schema_ref: Option<String>,
     pub(super) response_schema_ref: Option<String>,
-    pub(super) response_value_schema: Option<ZodSchema>,
+    pub(super) response_value_schema: Option<RestZodSchema>,
     pub(super) path: String,
     pub(super) paths: Vec<String>,
     pub(super) http_method: String,
@@ -239,8 +235,6 @@ pub(super) struct ServerMethodContext {
     pub(super) is_client_stream: bool,
     pub(super) is_websocket: bool,
     pub(super) websocket_subprotocol: Option<String>,
-    pub(super) stream_in_ty: String,
-    pub(super) stream_out_ty: String,
     pub(super) stream_item_ty: Option<TsType>,
     pub(super) stream_item_schema_ref: Option<String>,
     pub(super) security: Vec<SecurityContext>,
@@ -261,7 +255,7 @@ pub(super) struct MethodModel {
     pub(super) request_payload: Vec<RequestPayloadEntry>,
     pub(super) response_name: Option<String>,
     pub(super) response_schema_ref: Option<String>,
-    pub(super) response_value_schema: Option<ZodSchema>,
+    pub(super) response_value_schema: Option<RestZodSchema>,
     pub(super) request_content_type: String,
     pub(super) response_content_type: String,
     pub(super) path: String,
@@ -275,7 +269,7 @@ pub(super) struct MethodModel {
     pub(super) response_cookie_params: Vec<ValueParamContext>,
     pub(super) body_entries: Vec<RequestPayloadEntry>,
     pub(super) body_single: Option<String>,
-    pub(super) return_ty: TsType,
+    pub(super) return_ty: RestTsType,
     pub(super) response_body_mode: String,
     pub(super) response_body_entries: Vec<RequestPayloadEntry>,
     pub(super) stream_item_ty: Option<TsType>,
@@ -284,8 +278,6 @@ pub(super) struct MethodModel {
     pub(super) is_client_stream: bool,
     pub(super) is_websocket: bool,
     pub(super) websocket_subprotocol: Option<String>,
-    pub(super) stream_in_ty: String,
-    pub(super) stream_out_ty: String,
     pub(super) security: Vec<SecurityContext>,
     pub(super) request_fields: Vec<ParamDeclContext>,
     pub(super) response_fields: Vec<ParamDeclContext>,
@@ -332,8 +324,6 @@ impl MethodModel {
             is_client_stream: self.is_client_stream,
             is_websocket: self.is_websocket,
             websocket_subprotocol: self.websocket_subprotocol.clone(),
-            stream_in_ty: self.stream_in_ty.clone(),
-            stream_out_ty: self.stream_out_ty.clone(),
             stream_item_ty: self.stream_item_ty,
             stream_item_schema_ref: self.stream_item_schema_ref,
             security: self.security,
@@ -354,7 +344,10 @@ impl MethodModel {
             .response_name
             .as_ref()
             .map(|name| {
-                TsType::ScopedName(format!("ifaceTypes.{}", scoped_name(module_path, name)))
+                RestTsType::base(TsType::ScopedName(format!(
+                    "ifaceTypes.{}",
+                    RestNames::scoped_name(module_path, name)
+                )))
             })
             .unwrap_or(self.return_ty);
         ServerMethodContext {
@@ -386,8 +379,6 @@ impl MethodModel {
             is_client_stream: self.is_client_stream,
             is_websocket: self.is_websocket,
             websocket_subprotocol: self.websocket_subprotocol.clone(),
-            stream_in_ty: self.stream_in_ty,
-            stream_out_ty: self.stream_out_ty,
             stream_item_ty: self.stream_item_ty,
             stream_item_schema_ref: self.stream_item_schema_ref,
             security: self.security,

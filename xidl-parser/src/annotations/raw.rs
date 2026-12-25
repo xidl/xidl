@@ -135,4 +135,45 @@ impl RawArguments {
         }
         parts
     }
+
+    /// Strips matching surrounding single or double quotes when present.
+    pub(crate) fn trim_quotes(value: &str) -> Option<String> {
+        let value = value.trim();
+        if value.len() < 2 {
+            return None;
+        }
+        let first = value.chars().next()?;
+        let last = value.chars().last()?;
+        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+            Some(value[1..value.len() - 1].to_string())
+        } else {
+            None
+        }
+    }
+
+    /// Decodes simple backslash escapes inside a raw annotation argument value.
+    pub(crate) fn unescape(value: &str) -> String {
+        let mut out = String::new();
+        let mut escaped = false;
+        for ch in value.chars() {
+            if escaped {
+                out.push(ch);
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+            out.push(ch);
+        }
+        out
+    }
+
+    /// Strips optional surrounding quotes and decodes backslash escapes.
+    pub(crate) fn unquote_unescape(value: &str) -> String {
+        let trimmed = value.trim();
+        let inner = Self::trim_quotes(trimmed).unwrap_or_else(|| trimmed.to_string());
+        Self::unescape(&inner)
+    }
 }

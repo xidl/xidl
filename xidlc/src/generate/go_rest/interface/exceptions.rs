@@ -89,7 +89,7 @@ impl ExceptionField {
     fn new(field: &HttpExceptionField, scope: crate::generate::go::GoScope<'_>) -> Self {
         let ty = scope.type_ref(&field.ty);
         Self {
-            field: crate::generate::go::go_field_name(&field.field),
+            field: crate::generate::go::GoNames::field_name(&field.field),
             wire: field.wire_name.clone(),
             ty: if field.optional { format!("*{ty}") } else { ty },
             optional: field.optional,
@@ -108,7 +108,7 @@ struct ExceptionBinding {
 impl ExceptionBinding {
     fn new(field: &HttpExceptionMember) -> Self {
         Self {
-            field: crate::generate::go::go_field_name(&field.field),
+            field: crate::generate::go::GoNames::field_name(&field.field),
             wire: field.wire_name.clone(),
             optional: field.optional,
             multi: field.is_multi,

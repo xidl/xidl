@@ -1,10 +1,10 @@
 use super::BuiltinAnnotation;
-use crate::parser::FromTreeSitter;
+use crate::typed_ast::FromTreeSitter;
 use crate::typed_ast::PositiveIntConst;
 
 pub(crate) fn parse_builtin_annotation<'a>(
     node: tree_sitter::Node<'a>,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<BuiltinAnnotation> {
     let concrete = node
         .named_children(&mut node.walk())
@@ -247,7 +247,7 @@ pub(crate) fn parse_builtin_annotation<'a>(
 fn first_child_of_kind<'a, T: FromTreeSitter<'a>>(
     node: tree_sitter::Node<'a>,
     kind_id: u16,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<T> {
     let child = node
         .children(&mut node.walk())
@@ -261,7 +261,7 @@ fn first_child_of_kind<'a, T: FromTreeSitter<'a>>(
 fn optional_child_of_kind<'a, T: FromTreeSitter<'a>>(
     node: tree_sitter::Node<'a>,
     kind_id: u16,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<Option<T>> {
     node.children(&mut node.walk())
         .find(|child| child.kind_id() == kind_id)
@@ -272,7 +272,7 @@ fn optional_child_of_kind<'a, T: FromTreeSitter<'a>>(
 fn children_of_kind<'a, T: FromTreeSitter<'a>>(
     node: tree_sitter::Node<'a>,
     kind_id: u16,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<Vec<T>> {
     node.children(&mut node.walk())
         .filter(|child| child.kind_id() == kind_id)
@@ -283,7 +283,7 @@ fn children_of_kind<'a, T: FromTreeSitter<'a>>(
 fn field_child<'a, T: FromTreeSitter<'a>>(
     field: &str,
     node: tree_sitter::Node<'a>,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<Option<T>> {
     node.child_by_field_name(field)
         .map(|child| T::from_node(child, ctx))
@@ -293,7 +293,7 @@ fn field_child<'a, T: FromTreeSitter<'a>>(
 fn field_child_required<'a, T: FromTreeSitter<'a>>(
     field: &str,
     node: tree_sitter::Node<'a>,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<T> {
     let child = node.child_by_field_name(field).ok_or_else(|| {
         crate::error::ParseError::UnexpectedNode(format!(
@@ -307,7 +307,7 @@ fn field_child_required<'a, T: FromTreeSitter<'a>>(
 fn nested_positive_int<'a>(
     node: tree_sitter::Node<'a>,
     kind_id: u16,
-    ctx: &mut crate::parser::ParseContext<'a>,
+    ctx: &mut crate::typed_ast::ParseContext<'a>,
 ) -> crate::error::ParserResult<PositiveIntConst> {
     let outer = node
         .children(&mut node.walk())

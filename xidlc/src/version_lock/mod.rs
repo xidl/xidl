@@ -54,10 +54,10 @@ impl LockDocument {
         }
     }
 
-    fn has_openapi(&self, value: &str) -> bool {
+    fn recorded_artifact(&self, value: &str) -> Option<VersionArtifact> {
         self.versions
             .get(value)
-            .is_some_and(|entry| entry.openapi_fingerprint.is_some())
+            .and_then(VersionArtifact::recorded_in)
     }
 }
 
@@ -154,14 +154,18 @@ impl VersionLock {
     }
 
     /// Builds a deterministic lock document for the selected versions.
-    fn document(&self, needs_openapi: impl Fn(&str) -> bool) -> IdlcResult<LockDocument> {
+    fn document(
+        &self,
+        artifact_for: impl Fn(&str) -> Option<VersionArtifact>,
+    ) -> IdlcResult<LockDocument> {
         let record = self.contract.record();
         let parameter_line = match record.parameter() {
             Some(param) => format!("{}:{}", param.location.as_str(), param.name),
             None => "none".to_string(),
         };
         let mut versions = BTreeMap::new();
-        let mut fingerprinter: Option<Box<dyn ArtifactFingerprinter + '_>> = None;
+        let mut fingerprinters: BTreeMap<VersionArtifact, Box<dyn ArtifactFingerprinter + '_>> =
+            BTreeMap::new();
         for (version_id, definition) in record.timeline().iter() {
             if !self.selects(&definition.value) {
                 continue;
@@ -177,26 +181,22 @@ impl VersionLock {
                 let _ = write!(canonical, "\n--- import {unit_path} ---\n{unit_source}");
             }
             let fingerprint = Self::fingerprint(canonical.as_bytes());
-            let openapi_fingerprint = if needs_openapi(&definition.value) {
-                let generator = match &mut fingerprinter {
-                    Some(generator) => generator,
-                    slot => slot.insert(
-                        VersionArtifact::OpenApi
-                            .fingerprinter(&self.contract.graph, &self.contract.resolved)?,
+            let mut locked = LockedVersion {
+                id: definition.ident.clone(),
+                fingerprint,
+                openapi_fingerprint: None,
+            };
+            if let Some(artifact) = artifact_for(&definition.value) {
+                let generator = match fingerprinters.entry(artifact) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
+                        artifact.fingerprinter(&self.contract.graph, &self.contract.resolved)?,
                     ),
                 };
-                Some(generator.fingerprint(&definition.value)?)
-            } else {
-                None
-            };
-            versions.insert(
-                definition.value.clone(),
-                LockedVersion {
-                    id: definition.ident.clone(),
-                    fingerprint,
-                    openapi_fingerprint,
-                },
-            );
+                let digest = generator.fingerprint(&definition.value)?;
+                artifact.store_fingerprint(&mut locked, digest);
+            }
+            versions.insert(definition.value.clone(), locked);
         }
         Ok(LockDocument {
             schema_version: LOCK_SCHEMA_VERSION,
@@ -213,7 +213,11 @@ impl VersionLock {
             None => false,
         };
         let current = self.document(|value| {
-            self.artifact.is_some() || existing.as_ref().is_some_and(|doc| doc.has_openapi(value))
+            self.artifact.or_else(|| {
+                existing
+                    .as_ref()
+                    .and_then(|doc| doc.recorded_artifact(value))
+            })
         })?;
         self.validate_selection(&current, None)?;
         if let Some(mut existing) = existing
@@ -255,7 +259,7 @@ impl VersionLock {
     pub(crate) fn check(&self, lock_path: &Path) -> IdlcResult<LockCheckReport> {
         let mut existing = Self::read_document(lock_path)?;
         existing.requires_relock(lock_path, false)?;
-        let current = self.document(|value| existing.has_openapi(value))?;
+        let current = self.document(|value| existing.recorded_artifact(value))?;
         self.validate_selection(&current, Some(&existing))?;
         if self.versions.is_some() {
             let declared: BTreeSet<&str> = self

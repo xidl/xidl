@@ -1,7 +1,7 @@
 //! Shared `@deprecated` semantics for all targets.
 
+use crate::annotations::DeprecatedTimestamp;
 use crate::hir::{Annotation, annotation_name, annotation_params, normalize_annotation_params};
-use jiff::{Timestamp, civil, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
 /// Parsed `@deprecated` metadata shared across IDL codegen targets.
@@ -21,14 +21,6 @@ impl DeprecatedInfo {
         match self.detail() {
             Some(detail) => format!("Deprecated. {detail}"),
             None => String::from("Deprecated."),
-        }
-    }
-
-    /// The JSDoc tag every TypeScript surface renders for this deprecation.
-    pub fn tag(&self) -> String {
-        match self.detail() {
-            Some(detail) => format!("@deprecated {detail}"),
-            None => String::from("@deprecated"),
         }
     }
 
@@ -74,17 +66,20 @@ pub fn deprecated_info(annotations: &[Annotation]) -> Result<Option<DeprecatedIn
     if let Some(params) = annotation_params(annotation) {
         let params = normalize_annotation_params(params);
         if let Some(value) = params.get("value") {
-            since = Some(normalize_deprecated_timestamp(value, false)?);
+            since =
+                Some(DeprecatedTimestamp::normalize(value, false).map_err(|err| err.to_string())?);
         }
         if let Some(value) = params.get("since") {
-            since = Some(normalize_deprecated_timestamp(value, false)?);
+            since =
+                Some(DeprecatedTimestamp::normalize(value, false).map_err(|err| err.to_string())?);
         }
         if let Some(value) = params.get("after") {
-            after = Some(normalize_deprecated_timestamp(value, true)?);
+            after =
+                Some(DeprecatedTimestamp::normalize(value, true).map_err(|err| err.to_string())?);
         }
     }
     if let (Some(since), Some(after)) = (&since, &after) {
-        validate_deprecated_range(since, after)?;
+        DeprecatedTimestamp::validate_range(since, after).map_err(|err| err.to_string())?;
     }
     Ok(Some(DeprecatedInfo {
         deprecated: true,
@@ -103,33 +98,4 @@ pub fn effective_deprecated(levels: &[&[Annotation]]) -> Result<Option<Deprecate
         }
     }
     Ok(None)
-}
-
-fn validate_deprecated_range(since: &str, after: &str) -> Result<(), String> {
-    let since_ts: Timestamp = since
-        .parse()
-        .map_err(|_| format!("invalid @deprecated(since) timestamp '{since}'"))?;
-    let after_ts: Timestamp = after
-        .parse()
-        .map_err(|_| format!("invalid @deprecated(after) timestamp '{after}'"))?;
-    if since_ts > after_ts {
-        return Err("@deprecated(since=..., after=...) requires since <= after".to_string());
-    }
-    Ok(())
-}
-
-fn normalize_deprecated_timestamp(value: &str, end_of_day: bool) -> Result<String, String> {
-    if let Ok(ts) = value.parse::<Timestamp>() {
-        return Ok(ts.to_zoned(TimeZone::UTC).timestamp().to_string());
-    }
-    let date: civil::Date = value
-        .parse()
-        .map_err(|_| format!("invalid @deprecated timestamp literal '{value}'"))?;
-    let dt = if end_of_day {
-        date.at(23, 59, 59, 0)
-    } else {
-        date.to_datetime(civil::Time::midnight())
-    };
-    let zoned = dt.to_zoned(TimeZone::UTC).map_err(|err| err.to_string())?;
-    Ok(zoned.timestamp().to_string())
 }

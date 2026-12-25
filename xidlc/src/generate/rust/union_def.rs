@@ -1,13 +1,13 @@
 use super::util::http_union_case_ident;
 use crate::error::IdlcResult;
 use crate::generate::rust::util::{
-    constr_type_scoped_name, declarator_name, render_const, rust_deprecated_attr,
+    constr_type_scoped_name, render_const_with_resolver, rust_deprecated_attr,
     rust_derive_info_with_extra, rust_ident, rust_passthrough_attrs_from_annotations,
-    rust_scoped_name, rust_switch_type,
+    rust_switch_type_with_resolver,
 };
-use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderer};
-use crate::generate::utils::doc_lines_from_annotations;
+use crate::generate::rust::{RustRender, RustRenderOutput, RustRenderScope, RustRenderer};
 use crate::generate::utils::union_wire::UnionWire;
+use crate::generate::utils::{declarator_name, doc_lines_from_annotations};
 use convert_case::{Case as ConvertCase, Casing};
 use serde_json::json;
 use xidl_parser::hir;
@@ -20,13 +20,17 @@ impl RustRender for hir::UnionForwardDcl {
 
 impl RustRender for hir::UnionDef {
     fn render(&self, renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
-        render_union_with_config(self, renderer, &[])
+        render_union_with_config(self, renderer, RustRenderScope::default_in(&[]))
     }
 }
 
 /// `@http` unions render as a plain untagged enum: HTTP codegen dispatches
 /// per case on the negotiated media type, so no wire-level tag exists.
-fn render_http_union(def: &hir::UnionDef, renderer: &RustRenderer) -> IdlcResult<RustRenderOutput> {
+fn render_http_union(
+    def: &hir::UnionDef,
+    renderer: &RustRenderer,
+    scope: RustRenderScope<'_>,
+) -> IdlcResult<RustRenderOutput> {
     let cases = def
         .case
         .iter()
@@ -42,7 +46,7 @@ fn render_http_union(def: &hir::UnionDef, renderer: &RustRenderer) -> IdlcResult
             })?;
             let ty = match &case.element.ty {
                 hir::ElementSpecTy::TypeSpec(ty) => {
-                    renderer.declared_type(ty, &case.element.value)?
+                    renderer.declared_type_in_scope(ty, &case.element.value, scope)?
                 }
                 hir::ElementSpecTy::ConstrTypeDcl(_) => {
                     return Err(crate::error::IdlcError::rpc(
@@ -73,16 +77,16 @@ fn render_http_union(def: &hir::UnionDef, renderer: &RustRenderer) -> IdlcResult
 pub(crate) fn render_union_with_config(
     def: &hir::UnionDef,
     renderer: &RustRenderer,
-    module_path: &[String],
+    scope: RustRenderScope<'_>,
 ) -> IdlcResult<RustRenderOutput> {
     if crate::generate::utils::has_annotation(&def.annotations, "http") {
-        return render_http_union(def, renderer);
+        return render_http_union(def, renderer, scope);
     }
     let discriminator = def.discriminator();
     let mut output = RustRenderOutput::default();
     let allow_deprecated = renderer
         .deprecated()
-        .union_references_deprecated(module_path, def)
+        .union_references_deprecated(scope.module_path, def)
         || rust_deprecated_attr(&[&def.annotations])?.is_some();
     let cases = def
         .case
@@ -93,29 +97,30 @@ pub(crate) fn render_union_with_config(
                 .label
                 .iter()
                 .map(|label| match label {
-                    hir::CaseLabel::Value(expr) => render_const(expr),
+                    hir::CaseLabel::Value(expr) => render_const_with_resolver(expr, scope.resolver),
                     hir::CaseLabel::Default => "default".to_string(),
                 })
                 .collect::<Vec<_>>();
             let is_default = labels.iter().any(|label| label == "default");
-            let member = rust_ident(&declarator_name(&case.element.value));
+            let member = rust_ident(declarator_name(&case.element.value));
             let helper_variant = member.to_case(ConvertCase::Pascal);
             let mut field_ty = match &case.element.ty {
                 hir::ElementSpecTy::TypeSpec(spec) => {
-                    renderer.declared_type(spec, &case.element.value)?
+                    renderer.declared_type_in_scope(spec, &case.element.value, scope)?
                 }
                 hir::ElementSpecTy::ConstrTypeDcl(hir::ConstrTypeDcl::StructDcl(record))
-                    if discriminator.is_some() => {
+                    if discriminator.is_some() =>
+                {
                     // Inline payloads are scoped to this union in IDL.
                     let mut payload = record.clone();
                     payload.ident = format!("{}{}", def.ident, record.ident);
                     output.extend(super::struct_dcl::render_struct_with_config(
-                        &payload, renderer, module_path,
+                        &payload, renderer, scope,
                     )?);
                     rust_ident(&payload.ident)
                 }
                 hir::ElementSpecTy::ConstrTypeDcl(constr) => {
-                    rust_scoped_name(&constr_type_scoped_name(constr))
+                    scope.resolve_type(&constr_type_scoped_name(constr))
                 }
             };
             if case.element.recursive {
@@ -164,7 +169,7 @@ pub(crate) fn render_union_with_config(
         json!({
             "ident": crate::generate::rust::util::rust_ident(&def.ident),
             "tag_member": discriminator.map(|member| format!("{member:?}")),
-            "switch_ty": rust_switch_type(&def.switch_type_spec),
+            "switch_ty": rust_switch_type_with_resolver(&def.switch_type_spec, scope.resolver),
             "cases": cases,
             "default_case": default_case,
             "has_serde_serialize": derive.has_serde_serialize,
@@ -174,7 +179,7 @@ pub(crate) fn render_union_with_config(
             "deprecated": allow_deprecated,
         }),
         &doc_lines_from_annotations(&def.annotations),
-        module_path,
+        scope.module_path,
     );
     output.extend(renderer.render_source_template("union.rs.j2", &ctx)?);
     Ok(output)

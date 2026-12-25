@@ -27,12 +27,10 @@ pub struct UnitInterface {
 
 impl UnitInterface {
     /// Adds semantic member and timeline metadata to an import binding.
-    pub(super) fn enrich_import(&self, import: &mut serde_json::Map<String, serde_json::Value>) {
-        import.insert("members".into(), self.members().iter().cloned().collect());
-        import.insert("versions".into(), self.versions().into_iter().collect());
-        if !self.maps.is_empty() {
-            import.insert("maps".into(), serde_json::json!(self.maps));
-        }
+    pub(super) fn enrich_import(&self, import: &mut super::spec::UnitImportMeta) {
+        import.members = self.members().iter().cloned().collect();
+        import.versions = self.versions();
+        import.maps = self.maps.clone();
     }
 
     /// Reads the interface parsed into `typed_ast`.

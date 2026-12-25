@@ -16,7 +16,7 @@ impl<'a> LinterSession<'a> {
             Some(path) => spawn_plugin_at(name, &path)?,
             None => spawn_plugin(name)?,
         };
-        verify_engine_version(client.get_engine_version())
+        verify_engine_version(client.get_engine_version().map_err(IdlcError::from))
             .map_err(|err| IdlcError::rpc(format!("xidl-{name}: {err}")))?;
         Ok(Self { name, client })
     }

@@ -1,7 +1,56 @@
+use super::IMPORT_PROPERTY;
 use super::path::UnitPath;
 use super::refs::{PreparedSource, UnitRef};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use xidl_parser::hir::ParserProperties;
+use xidl_parser::semantic::MapSources;
 use xidl_parser::typed_ast;
+
+/// Serialized import metadata carried through [`IMPORT_PROPERTY`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitImportMeta {
+    /// Reference prefix the importing unit writes for this unit.
+    pub prefix: String,
+    /// Import path as written in the source.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// Path the imported unit has inside the mount or directory tree.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// File path the import resolved to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub file: String,
+    /// API version bound by the import declaration, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Canonical enum and bitmask members exposed by the imported unit.
+    #[serde(default)]
+    pub members: Vec<String>,
+    /// Version member names declared by the imported unit.
+    #[serde(default)]
+    pub versions: Vec<String>,
+    /// Imported declarations that contribute dynamic map keys when flattened.
+    #[serde(default, skip_serializing_if = "MapSources::is_empty")]
+    pub maps: MapSources,
+}
+
+impl UnitImportMeta {
+    /// Deserializes all unit imports stored under [`IMPORT_PROPERTY`].
+    pub fn try_from_properties(
+        properties: &ParserProperties,
+    ) -> Result<Vec<Self>, serde_json::Error> {
+        let Some(value) = properties.get(IMPORT_PROPERTY) else {
+            return Ok(Vec::new());
+        };
+        serde_json::from_value(value.clone())
+    }
+
+    /// Reads all valid unit imports stored under [`IMPORT_PROPERTY`], ignoring absent entries.
+    pub fn from_properties(properties: &ParserProperties) -> Vec<Self> {
+        Self::try_from_properties(properties).unwrap_or_default()
+    }
+}
 
 /// One resolved import of a unit.
 #[derive(Debug, Clone)]
@@ -13,21 +62,29 @@ pub struct ImportSpec {
     pub(super) unit_path: UnitPath,
 }
 
+/// Values needed to construct one resolved import.
+pub(super) struct ImportSpecParts {
+    /// Reference prefix the importing unit writes for this unit.
+    pub(super) prefix: String,
+    /// API version bound by the import, when it carried a selector.
+    pub(super) version: Option<String>,
+    /// Import path as written in the source.
+    pub(super) path: String,
+    /// File the import resolved to.
+    pub(super) file: PathBuf,
+    /// Path the imported unit has inside the mount or directory tree.
+    pub(super) unit_path: UnitPath,
+}
+
 impl ImportSpec {
     /// Creates a resolved import.
-    pub(super) fn new(
-        prefix: String,
-        version: Option<String>,
-        path: String,
-        file: PathBuf,
-        unit_path: UnitPath,
-    ) -> Self {
+    pub(super) fn new(parts: ImportSpecParts) -> Self {
         Self {
-            prefix,
-            version,
-            path,
-            file,
-            unit_path,
+            prefix: parts.prefix,
+            version: parts.version,
+            path: parts.path,
+            file: parts.file,
+            unit_path: parts.unit_path,
         }
     }
 
@@ -60,20 +117,18 @@ impl ImportSpec {
         self.unit_path.as_str()
     }
 
-    /// Serializes the import for the generator property.
-    fn to_json(&self) -> serde_json::Value {
-        let mut value = serde_json::Map::new();
-        value.insert("prefix".into(), self.prefix.clone().into());
-        value.insert("path".into(), self.path.clone().into());
-        value.insert("unit".into(), self.unit_path().into());
-        value.insert(
-            "file".into(),
-            self.file.to_string_lossy().into_owned().into(),
-        );
-        if let Some(version) = &self.version {
-            value.insert("version".into(), version.clone().into());
+    /// Converts this resolved import into typed generator metadata.
+    pub(super) fn to_meta(&self) -> UnitImportMeta {
+        UnitImportMeta {
+            prefix: self.prefix.clone(),
+            path: self.path.clone(),
+            unit: self.unit_path().to_owned(),
+            file: self.file.to_string_lossy().into_owned(),
+            version: self.version.clone(),
+            members: Vec::new(),
+            versions: Vec::new(),
+            maps: MapSources::default(),
         }
-        serde_json::Value::Object(value)
     }
 }
 
@@ -177,8 +232,14 @@ impl Unit {
         self.file.with_file_name(format!("{}.idl", self.prefix))
     }
 
+    /// Typed import metadata for every import declared by this unit.
+    pub fn import_meta(&self) -> Vec<UnitImportMeta> {
+        self.imports.iter().map(ImportSpec::to_meta).collect()
+    }
+
     /// The `xidl_imports` property a generator target reads.
     pub fn import_property(&self) -> serde_json::Value {
-        serde_json::Value::Array(self.imports.iter().map(ImportSpec::to_json).collect())
+        serde_json::to_value(self.import_meta())
+            .unwrap_or_else(|_| serde_json::Value::Array(vec![]))
     }
 }

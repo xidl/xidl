@@ -10,18 +10,16 @@ mod security;
 mod stream;
 mod units;
 
+pub use crate::targets::OPENAPI_VERSION_PROPERTY;
 pub use projection::OpenApiProjection;
-
-/// Generator property selecting the OpenAPI document version.
-pub const OPENAPI_VERSION_PROPERTY: &str = "openapi_version";
 
 #[cfg(test)]
 mod tests;
 
 use crate::error::{IdlcError, IdlcResult};
 use crate::jsonrpc::{Artifact, ArtifactFile};
-use crate::openapi::OpenApiFilename;
 use crate::openapi::{InfoBuilder, OpenApi, OpenApiBuilder, Tag};
+use crate::targets::{HIR_KIND_PROPERTY, OpenApiFilename};
 use serde_json::Value;
 use std::collections::HashMap;
 use xidl_parser::hir;
@@ -32,15 +30,15 @@ use units::DocumentUnits;
 
 pub(crate) struct OpenApiCodegen;
 
-impl crate::jsonrpc::Codegen for OpenApiCodegen {
-    fn get_engine_version(&self) -> Result<String, crate::jsonrpc::RpcError> {
+impl crate::generate::BuiltinCodegen for OpenApiCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".to_string())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, crate::jsonrpc::RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(HashMap::from([
             (
-                "hir_kind".to_string(),
+                HIR_KIND_PROPERTY.to_string(),
                 serde_json::Value::String("http".to_string()),
             ),
             (
@@ -55,7 +53,7 @@ impl crate::jsonrpc::Codegen for OpenApiCodegen {
         input_hir: crate::jsonrpc::CodegenInput,
         input: String,
         props: ParserProperties,
-    ) -> Result<Vec<Artifact>, crate::jsonrpc::RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let rest_hir = input_hir.try_into_rest_hir()?;
         let units = DocumentUnits::of(&props)?;
         let version = OpenApiVersion::from_props(&props)?;

@@ -1,7 +1,9 @@
 use super::super::Generator;
 use super::super::generate_session::CodegenSession;
 use super::super::session_pool::SessionPool;
-use crate::jsonrpc::{Artifact, ArtifactFile, Codegen, CodegenInput, RpcError};
+use crate::error::IdlcResult;
+use crate::generate::BuiltinCodegen;
+use crate::jsonrpc::{Artifact, ArtifactFile, CodegenInput};
 use crate::units::UnitGraph;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -12,12 +14,12 @@ struct RawContentCodegen {
     files: &'static [(&'static str, &'static str)],
 }
 
-impl Codegen for RawContentCodegen {
-    fn get_engine_version(&self) -> Result<String, RpcError> {
+impl BuiltinCodegen for RawContentCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".into())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         let mut properties = ParserProperties::new();
         if let Some(scope) = self.scope {
             properties.insert("generation_scope".into(), scope.into());
@@ -30,7 +32,7 @@ impl Codegen for RawContentCodegen {
         _input: CodegenInput,
         _path: String,
         _props: ParserProperties,
-    ) -> Result<Vec<Artifact>, RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         Ok(self
             .files
             .iter()
@@ -52,7 +54,7 @@ fn raw_content_generator(
     Generator::with_sessions(
         lang.to_owned(),
         SessionPool::with_spawner(Box::new(move |_session_lang: &str| {
-            Ok(CodegenSession::from_codegen(Box::new(RawContentCodegen {
+            Ok(CodegenSession::from_builtin(Box::new(RawContentCodegen {
                 scope,
                 files,
             })))

@@ -6,7 +6,7 @@ mod bindings;
 mod tests;
 
 use crate::diagnostic::{Diagnostic, DiagnosticBag, DiagnosticCode};
-use crate::error::ParserResult;
+use crate::error::{ParseError, ParserResult};
 use crate::hir::{
     Annotation, ConstrTypeDcl, Definition, Member, ScopedName, Specification, StructDcl, TypeDcl,
 };
@@ -36,7 +36,7 @@ pub(crate) fn analyze(spec: &mut Specification) -> ParserResult<()> {
     let names = crate::hir::DeclarationNames::collect(&spec.0);
     let mut bag = DiagnosticBag::new();
     let inherited = flatten(&structs, &names, &mut bag);
-    bag.check_errors()?;
+    ParseError::check_diagnostics(&bag)?;
     apply(&mut spec.0, &[], &inherited);
     Ok(())
 }

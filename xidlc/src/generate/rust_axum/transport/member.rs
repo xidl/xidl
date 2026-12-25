@@ -1,33 +1,32 @@
 //! Keep transport member layout and owned conversions aligned with public models.
 
 use super::super::{render::RustAxumRenderer, scope::TypeScope};
-use super::{TransportDirection, TransportFieldContext, convert::OwnedConversion, map_type_inner};
+use super::{MapTypeContext, TransportDirection, TransportFieldContext, convert::OwnedConversion};
 use crate::error::IdlcResult;
-use crate::generate::rust::util::{array_type, declarator_dims, declarator_name, rust_ident};
+use crate::generate::rust::util::{array_type, declarator_dims_with_resolver, rust_ident};
+use crate::generate::utils::declarator_name;
+use std::collections::HashSet;
 use xidl_parser::hir;
+
+/// Record-level context shared across all members of one projected struct or exception.
+#[derive(Clone, Copy)]
+pub(super) struct MemberProjectionTarget<'a> {
+    pub(super) owner: &'a hir::StructDcl,
+    pub(super) scope: TypeScope<'a>,
+    pub(super) renderer: &'a RustAxumRenderer,
+    pub(super) metadata_fields: &'a HashSet<String>,
+}
 
 /// Projects a declared member using the same layout layers as its public model.
 pub(super) struct MemberProjection<'a> {
     member: &'a hir::Member,
-    owner: &'a hir::StructDcl,
-    scope: TypeScope<'a>,
-    renderer: &'a RustAxumRenderer,
+    target: MemberProjectionTarget<'a>,
 }
 
 impl<'a> MemberProjection<'a> {
     /// Shares the declaration scope and template renderer for one member.
-    pub(super) fn new(
-        member: &'a hir::Member,
-        owner: &'a hir::StructDcl,
-        scope: TypeScope<'a>,
-        renderer: &'a RustAxumRenderer,
-    ) -> Self {
-        Self {
-            member,
-            owner,
-            scope,
-            renderer,
-        }
+    pub(super) fn new(member: &'a hir::Member, target: MemberProjectionTarget<'a>) -> Self {
+        Self { member, target }
     }
 
     /// Builds the wire field and both owned conversions from its declared shape.
@@ -38,13 +37,16 @@ impl<'a> MemberProjection<'a> {
         module_name: &str,
     ) -> IdlcResult<TransportFieldContext> {
         let raw = declarator_name(decl);
-        let name = rust_ident(&raw);
-        let wire =
-            hir::effective_wire_name(&raw, &self.member.annotations, &self.owner.annotations);
-        let dimensions = declarator_dims(decl);
+        let name = rust_ident(raw);
+        let wire = hir::effective_wire_name(
+            raw,
+            &self.member.annotations,
+            &self.target.owner.annotations,
+        );
+        let dimensions = declarator_dims_with_resolver(decl, &self.target.scope);
         let ty = self.wire_type(&dimensions, direction, module_name)?;
         let source = format!("value.{name}");
-        let conversion = OwnedConversion::new(self.scope, self.renderer);
+        let conversion = OwnedConversion::new(self.target.scope, self.target.renderer);
         let converted = if self.member.is_optional() {
             let inner = self.boxed_conversion(&conversion, "value", dimensions.len())?;
             conversion.map(&source, &inner)?
@@ -53,9 +55,7 @@ impl<'a> MemberProjection<'a> {
         };
         Ok(TransportFieldContext {
             flatten: crate::generate::utils::has_annotation(&self.member.annotations, "flatten"),
-            serde_skip: ["header", "cookie"]
-                .iter()
-                .any(|name| crate::generate::utils::has_annotation(&self.member.annotations, name)),
+            serde_skip: self.target.metadata_fields.contains(raw),
             name: name.clone(),
             ty,
             serde_rename: (wire != name).then_some(wire),
@@ -71,7 +71,12 @@ impl<'a> MemberProjection<'a> {
         direction: TransportDirection,
         module_name: &str,
     ) -> IdlcResult<String> {
-        let mut ty = map_type_inner(&self.member.ty, direction, module_name, self.scope, None)?;
+        let mut ty = MapTypeContext {
+            direction,
+            module_name,
+            scope: self.target.scope,
+        }
+        .map(&self.member.ty, None)?;
         if !dimensions.is_empty() {
             ty = array_type(&ty, dimensions);
         }

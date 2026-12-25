@@ -9,16 +9,3 @@ pub(crate) trait VersionedIncludeExpander {
         out: &mut Vec<Definition>,
     ) -> crate::error::ParserResult<()>;
 }
-
-/// No-op versioned include expander for standalone or builtin specifications.
-pub(crate) struct NoopVersionedIncludes;
-
-impl VersionedIncludeExpander for NoopVersionedIncludes {
-    fn expand(
-        &mut self,
-        _raw_path: &str,
-        _out: &mut Vec<Definition>,
-    ) -> crate::error::ParserResult<()> {
-        Ok(())
-    }
-}

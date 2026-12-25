@@ -1,24 +1,24 @@
-use super::naming::{method_to_openapi, openapi_path_template, operation_id};
+use super::naming::{openapi_path_template, operation_id};
 use super::schema::{
-    apply_deprecation, apply_deprecation_note, apply_schema_description, array_schema,
-    parameter_schema, request_body_schema,
+    ParameterSpec, apply_deprecation, apply_deprecation_note, apply_schema_description,
+    array_schema, request_body_schema,
 };
 use super::scope::SchemaScope;
 use super::security::openapi_security_requirement;
 use crate::error::IdlcResult;
 use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
-use crate::openapi::path::{HttpMethod as OpenApiHttpMethod, Parameter, ParameterIn};
+use crate::openapi::path::{Parameter, ParameterIn};
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::{Deprecated, RefOr, security::SecurityRequirement};
 use xidl_parser::rest_hir::{
-    HttpException, HttpOperation, HttpOutputSource, HttpParamKind, HttpRequestBodyShape,
-    HttpResponseBodyShape,
+    HttpException, HttpMethod, HttpOperation, HttpOutputSource, HttpParamKind,
+    HttpRequestBodyShape, HttpResponseBodyShape,
     semantics::{HttpSecurityRequirement, HttpStreamKind},
 };
 
 pub(crate) struct MethodInfo {
-    pub(crate) http_method: OpenApiHttpMethod,
+    pub(crate) http_method: HttpMethod,
     pub(crate) paths: Vec<String>,
     pub(crate) operation_id: String,
     pub(crate) parameters: Vec<Parameter>,
@@ -101,15 +101,16 @@ pub(crate) fn render_http_operation(
         for binding in bound {
             let param = parameter(&binding.source_param);
             let deprecated = param.and_then(|param| param.deprecated.as_ref());
-            let mut parameter = parameter_schema(
-                location.clone(),
-                &binding.wire_name,
-                scope
+            let mut parameter = ParameterSpec {
+                location: location.clone(),
+                name: &binding.wire_name,
+                schema: scope
                     .schema_for_type(&binding.ty)?
                     .constrained(param.and_then(|p| p.constraints.as_deref()))?,
-                binding.requires_presence(kind),
-                apply_deprecation_note(param.and_then(|p| p.doc.clone()), deprecated),
-            );
+                required: binding.requires_presence(kind),
+                description: apply_deprecation_note(param.and_then(|p| p.doc.clone()), deprecated),
+            }
+            .build();
             if deprecated.is_some() {
                 parameter.deprecated = Some(Deprecated::True);
             }
@@ -234,7 +235,7 @@ pub(crate) fn render_http_operation(
     }
 
     Ok(MethodInfo {
-        http_method: method_to_openapi(op.meta.method),
+        http_method: op.meta.method,
         paths: op
             .meta
             .routes

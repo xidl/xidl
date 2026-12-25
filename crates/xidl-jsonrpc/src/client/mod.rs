@@ -3,17 +3,19 @@ mod tests;
 
 use crate::codec::Codec;
 use crate::transport::Stream;
-use crate::{Error, JSONRPC_VERSION, Pending, PendingRequest, RpcRequest, RpcResponse};
+use crate::{
+    DispatcherConfig, Error, JSONRPC_VERSION, RequestDispatcher, RpcReader, RpcRequest,
+    RpcResponse, RpcWriter,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::marker::PhantomData;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::io::{AsyncBufRead, BufReader, BufStream, BufWriter, WriteHalf};
-use tokio::sync::{Mutex, oneshot};
-use tokio::task::JoinHandle;
+use tokio::io::{AsyncWriteExt, BufReader, BufStream, BufWriter, ReadHalf, WriteHalf};
+use tokio::sync::Mutex;
+
+const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A simple JSON-RPC client that preserves the caller-owned stream lifetime.
 pub struct Client<S> {
@@ -78,17 +80,49 @@ where
     }
 }
 
+struct CodecWriter<S> {
+    writer: Mutex<BufWriter<WriteHalf<S>>>,
+    codec: Codec,
+}
+
+impl<S> RpcWriter for CodecWriter<S>
+where
+    S: Stream + Unpin + Send + 'static,
+{
+    type Frame = Vec<u8>;
+
+    fn encode<T: Serialize>(&self, message: &T) -> Result<Self::Frame, Error> {
+        self.codec.encode(message)
+    }
+
+    async fn write_frame(&self, frame: Self::Frame) -> Result<(), Error> {
+        let mut writer = self.writer.lock().await;
+        writer.write_all(&frame).await?;
+        writer.flush().await?;
+        Ok(())
+    }
+}
+
+struct CodecReader<S> {
+    reader: BufReader<ReadHalf<S>>,
+    codec: Codec,
+}
+
+impl<S> RpcReader for CodecReader<S>
+where
+    S: Stream + Unpin + Send + 'static,
+{
+    async fn next_value(&mut self) -> Result<Option<Value>, Error> {
+        self.codec.read(&mut self.reader).await
+    }
+}
+
 /// A concurrent client for an owned stream.
 ///
 /// Unlike [`Client`], this type dispatches responses in a background task, so
 /// generated clients can share one connection without an outer request mutex.
 pub struct ConcurrentClient<S> {
-    writer: Arc<Mutex<BufWriter<WriteHalf<S>>>>,
-    pending: Arc<Pending>,
-    next_id: AtomicU64,
-    codec: Codec,
-    closed: Arc<AtomicBool>,
-    read_task: JoinHandle<()>,
+    dispatcher: RequestDispatcher<CodecWriter<S>>,
     _stream: PhantomData<fn() -> S>,
 }
 
@@ -109,21 +143,21 @@ where
 
     fn with_codec(stream: S, codec: Codec) -> Self {
         let (read_half, write_half) = tokio::io::split(stream);
-        let pending = Arc::new(Pending::new());
-        let closed = Arc::new(AtomicBool::new(false));
-        let read_task = Self::spawn_reader(
-            BufReader::new(read_half),
+        let writer = CodecWriter {
+            writer: Mutex::new(BufWriter::new(write_half)),
             codec,
-            pending.clone(),
-            closed.clone(),
-        );
+        };
+        let reader = CodecReader {
+            reader: BufReader::new(read_half),
+            codec,
+        };
+        let config = DispatcherConfig {
+            first_request_id: 1,
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            write_error_message: "rpc client write failed",
+        };
         Self {
-            writer: Arc::new(Mutex::new(BufWriter::new(write_half))),
-            pending,
-            next_id: AtomicU64::new(1),
-            codec,
-            closed,
-            read_task,
+            dispatcher: RequestDispatcher::new(writer, reader, config, None),
             _stream: PhantomData,
         }
     }
@@ -134,34 +168,7 @@ where
         P: Serialize,
         T: DeserializeOwned,
     {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(Error::Protocol("rpc client closed"));
-        }
-        let request_id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = oneshot::channel();
-        self.pending.insert(request_id, sender);
-        let _guard = PendingRequest::new(request_id, self.pending.clone());
-        let request = RpcRequest {
-            jsonrpc: JSONRPC_VERSION,
-            id: request_id,
-            method,
-            params,
-        };
-        if let Err(error) = self
-            .codec
-            .write(&mut *self.writer.lock().await, &request)
-            .await
-        {
-            self.closed.store(true, Ordering::Release);
-            self.pending.fail_all("rpc client write failed");
-            return Err(error);
-        }
-        match tokio::time::timeout(Duration::from_secs(30), receiver).await {
-            Ok(Ok(Ok(value))) => Ok(serde_json::from_value(value)?),
-            Ok(Ok(Err(error))) => Err(error),
-            Ok(Err(_)) => Err(Error::Protocol("rpc request canceled")),
-            Err(_) => Err(Error::RequestTimeout),
-        }
+        self.dispatcher.call(method, params).await
     }
 
     /// Sends a fire-and-forget notification.
@@ -169,53 +176,12 @@ where
     where
         P: Serialize,
     {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(Error::Protocol("rpc client closed"));
-        }
-        let request = serde_json::json!({
-            "jsonrpc": JSONRPC_VERSION,
-            "method": method,
-            "params": params,
-        });
-        let result = self
-            .codec
-            .write(&mut *self.writer.lock().await, &request)
-            .await;
-        if result.is_err() {
-            self.closed.store(true, Ordering::Release);
-            self.pending.fail_all("rpc client write failed");
-        }
-        result
+        self.dispatcher.notify(method, params).await
     }
 
-    fn spawn_reader<R>(
-        mut reader: R,
-        codec: Codec,
-        pending: Arc<Pending>,
-        closed: Arc<AtomicBool>,
-    ) -> JoinHandle<()>
-    where
-        R: AsyncBufRead + Unpin + Send + 'static,
-    {
-        tokio::spawn(async move {
-            loop {
-                let value = match codec.read::<_, Value>(&mut reader).await {
-                    Ok(Some(value)) => value,
-                    Ok(None) | Err(_) => break,
-                };
-                pending.route(value, &mut |_| {});
-            }
-            closed.store(true, Ordering::Release);
-            pending.fail_all("rpc stream closed");
-        })
-    }
-}
-
-impl<S> Drop for ConcurrentClient<S> {
-    fn drop(&mut self) {
-        self.closed.store(true, Ordering::Release);
-        self.pending.fail_all("rpc client closed");
-        self.read_task.abort();
+    /// Returns whether the client's underlying stream has been marked closed.
+    pub fn is_closed(&self) -> bool {
+        self.dispatcher.is_closed()
     }
 }
 

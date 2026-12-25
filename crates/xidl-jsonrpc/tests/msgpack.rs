@@ -1,4 +1,4 @@
-#![cfg(feature = "msgpack")]
+#![cfg(all(feature = "tokio", feature = "msgpack"))]
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -84,6 +84,7 @@ async fn server_with_msgpack_serves_msgpack_client() {
     let mut client = Client::new_msgpack(client_stream);
     let result: Value = client.call("echo", json!([1, 2, 3])).await.unwrap();
     assert_eq!(result, json!([1, 2, 3]));
+    drop(client);
 
     server_task.await.unwrap().unwrap();
 }
@@ -123,6 +124,7 @@ async fn server_reports_parse_error_for_bad_msgpack_and_continues() {
     let second: Value = rmp_serde::from_slice(&second).unwrap();
     assert_eq!(second["id"], 7);
     assert_eq!(second["result"], "ok");
+    drop(client_stream);
 
     server_task.await.unwrap().unwrap();
 }
@@ -182,6 +184,55 @@ async fn server_reports_parse_error_for_oversized_msgpack_and_continues() {
     let second: Value = rmp_serde::from_slice(&second).unwrap();
     assert_eq!(second["id"], 7);
     assert_eq!(second["result"], "ok");
+    drop(client_stream);
 
     server_task.await.unwrap().unwrap();
+}
+
+#[cfg(all(feature = "msgpack", feature = "transport-websocket"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_msgpack_round_trips_unary_and_concurrent_clients() {
+    let server = Server::builder()
+        .with_msgpack()
+        .with_service(EchoHandler)
+        .build_on("ws://127.0.0.1:0/rpc")
+        .await
+        .expect("build msgpack websocket server");
+    let endpoint = server
+        .endpoint()
+        .expect("websocket server must expose bound endpoint")
+        .to_string();
+    assert!(endpoint.starts_with("ws://127.0.0.1:"));
+    assert!(endpoint.ends_with("/rpc"));
+    assert_ne!(endpoint, "ws://127.0.0.1:0/rpc");
+
+    let server_task = tokio::spawn(async move { server.serve().await });
+
+    let stream = xidl_jsonrpc::TransportOptions::new()
+        .with_frame_kind(xidl_jsonrpc::FrameKind::Binary)
+        .connect(&endpoint)
+        .await
+        .expect("connect binary websocket");
+    let mut client = Client::new_msgpack(stream);
+    let result: Value = client
+        .call("echo", json!({"ok": true, "items": [1, 2, 3]}))
+        .await
+        .expect("msgpack websocket call");
+    assert_eq!(result, json!({"ok": true, "items": [1, 2, 3]}));
+    drop(client);
+
+    let stream = xidl_jsonrpc::TransportOptions::new()
+        .with_frame_kind(xidl_jsonrpc::FrameKind::Binary)
+        .connect_websocket(&endpoint)
+        .await
+        .expect("connect binary websocket for concurrent client");
+    let concurrent = xidl_jsonrpc::ConcurrentClient::new_msgpack(stream);
+    let result: Value = concurrent
+        .call("echo", json!({"concurrent": 42}))
+        .await
+        .expect("concurrent msgpack websocket call");
+    assert_eq!(result, json!({"concurrent": 42}));
+    drop(concurrent);
+
+    server_task.abort();
 }

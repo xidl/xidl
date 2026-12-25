@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use xidlc::generate::hir_gen::HirGen;
-use xidlc::jsonrpc::{Artifact, Codegen, CodegenInput};
+use xidlc::driver::frontend::HirGen;
+use xidlc::jsonrpc::Artifact;
 
 const VERSIONED_REST: &str = include_str!("../../bdd/features/data/versioned_rest.idl");
 
@@ -58,16 +58,11 @@ fn version_map_target_rejects_unversioned_contracts() {
 #[test]
 fn hir_artifact_carries_the_same_version_map() {
     let props = HashMap::from([
-        ("idl".to_string(), serde_json::json!(VERSIONED_REST)),
         ("target_lang".to_string(), serde_json::json!("openapi")),
         ("hir_kind".to_string(), serde_json::json!("http")),
     ]);
     let artifacts = HirGen
-        .generate(
-            CodegenInput::new_rpc_hir(xidl_parser::hir::Specification(vec![])),
-            "api.idl".into(),
-            props,
-        )
+        .compile_source(VERSIONED_REST, "api.idl", props)
         .expect("HIR generation");
     let Artifact::RestHir(artifact) = &artifacts[0] else {
         panic!("expected a REST HIR artifact");
@@ -93,16 +88,11 @@ fn jsonrpc_generation_does_not_invent_http_operations_in_the_map() {
         };
     "#;
     let props = HashMap::from([
-        ("idl".to_string(), serde_json::json!(source)),
         ("target_lang".to_string(), serde_json::json!("openrpc")),
         ("hir_kind".to_string(), serde_json::json!("jsonrpc")),
     ]);
     let artifacts = HirGen
-        .generate(
-            CodegenInput::new_rpc_hir(xidl_parser::hir::Specification(vec![])),
-            "rpc.idl".into(),
-            props,
-        )
+        .compile_source(source, "rpc.idl", props)
         .expect("JSON-RPC HIR generation");
     let version_map = match &artifacts[0] {
         Artifact::JsonRpcHir(artifact) => artifact.props.get("version_map"),
@@ -140,7 +130,6 @@ fn unit_graph_integer_facts_reach_the_hir_version_map() {
     let graph = xidlc::units::UnitGraph::build(&[input], &Default::default()).unwrap();
     let unit = graph.units().last().expect("importing unit");
     let properties = HashMap::from([
-        ("idl".into(), serde_json::json!(unit.source())),
         ("target_lang".into(), "rust".into()),
         (
             xidl_parser::semantic::INTEGER_IMPORTS_PROPERTY.into(),
@@ -148,9 +137,9 @@ fn unit_graph_integer_facts_reach_the_hir_version_map() {
         ),
     ]);
     let artifacts = HirGen
-        .generate(
-            CodegenInput::new_rpc_hir(xidl_parser::hir::Specification(vec![])),
-            unit.generation_input().to_string_lossy().into_owned(),
+        .compile_source(
+            unit.source(),
+            unit.generation_input().to_string_lossy().as_ref(),
             properties,
         )
         .expect("HIR with imported array dimensions");

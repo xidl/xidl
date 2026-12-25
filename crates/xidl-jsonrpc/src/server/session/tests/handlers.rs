@@ -1,8 +1,8 @@
-use super::super::{ServerSession, response::ResponseCodec};
-use super::{ErrorReader, SessionHandler};
+use super::super::response::ResponseCodec;
+use super::{SessionFixture, SessionHandler};
 use crate::{Error, Handler};
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 
 #[tokio::test]
 async fn rpc_error_preserves_custom_rpc_payloads() {
@@ -34,8 +34,7 @@ impl Handler for RejectingBidiHandler {
 #[tokio::test]
 async fn bidi_validation_failure_reports_error() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session =
-        ServerSession::with_codec(server, RejectingBidiHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, RejectingBidiHandler);
     let request = super::super::ParsedRequest {
         id: Some(json!(5)),
         method: "bidi".to_string(),
@@ -54,7 +53,7 @@ async fn bidi_validation_failure_reports_error() {
 #[tokio::test]
 async fn handle_request_missing_stream_non_bidi() {
     let (_client, server) = tokio::io::duplex(64);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     session.writer = None;
     let request = super::super::ParsedRequest {
         id: Some(json!(1)),
@@ -72,15 +71,4 @@ async fn request_timeout_maps_to_server_error() {
     let response = ResponseCodec::rpc_error(Error::RequestTimeout);
     assert_eq!(response.code, -32000);
     assert_eq!(response.message, "internal server error");
-}
-
-#[tokio::test]
-async fn error_reader_async_write_impls_are_drivable() {
-    let mut error_reader = ErrorReader;
-    let write_result = error_reader.write(b"data").await;
-    assert!(matches!(write_result, Ok(0)));
-    let flush_result = error_reader.flush().await;
-    assert!(flush_result.is_ok());
-    let shutdown_result = error_reader.shutdown().await;
-    assert!(shutdown_result.is_ok());
 }

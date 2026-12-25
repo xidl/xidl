@@ -46,12 +46,41 @@ fn helper_constructors_build_expected_rpc_errors() {
 
 #[test]
 fn error_code_from_i64_preserves_reserved_codes_and_maps_rest_to_custom() {
-    for raw in [-32700, -32600, -32601, -32602, -32603, -32000] {
-        assert_eq!(ErrorCode::from(raw).code(), raw);
-    }
+    assert!(matches!(ErrorCode::from(-32700), ErrorCode::ParseError));
+    assert!(matches!(ErrorCode::from(-32600), ErrorCode::InvalidRequest));
+    assert!(matches!(ErrorCode::from(-32601), ErrorCode::MethodNotFound));
+    assert!(matches!(ErrorCode::from(-32602), ErrorCode::InvalidParams));
+    assert!(matches!(ErrorCode::from(-32603), ErrorCode::InternalError));
+    assert!(matches!(ErrorCode::from(-32000), ErrorCode::ServerError));
 
     let custom = ErrorCode::from(-32001);
     assert!(matches!(custom, ErrorCode::Custom(code) if code == -32001));
     assert_eq!(custom.code(), -32001);
     assert_eq!(custom.to_string(), "-32001");
+}
+
+#[test]
+fn msgpack_error_variant_is_available_without_msgpack_feature() {
+    let err = Error::Msgpack("invalid msgpack frame".to_string());
+    assert_eq!(err.to_string(), "msgpack error: invalid msgpack frame");
+    assert!(!err.is_method_not_found());
+    assert!(std::error::Error::source(&err).is_none());
+}
+
+#[cfg(feature = "msgpack")]
+#[test]
+fn rmp_serde_errors_convert_into_msgpack_variant() {
+    let decode_err = rmp_serde::from_slice::<serde_json::Value>(&[0xc1])
+        .expect_err("reserved msgpack marker must fail decode");
+    let converted = Error::from(decode_err);
+    assert!(matches!(converted, Error::Msgpack(_)));
+    assert!(converted.to_string().starts_with("msgpack error: "));
+
+    let mut short = [0_u8; 1];
+    let mut cursor = std::io::Cursor::new(&mut short[..]);
+    let encode_err = rmp_serde::encode::write(&mut cursor, &"longer-than-one-byte")
+        .expect_err("short buffer must fail encode");
+    let converted = Error::from(encode_err);
+    assert!(matches!(converted, Error::Msgpack(_)));
+    assert!(converted.to_string().starts_with("msgpack error: "));
 }

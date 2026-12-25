@@ -40,7 +40,7 @@ impl SchemaScope<'_> {
                 let name = declarator_name(&case.element.value);
                 ObjectBuilder::new()
                     .schema_type(Type::Object)
-                    .property(name.clone(), payload)
+                    .property(name, payload)
                     .required(name)
             } else {
                 let tag = ObjectBuilder::new()

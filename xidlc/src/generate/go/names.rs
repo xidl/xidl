@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use xidl_parser::hir;
 
-use super::definition::{constr_type_name, declarator_name, go_capitalize, go_export_name};
+use super::definition::{constr_type_name, go_capitalize, go_export_name, go_field_name};
+use crate::generate::utils::declarator_name;
 use crate::generate::utils::scope::resolve_canonical;
 
 /// Go names indexed by their canonical IDL declaration paths.
@@ -12,6 +13,16 @@ use crate::generate::utils::scope::resolve_canonical;
 pub(crate) struct GoNames(BTreeMap<String, String>);
 
 impl GoNames {
+    /// Formats a Go exported identifier from enclosing `prefix` modules and `value`.
+    pub(crate) fn export_name(prefix: &[String], value: &str) -> String {
+        go_export_name(prefix, value)
+    }
+
+    /// Formats a Go struct field or method name, escaping Go keywords with `_`.
+    pub(crate) fn field_name(value: &str) -> String {
+        go_field_name(value)
+    }
+
     /// Collects named models and constants before resolving their uses.
     pub(crate) fn collect(spec: &hir::Specification) -> Self {
         let mut names = Self::default();

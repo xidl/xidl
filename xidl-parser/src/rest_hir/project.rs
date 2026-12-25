@@ -15,16 +15,17 @@ use super::semantics::{
     parse_upgrade_protocol, parse_websocket_config, validate_http_annotations,
 };
 use super::validate::{
-    RouteBindingIndex, VersionParameterValidator, effective_basic_auth_realm,
-    validate_head_constraints, validate_request_shape, validate_route_bindings,
-    validate_stream_method, validate_stream_shape, validate_unique_route_bindings,
-    validate_upgrade_constraints, validate_websocket_stream_items,
+    RouteBindingIndex, UpgradeValidationInput, VersionParameterValidator, WebhookValidator,
+    effective_basic_auth_realm, validate_head_constraints, validate_request_shape,
+    validate_route_bindings, validate_stream_method, validate_stream_shape,
+    validate_unique_route_bindings, validate_websocket_stream_items,
 };
 use super::{
     HttpDocumentMetadata, HttpDocumentServer, HttpInterface, HttpOperation, HttpOperationMeta,
     HttpOperationSource, ProjectOptions, RestHirDocument,
 };
 
+/// Projects a lowered IDL specification into a REST/HTTP HIR document with default options.
 pub fn project(spec: &hir::Specification) -> ParserResult<RestHirDocument> {
     project_with_options(spec, &ProjectOptions::default())
 }
@@ -47,6 +48,7 @@ pub fn project_with_options(
             operation.validate_stream_exceptions(&ctx.exceptions)?;
         }
     }
+    WebhookValidator::validate(&ctx.interfaces).map_err(parse_err)?;
     ctx.document.exceptions = ctx.exceptions;
     ctx.document.version_parameter = options.version_parameter.clone();
     ctx.document.version_values = options.version_values.iter().cloned().collect();
@@ -125,10 +127,10 @@ impl ProjectionContext {
     fn apply_pragma(&mut self, pragma: &hir::Pragma) {
         match pragma {
             hir::Pragma::XidlcPackage(value) if !value.is_empty() => {
-                self.document.package = Some(normalize_pragma_scalar(value));
+                self.document.package = Some(hir::trim_pragma_value(value));
             }
             hir::Pragma::XidlcVersion(value) if !value.is_empty() => {
-                self.document.version = Some(normalize_pragma_scalar(value));
+                self.document.version = Some(hir::trim_pragma_value(value));
             }
             hir::Pragma::XidlcService {
                 base_url,
@@ -142,16 +144,6 @@ impl ProjectionContext {
             _ => {}
         }
     }
-}
-
-fn normalize_pragma_scalar(value: &str) -> String {
-    value
-        .trim()
-        .trim_start_matches('=')
-        .trim()
-        .trim_matches('"')
-        .trim_matches('\'')
-        .to_string()
 }
 
 fn project_interface(
@@ -261,16 +253,17 @@ impl OperationProjection<'_> {
             .map(|path| parse_route_template(path).map_err(parse_err))
             .collect::<ParserResult<Vec<_>>>()?;
         let sources = ParameterSources::new(method, stream.kind, &routes);
-        let (request_params, response_params, path_binding_count, query_binding_count) =
-            project_params(op, &sources).map_err(parse_err)?;
+        let projected_params = project_params(op, &sources).map_err(parse_err)?;
+        let request_params = projected_params.request_params;
+        let response_params = projected_params.response_params;
 
         validate_route_bindings(
             &op.ident,
             &routes,
             &RouteBindingIndex {
                 request_params: &request_params,
-                path: &path_binding_count,
-                query: &query_binding_count,
+                path: &projected_params.path_binding_count,
+                query: &projected_params.query_binding_count,
             },
         )
         .map_err(parse_err)?;
@@ -293,16 +286,17 @@ impl OperationProjection<'_> {
         )
         .map_err(parse_err)?;
 
-        validate_upgrade_constraints(
-            &op.ident,
+        UpgradeValidationInput {
+            op_name: &op.ident,
             upgrade_mode,
             method,
-            &request_params,
-            match &op.ty {
+            request_params: &request_params,
+            return_type: match &op.ty {
                 hir::OpTypeSpec::Void => None,
                 hir::OpTypeSpec::TypeSpec(ty) => Some(ty),
             },
-        )
+        }
+        .validate()
         .map_err(parse_err)?;
         if upgrade_mode == Some(UpgradeMode::WebSocket) {
             validate_websocket_stream_items(&op.ident, &request_params, &response_params)

@@ -1,10 +1,10 @@
 use super::{AttrDeclarator, AttrRaisesExpr, RaisesExpr, ReadonlyAttrDeclarator, SimpleDeclarator};
-use crate::parser::FromTreeSitter;
+use crate::typed_ast::FromTreeSitter;
 
 impl<'a> FromTreeSitter<'a> for AttrDeclarator {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         let mut declarator = vec![];
         let mut raises = None;
@@ -44,7 +44,7 @@ impl<'a> FromTreeSitter<'a> for AttrDeclarator {
 impl<'a> FromTreeSitter<'a> for AttrRaisesExpr {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         assert_eq!(
             node.kind_id(),
@@ -79,7 +79,7 @@ impl<'a> FromTreeSitter<'a> for AttrRaisesExpr {
 impl<'a> FromTreeSitter<'a> for ReadonlyAttrDeclarator {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         let mut declarators = Vec::new();
         let mut raises = None;

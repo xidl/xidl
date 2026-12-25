@@ -1,6 +1,7 @@
 {% from "interface/client_decode.rs.j2" import response_header_decodes, decode_exception %}
 {% from "interface/version_parameter.rs.j2" import pin_http, pin_ws with context %}
 {% from "interface/client/return_type.rs.j2" import client_return_ty %}
+{% from "interface/type_macros.rs.j2" import auth_type %}
 
 {% macro apply_http_auth_requirements(method) %}
     {% if method.has_basic_auth %}

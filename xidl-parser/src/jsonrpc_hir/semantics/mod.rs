@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::error::{ParseError, ParserResult};
-use crate::hir::{self, annotation_name};
+use crate::hir::{self, ParamAttribute, StreamKind};
 pub(super) use crate::hir::{has_annotation, has_optional_annotation};
 
 use super::JsonRpcMethodKind;
@@ -10,44 +10,23 @@ use super::JsonRpcMethodKind;
 mod tests;
 
 pub(super) fn param_is_input(attr: Option<&hir::ParamAttribute>) -> bool {
-    !matches!(attr.map(|value| value.0.as_str()), Some("out"))
+    ParamAttribute::direction(attr).is_input()
 }
 
 pub(super) fn param_is_output(attr: Option<&hir::ParamAttribute>) -> bool {
-    matches!(attr.map(|value| value.0.as_str()), Some("out" | "inout"))
+    ParamAttribute::direction(attr).is_output()
 }
 
 pub(super) fn stream_kind(
     annotations: &[hir::Annotation],
 ) -> ParserResult<Option<JsonRpcMethodKind>> {
-    let mut out = None;
-    for annotation in annotations {
-        let Some(name) = annotation_name(annotation) else {
-            continue;
-        };
-        let current = if name.eq_ignore_ascii_case("server_stream") {
-            Some(JsonRpcMethodKind::ServerStream)
-        } else if name.eq_ignore_ascii_case("client_stream") {
-            Some(JsonRpcMethodKind::ClientStream)
-        } else if name.eq_ignore_ascii_case("bidi_stream") {
-            Some(JsonRpcMethodKind::BidiStream)
-        } else {
-            None
-        };
-        let Some(current) = current else {
-            continue;
-        };
-        match out {
-            None => out = Some(current),
-            Some(prev) if prev == current => {}
-            Some(_) => {
-                return Err(ParseError::Message(
-                    "@server_stream/@client_stream/@bidi_stream are mutually exclusive".to_string(),
-                ));
-            }
-        }
-    }
-    Ok(out)
+    let kind = StreamKind::from_annotations(annotations)
+        .map_err(|err| ParseError::Message(err.to_string()))?;
+    Ok(kind.map(|value| match value {
+        StreamKind::Server => JsonRpcMethodKind::ServerStream,
+        StreamKind::Client => JsonRpcMethodKind::ClientStream,
+        StreamKind::Bidi => JsonRpcMethodKind::BidiStream,
+    }))
 }
 
 pub(super) fn validate_attr_collision(

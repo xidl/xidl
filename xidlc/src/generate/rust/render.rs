@@ -3,11 +3,66 @@ use std::collections::HashMap;
 use crate::error::{IdlcError, IdlcResult};
 use crate::generate::utils::filter::is_upper_case;
 use crate::generate::utils::rust_format_filter;
+use crate::generate::utils::templates;
 use include_dir::{Dir, include_dir};
-use minijinja::{Environment, Error, ErrorKind};
+use minijinja::Environment;
 use serde::Serialize;
+use xidl_parser::hir;
 
 static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/src/generate/rust/templates");
+
+const DEFAULT_BOUNDED_RUNTIME: &str = "::xidl_rust";
+
+/// Resolves IDL scoped names into Rust paths for type and constant rendering.
+pub(crate) trait RustScopedNameResolver {
+    /// Renders a scoped name in type position.
+    fn resolve_type(&self, name: &hir::ScopedName) -> String;
+
+    /// Renders a scoped name in constant expression position.
+    fn resolve_const(&self, name: &hir::ScopedName) -> String {
+        self.resolve_type(name)
+    }
+}
+
+/// Default scoped-name resolver that renders IDL scoped names directly.
+pub(crate) struct DefaultRustNameResolver;
+
+impl RustScopedNameResolver for DefaultRustNameResolver {
+    fn resolve_type(&self, name: &hir::ScopedName) -> String {
+        super::util::rust_scoped_name(name)
+    }
+}
+
+/// Active module path and scoped-name resolver for one Rust rendering site.
+#[derive(Clone, Copy)]
+pub(crate) struct RustRenderScope<'a> {
+    pub(crate) module_path: &'a [String],
+    pub(crate) resolver: &'a dyn RustScopedNameResolver,
+}
+
+impl<'a> RustRenderScope<'a> {
+    /// Builds a scope using the default direct scoped-name resolver.
+    pub(crate) fn default_in(module_path: &'a [String]) -> Self {
+        static DEFAULT: DefaultRustNameResolver = DefaultRustNameResolver;
+        Self::with_resolver(module_path, &DEFAULT)
+    }
+
+    /// Builds a scope with a caller-supplied scoped-name resolver.
+    pub(crate) fn with_resolver(
+        module_path: &'a [String],
+        resolver: &'a dyn RustScopedNameResolver,
+    ) -> Self {
+        Self {
+            module_path,
+            resolver,
+        }
+    }
+
+    /// Resolves a scoped name in type position.
+    pub(crate) fn resolve_type(&self, name: &hir::ScopedName) -> String {
+        self.resolver.resolve_type(name)
+    }
+}
 
 /// Rendered Rust source blocks produced by a [`RustRender`] implementation.
 #[derive(Default)]
@@ -56,36 +111,52 @@ pub trait RustRender {
 /// Template and type renderer for the Rust model target.
 pub struct RustRenderer {
     env: Environment<'static>,
-    imports: Vec<String>,
+    properties: HashMap<String, serde_json::Value>,
     deprecated: super::deprecation::DeprecatedReferences,
-    pub(super) runtime: Option<&'static str>,
-    pub(super) bounded_runtime: &'static str,
+    pub(super) runtime: Option<String>,
+    pub(super) bounded_runtime: String,
 }
 
 impl RustRenderer {
     /// Constructs a new Rust renderer configured with generator `attribute` properties.
     pub fn new(attribute: HashMap<String, serde_json::Value>) -> IdlcResult<Self> {
-        let mut env = Environment::new();
-        env.set_loader(|name| load_template(name).map(Some));
+        let mut env = templates::new_environment(&TEMPLATES);
         env.add_function("is_upper", is_upper_case);
         env.add_filter("rustfmt", rust_format_filter);
-        env.add_global("opt", minijinja::Value::from_serialize(&attribute));
-        let imports = Self::import_prefixes_of(&attribute);
-        let bounded_runtime = match attribute
-            .get("bounded_runtime")
-            .and_then(serde_json::Value::as_str)
-        {
-            Some("::xidl_jsonrpc") => "::xidl_jsonrpc",
-            Some("::xidl_rust_axum") => "::xidl_rust_axum",
-            _ => "::xidl_rust",
-        };
+        let template_props = crate::targets::TemplateProperties::sanitize(&attribute);
+        env.add_global("opt", minijinja::Value::from_serialize(&template_props));
+        let bounded_runtime = Self::parse_bounded_runtime(&attribute)?;
         Ok(Self {
             env,
-            imports,
+            properties: attribute,
             deprecated: super::deprecation::DeprecatedReferences::default(),
             runtime: None,
             bounded_runtime,
         })
+    }
+
+    fn parse_bounded_runtime(attribute: &HashMap<String, serde_json::Value>) -> IdlcResult<String> {
+        let Some(value) = attribute.get("bounded_runtime") else {
+            return Ok(DEFAULT_BOUNDED_RUNTIME.to_string());
+        };
+        let path = value.as_str().ok_or_else(|| {
+            IdlcError::rpc("rust property 'bounded_runtime' must be a Rust crate path string")
+        })?;
+        let trimmed = path.strip_prefix("::").unwrap_or(path);
+        let valid = !trimmed.is_empty()
+            && trimmed.split("::").all(|segment| {
+                let mut chars = segment.chars();
+                chars
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                    && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            });
+        if !valid {
+            return Err(IdlcError::rpc(format!(
+                "rust property 'bounded_runtime' has invalid Rust path '{path}'"
+            )));
+        }
+        Ok(path.to_string())
     }
 
     /// Indexes `@deprecated` declarations in `spec` for lint suppression during rendering.
@@ -104,47 +175,18 @@ impl RustRenderer {
         &self.deprecated
     }
 
-    /// Reference prefixes of the units this file imports, when it imports any.
-    fn import_prefixes_of(attribute: &HashMap<String, serde_json::Value>) -> Vec<String> {
-        attribute
-            .get(crate::units::IMPORT_PROPERTY)
-            .and_then(serde_json::Value::as_array)
-            .map(|entries| {
-                entries
-                    .iter()
-                    .filter_map(|entry| entry.get("prefix"))
-                    .filter_map(serde_json::Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     /// The imported prefixes `definitions` actually reference.
     ///
     /// The rendered definitions already spell every reference, so a prefix
     /// appearing as `<prefix>::` is exactly a type this file reaches into
     /// another unit for.
     pub fn referenced_imports(&self, definitions: &[String]) -> Vec<String> {
-        self.imports
-            .iter()
-            .filter(|prefix| {
-                let marker = format!("{prefix}::");
-                definitions
-                    .iter()
-                    .any(|definition| definition.contains(&marker))
-            })
-            .cloned()
-            .collect()
+        crate::generate::utils::referenced_imports(&self.properties, definitions, "::")
     }
 
     /// Renders a named MiniJinja template with serialization context `ctx`.
     pub fn render_template<T: Serialize>(&self, template: &str, ctx: &T) -> IdlcResult<String> {
-        self.env
-            .get_template(template)
-            .map_err(|err| IdlcError::template(err.to_string()))?
-            .render(ctx)
-            .map_err(|err| IdlcError::template(err.to_string()))
+        templates::render_template(&self.env, template, ctx)
     }
 
     /// Renders a template and wraps the result as a single [`RustRenderOutput`] source block.
@@ -217,19 +259,4 @@ impl RustRenderer {
         }
         ctx
     }
-}
-
-fn load_template(name: &str) -> std::result::Result<String, Error> {
-    let file = TEMPLATES.get_file(name).ok_or_else(|| {
-        Error::new(
-            ErrorKind::TemplateNotFound,
-            format!("missing template {name}"),
-        )
-    })?;
-    file.contents_utf8().map(str::to_owned).ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidOperation,
-            format!("template {name} is not valid utf-8"),
-        )
-    })
 }

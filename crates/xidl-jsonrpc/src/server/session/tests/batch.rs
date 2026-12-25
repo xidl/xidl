@@ -1,5 +1,5 @@
 use super::super::ServerSession;
-use super::SessionHandler;
+use super::{SessionFixture, SessionHandler};
 use crate::Error;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[tokio::test]
 async fn spawn_batch_reports_missing_stream() {
     let (_client, server) = tokio::io::duplex(64);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     session.writer = None;
     let items = vec![json!({"jsonrpc":"2.0","id":1,"method":"ok","params":null})];
     assert!(matches!(
@@ -19,7 +19,7 @@ async fn spawn_batch_reports_missing_stream() {
 #[tokio::test]
 async fn run_writes_empty_batch_protocol_error() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client.write_all(b"[]\n").await.unwrap();
     client.shutdown().await.unwrap();
@@ -35,7 +35,7 @@ async fn run_writes_empty_batch_protocol_error() {
 #[tokio::test]
 async fn run_writes_batch_responses() {
     let (mut client, server) = tokio::io::duplex(512);
-    let mut session = ServerSession::with_codec(server, SessionHandler, crate::codec::Codec::Json);
+    let mut session = SessionFixture::json(server, SessionHandler);
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client
         .write_all(br#"[{"jsonrpc":"2.0","id":1,"method":"ok","params":{"a":2}}]"#)

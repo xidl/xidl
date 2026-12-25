@@ -1,6 +1,7 @@
 use crate::error::IdlcResult;
 use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
 use xidl_parser::rest_hir::HttpOperation;
+use xidl_parser::rest_hir::semantics::DeprecatedInfo;
 
 pub(super) fn validate_stream_support(op: &HttpOperation) -> IdlcResult<()> {
     validate_rest_stream_target(
@@ -26,16 +27,7 @@ pub(super) fn deprecated_context(op: &HttpOperation) -> DeprecatedContext {
     let deprecated = info.as_ref().map(|value| value.deprecated).unwrap_or(false);
     let since = info.as_ref().and_then(|value| value.since.clone());
     let after = info.as_ref().and_then(|value| value.after.clone());
-    let note = info.as_ref().map(|value| {
-        let mut note = String::from("Deprecated.");
-        if let Some(since) = &value.since {
-            note.push_str(&format!(" Since {since}."));
-        }
-        if let Some(after) = &value.after {
-            note.push_str(&format!(" After {after}."));
-        }
-        note
-    });
+    let note = info.map(DeprecatedInfo::note);
     DeprecatedContext {
         deprecated,
         since,

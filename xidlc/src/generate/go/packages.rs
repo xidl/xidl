@@ -40,37 +40,26 @@ impl GoPackages {
             .get(crate::units::UNIT_PATH_PROPERTY)
             .and_then(serde_json::Value::as_str)
             .and_then(|path| layout.directory(path));
-        let Some(imports) = properties
-            .get(crate::units::IMPORT_PROPERTY)
-            .and_then(serde_json::Value::as_array)
-        else {
+        let imports = crate::units::UnitImportMeta::from_properties(properties);
+        if imports.is_empty() {
             return Self::default();
-        };
+        }
         let mut packages = BTreeMap::new();
         let mut members = BTreeMap::new();
         for import in imports {
-            let prefix = import.get("prefix").and_then(serde_json::Value::as_str);
-            let unit = import.get("unit").and_then(serde_json::Value::as_str);
-            let (Some(prefix), Some(unit)) = (prefix, unit) else {
+            if import.unit.is_empty() {
                 continue;
-            };
+            }
             let package = layout
-                .directory(unit)
+                .directory(&import.unit)
                 .filter(|path| Some(path) != current.as_ref())
                 .map(|path| GoImport {
                     name: go_package_name(path.rsplit('/').next().unwrap_or(&path)),
                     path: path.into_owned(),
                 });
-            let declared_members = import
-                .get("members")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::to_string)
-                .collect();
-            members.insert(prefix.to_string(), declared_members);
-            packages.insert(prefix.to_string(), package);
+            let declared_members = import.members.into_iter().collect();
+            members.insert(import.prefix.clone(), declared_members);
+            packages.insert(import.prefix, package);
         }
         Self {
             packages,

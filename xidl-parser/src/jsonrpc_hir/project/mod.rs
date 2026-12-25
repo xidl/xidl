@@ -8,31 +8,52 @@ use crate::hir;
 use super::attr::{collect_attr_diagnostics, project_attr};
 use super::semantics::{has_optional_annotation, param_is_input, param_is_output, stream_kind};
 use super::{
-    JsonRpcField, JsonRpcFieldSource, JsonRpcHirDocument, JsonRpcInterface, JsonRpcMethod,
-    JsonRpcMethodKind, JsonRpcMethodSource, JsonRpcResponseKind,
+    JsonRpcDocumentMeta, JsonRpcField, JsonRpcFieldSource, JsonRpcHirDocument, JsonRpcInterface,
+    JsonRpcMethod, JsonRpcMethodKind, JsonRpcMethodSource, JsonRpcResponseKind,
 };
 
 #[cfg(test)]
 mod tests;
 
+/// Projects a lowered IDL specification into a [`JsonRpcHirDocument`].
 pub fn project(spec: &hir::Specification) -> ParserResult<JsonRpcHirDocument> {
+    let mut document = JsonRpcDocumentMeta::default();
     let mut interfaces = Vec::new();
-    visit_interfaces(&spec.0, &mut Vec::new(), &mut |interface, path| {
-        interfaces.push(project_interface(interface, path)?);
-        Ok::<(), crate::error::ParseError>(())
-    })?;
+    visit_definitions(
+        &spec.0,
+        &mut Vec::new(),
+        &mut |pragma| match pragma {
+            hir::Pragma::XidlcPackage(value) if !value.is_empty() => {
+                document.package = Some(hir::trim_pragma_value(value));
+            }
+            hir::Pragma::XidlcVersion(value) if !value.is_empty() => {
+                document.version = Some(hir::trim_pragma_value(value));
+            }
+            _ => {}
+        },
+        &mut |interface, path| {
+            interfaces.push(project_interface(interface, path)?);
+            Ok::<(), crate::error::ParseError>(())
+        },
+    )?;
     Ok(JsonRpcHirDocument {
         spec: spec.clone(),
+        document,
         interfaces,
     })
 }
 
 /// Collects all JSON-RPC protocol diagnostics across `spec` into `bag`.
 pub fn collect_diagnostics(spec: &hir::Specification, bag: &mut DiagnosticBag) {
-    if let Err(never) = visit_interfaces(&spec.0, &mut Vec::new(), &mut |interface, path| {
-        collect_interface_diagnostics(interface, path, bag);
-        Ok::<(), Infallible>(())
-    }) {
+    if let Err(never) = visit_definitions(
+        &spec.0,
+        &mut Vec::new(),
+        &mut |_| {},
+        &mut |interface, path| {
+            collect_interface_diagnostics(interface, path, bag);
+            Ok::<(), Infallible>(())
+        },
+    ) {
         match never {}
     }
 }
@@ -73,21 +94,28 @@ fn collect_interface_diagnostics(
     }
 }
 
-fn visit_interfaces<E>(
+fn visit_definitions<E>(
     defs: &[hir::Definition],
     module_path: &mut Vec<String>,
-    visit: &mut impl FnMut(&hir::InterfaceDcl, &[String]) -> Result<(), E>,
+    visit_pragma: &mut impl FnMut(&hir::Pragma),
+    visit_interface: &mut impl FnMut(&hir::InterfaceDcl, &[String]) -> Result<(), E>,
 ) -> Result<(), E> {
     for def in defs {
         match def {
             hir::Definition::ModuleDcl(module) => {
                 module_path.push(module.ident.clone());
-                let result = visit_interfaces(&module.definition, module_path, visit);
+                let result = visit_definitions(
+                    &module.definition,
+                    module_path,
+                    visit_pragma,
+                    visit_interface,
+                );
                 module_path.pop();
                 result?;
             }
+            hir::Definition::Pragma(pragma) => visit_pragma(pragma),
             hir::Definition::InterfaceDcl(interface) => {
-                visit(interface, module_path)?;
+                visit_interface(interface, module_path)?;
             }
             _ => {}
         }

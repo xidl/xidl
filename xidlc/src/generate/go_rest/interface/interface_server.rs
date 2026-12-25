@@ -28,7 +28,7 @@ struct ServerRouteTemplate<'a> {
     gin_method: &'static str,
     response_status: &'a str,
     pattern: String,
-    cors_mw: Option<String>,
+    cors_origins: Option<Vec<String>>,
     version_header: Option<VersionHeaderTemplate<'a>>,
     accept_check: Option<&'a str>,
     has_security: bool,
@@ -66,21 +66,11 @@ fn build_route_template<'a>(
     path: &str,
     renderer: &GoRestRenderer,
 ) -> IdlcResult<ServerRouteTemplate<'a>> {
-    let gin_method = definition::http_method_name(method.http_method);
+    let gin_method = method.http_method.as_str();
 
-    let cors_mw = method.cors.as_ref().map(|cors| {
-        let origins = match cors {
-            HttpCorsProfile::Any => vec!["*".to_string()],
-            HttpCorsProfile::Origins(o) => o.clone(),
-        };
-        format!(
-            "xidlgohttp.CORSMiddleware([]string{{{}}})",
-            origins
-                .iter()
-                .map(|o| format!("{o:?}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+    let cors_origins = method.cors.as_ref().map(|cors| match cors {
+        HttpCorsProfile::Any => vec!["*".to_string()],
+        HttpCorsProfile::Origins(origins) => origins.clone(),
     });
 
     let version_header = method
@@ -117,7 +107,7 @@ fn build_route_template<'a>(
         gin_method,
         response_status: &method.response_status,
         pattern: definition::go_pattern_path(path),
-        cors_mw,
+        cors_origins,
         version_header,
         accept_check,
         has_security: !method.security.is_empty(),

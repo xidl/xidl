@@ -1,170 +1,16 @@
+use super::support::{
+    BlockingHandler, BrokenPipeListener, CountingReadStream, ReadErrorListener,
+    SingleAcceptListener, StreamQueueListener, StubHandler,
+};
 use crate::server::runtime::Server;
-use crate::transport::Listener;
-use crate::{Error, Handler};
+#[cfg(all(feature = "transport-ipc", unix))]
+use crate::transport::test_ipc::TempIpcPath;
+use crate::{ConcurrentClient, Error};
 use serde_json::Value;
-use std::net::SocketAddr;
 use std::sync::Arc;
-#[cfg(all(feature = "transport-ipc", unix))]
-use std::time::{SystemTime, UNIX_EPOCH};
-
-struct StubHandler;
-
-#[async_trait::async_trait]
-impl Handler for StubHandler {
-    async fn handle(&self, _method: &str, _params: Value) -> Result<Value, Error> {
-        Ok(Value::Null)
-    }
-}
-
-struct BrokenPipeListener;
-
-#[async_trait::async_trait]
-impl Listener for BrokenPipeListener {
-    async fn accept(
-        &self,
-    ) -> std::io::Result<(
-        Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
-    )> {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::BrokenPipe,
-            "listener closed",
-        ))
-    }
-
-    fn endpoint(&self) -> Option<String> {
-        Some("inproc://broken".to_string())
-    }
-}
-
-struct SingleAcceptListener {
-    accepted: tokio::sync::Mutex<bool>,
-    done: Arc<tokio::sync::Notify>,
-}
-
-#[cfg(all(feature = "transport-ipc", unix))]
-fn unique_ipc_endpoint(label: &str) -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock drift")
-        .as_nanos();
-    format!("ipc:///tmp/xjr-{label}-{}-{nanos}.sock", std::process::id())
-}
-
-#[async_trait::async_trait]
-impl Listener for SingleAcceptListener {
-    async fn accept(
-        &self,
-    ) -> std::io::Result<(
-        Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
-    )> {
-        let mut accepted = self.accepted.lock().await;
-        if *accepted {
-            return Err(std::io::Error::other("accept failed"));
-        }
-        *accepted = true;
-
-        let (client, server) = tokio::io::duplex(128);
-        let done = self.done.clone();
-        tokio::spawn(async move {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-            let mut client = client;
-            client
-                .write_all(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
-                .await
-                .unwrap();
-            client.write_all(b"\n").await.unwrap();
-            // The session keeps its read half open (it loops until EOF), so the
-            // response arrives line-delimited; read until the trailing newline.
-            let mut buf = Vec::new();
-            let mut chunk = [0_u8; 64];
-            loop {
-                let n = client.read(&mut chunk).await.unwrap();
-                assert!(n > 0, "unexpected EOF while awaiting response");
-                buf.extend_from_slice(&chunk[..n]);
-                if buf.ends_with(b"\n") {
-                    break;
-                }
-            }
-            assert_eq!(buf, b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n");
-            done.notify_one();
-        });
-
-        Ok((Box::new(server), SocketAddr::from(([127, 0, 0, 1], 0))))
-    }
-}
-
-struct ReadErrorStream {
-    attempted: Arc<tokio::sync::Notify>,
-}
-
-impl tokio::io::AsyncRead for ReadErrorStream {
-    fn poll_read(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-        _buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        self.attempted.notify_one();
-        std::task::Poll::Ready(Err(std::io::Error::other("read failed")))
-    }
-}
-
-impl tokio::io::AsyncWrite for ReadErrorStream {
-    fn poll_write(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-        _buf: &[u8],
-    ) -> std::task::Poll<std::io::Result<usize>> {
-        std::task::Poll::Ready(Err(std::io::Error::other("write failed")))
-    }
-
-    fn poll_flush(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::task::Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::task::Poll::Ready(Ok(()))
-    }
-}
-
-struct ReadErrorListener {
-    attempted: Arc<tokio::sync::Notify>,
-    accepted: tokio::sync::Mutex<bool>,
-}
-
-#[async_trait::async_trait]
-impl Listener for ReadErrorListener {
-    async fn accept(
-        &self,
-    ) -> std::io::Result<(
-        Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
-    )> {
-        let mut accepted = self.accepted.lock().await;
-        if *accepted {
-            // Wait until the first session has attempted its failing read so
-            // its error is reported before this accept fails.
-            self.attempted.notified().await;
-            return Err(std::io::Error::other("accept failed"));
-        }
-        *accepted = true;
-
-        Ok((
-            Box::new(ReadErrorStream {
-                attempted: self.attempted.clone(),
-            }),
-            SocketAddr::from(([127, 0, 0, 1], 0)),
-        ))
-    }
-}
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use tokio::sync::{Notify, Semaphore, mpsc};
 
 #[tokio::test]
 async fn builder_rejects_invalid_binding_configurations() {
@@ -235,7 +81,8 @@ async fn builder_supports_io_builders_and_endpoint_shortcuts() {
 
     #[cfg(all(feature = "transport-ipc", unix))]
     {
-        let endpoint = unique_ipc_endpoint("runtime-shortcut");
+        let ipc = TempIpcPath::new("runtime-shortcut");
+        let endpoint = ipc.endpoint();
         let server = Server::builder()
             .with_service(StubHandler)
             .build_on(&endpoint)
@@ -267,59 +114,238 @@ async fn builder_supports_io_builders_and_endpoint_shortcuts() {
         .await;
     assert!(result.is_ok());
 
+    let client_task = Arc::new(tokio::sync::Mutex::new(None));
     let err = Server::builder()
         .with_service(StubHandler)
         .with_listener(SingleAcceptListener {
             accepted: tokio::sync::Mutex::new(false),
-            done: Arc::new(tokio::sync::Notify::new()),
+            client_task: client_task.clone(),
         })
         .serve()
         .await
         .unwrap_err();
     assert_eq!(err.to_string(), "io error: accept failed");
-
-    assert_eq!(
-        StubHandler.handle("direct", Value::Null).await.unwrap(),
-        Value::Null
-    );
+    client_task
+        .lock()
+        .await
+        .take()
+        .expect("client task spawned")
+        .await
+        .expect("client round-trip must succeed");
 }
 
 #[tokio::test]
 async fn builder_accepts_max_in_flight_values() {
-    for value in [0, 1, 7] {
-        let server = Server::builder()
-            .with_listener(BrokenPipeListener)
-            .with_max_in_flight(value)
-            .build()
+    // Per-connection limit 0 is clamped to 1 and must not deadlock; both 0 and 1
+    // serialize calls even while the global limit is higher.
+    for limit in [0, 1] {
+        let (entered_tx, mut entered_rx) = mpsc::channel(4);
+        let (frames_tx, mut frames_rx) = mpsc::channel(8);
+        let release = Arc::new(Semaphore::new(0));
+        let active = Arc::new(AtomicUsize::new(0));
+        let (client_stream, server_stream) = tokio::io::duplex(1024);
+        let serve = tokio::spawn({
+            let release = Arc::clone(&release);
+            let active = Arc::clone(&active);
+            async move {
+                Server::builder()
+                    .with_service(BlockingHandler::new(entered_tx, release, active))
+                    .with_stream(CountingReadStream::new(server_stream, frames_tx))
+                    .with_max_in_flight(8)
+                    .with_max_in_flight_per_connection(limit)
+                    .serve()
+                    .await
+            }
+        });
+        let client = Arc::new(ConcurrentClient::new(client_stream));
+        let first = tokio::spawn({
+            let client = Arc::clone(&client);
+            async move { client.call::<_, Value>("hold", Value::Null).await }
+        });
+        tokio::time::timeout(Duration::from_secs(2), frames_rx.recv())
             .await
-            .unwrap();
-        server.serve().await.unwrap();
+            .expect("server must read first frame")
+            .expect("frame channel open");
+        tokio::time::timeout(Duration::from_secs(2), entered_rx.recv())
+            .await
+            .expect("first call must enter handler")
+            .expect("entered channel open");
+        assert_eq!(active.load(Ordering::SeqCst), 1);
+
+        let second = tokio::spawn({
+            let client = Arc::clone(&client);
+            async move { client.call::<_, Value>("hold", Value::Null).await }
+        });
+        tokio::time::timeout(Duration::from_secs(2), frames_rx.recv())
+            .await
+            .expect("server must read second frame")
+            .expect("frame channel open");
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            entered_rx.try_recv().is_err(),
+            "limit={limit} must hold second call until first releases"
+        );
+        assert_eq!(active.load(Ordering::SeqCst), 1);
+
+        release.add_permits(1);
+        tokio::time::timeout(Duration::from_secs(2), entered_rx.recv())
+            .await
+            .expect("second call must enter after first releases")
+            .expect("entered channel open");
+        release.add_permits(1);
+
+        assert_eq!(first.await.unwrap().unwrap(), Value::Null);
+        assert_eq!(second.await.unwrap().unwrap(), Value::Null);
+        drop(client);
+        serve.await.unwrap().unwrap();
     }
+
+    // At per-connection limit = 2, two calls enter concurrently before either releases.
+    let (entered_tx, mut entered_rx) = mpsc::channel(4);
+    let release = Arc::new(Semaphore::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let (client_stream, server_stream) = tokio::io::duplex(1024);
+    let serve = tokio::spawn({
+        let release = Arc::clone(&release);
+        let active = Arc::clone(&active);
+        async move {
+            Server::builder()
+                .with_service(BlockingHandler::new(entered_tx, release, active))
+                .with_stream(server_stream)
+                .with_max_in_flight(8)
+                .with_max_in_flight_per_connection(2)
+                .serve()
+                .await
+        }
+    });
+    let client = Arc::new(ConcurrentClient::new(client_stream));
+    let first = tokio::spawn({
+        let client = Arc::clone(&client);
+        async move { client.call::<_, Value>("hold", Value::Null).await }
+    });
+    let second = tokio::spawn({
+        let client = Arc::clone(&client);
+        async move { client.call::<_, Value>("hold", Value::Null).await }
+    });
+    for _ in 0..2 {
+        tokio::time::timeout(Duration::from_secs(2), entered_rx.recv())
+            .await
+            .expect("limit=2 must admit both calls concurrently")
+            .expect("entered channel open");
+    }
+    assert_eq!(active.load(Ordering::SeqCst), 2);
+    release.add_permits(2);
+
+    assert_eq!(first.await.unwrap().unwrap(), Value::Null);
+    assert_eq!(second.await.unwrap().unwrap(), Value::Null);
+    drop(client);
+    serve.await.unwrap().unwrap();
+
+    // Global limit = 1 blocks a call on connection 2 while connection 1 holds the permit.
+    let (entered_tx, mut entered_rx) = mpsc::channel(4);
+    let (frames_tx, mut frames_rx) = mpsc::channel(8);
+    let release = Arc::new(Semaphore::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let (c1_stream, s1_stream) = tokio::io::duplex(1024);
+    let (c2_stream, s2_stream) = tokio::io::duplex(1024);
+    let listener = StreamQueueListener::new(vec![
+        Box::new(CountingReadStream::new(s1_stream, frames_tx.clone())),
+        Box::new(CountingReadStream::new(s2_stream, frames_tx)),
+    ]);
+    let serve = tokio::spawn({
+        let release = Arc::clone(&release);
+        let active = Arc::clone(&active);
+        async move {
+            Server::builder()
+                .with_service(BlockingHandler::new(entered_tx, release, active))
+                .with_listener(listener)
+                .with_max_in_flight(1)
+                .with_max_in_flight_per_connection(4)
+                .serve()
+                .await
+        }
+    });
+    let c1 = Arc::new(ConcurrentClient::new(c1_stream));
+    let c2 = Arc::new(ConcurrentClient::new(c2_stream));
+    let call1 = tokio::spawn({
+        let c1 = Arc::clone(&c1);
+        async move { c1.call::<_, Value>("hold", Value::Null).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), frames_rx.recv())
+        .await
+        .expect("server must read conn1 frame")
+        .expect("frame channel open");
+    tokio::time::timeout(Duration::from_secs(2), entered_rx.recv())
+        .await
+        .expect("conn1 call must enter handler")
+        .expect("entered channel open");
+
+    let call2 = tokio::spawn({
+        let c2 = Arc::clone(&c2);
+        async move { c2.call::<_, Value>("hold", Value::Null).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), frames_rx.recv())
+        .await
+        .expect("server must read conn2 frame")
+        .expect("frame channel open");
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        entered_rx.try_recv().is_err(),
+        "global limit=1 must hold conn2 call until conn1 releases"
+    );
+    assert_eq!(active.load(Ordering::SeqCst), 1);
+
+    release.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(2), entered_rx.recv())
+        .await
+        .expect("conn2 call must enter after conn1 releases")
+        .expect("entered channel open");
+    release.add_permits(1);
+
+    assert_eq!(call1.await.unwrap().unwrap(), Value::Null);
+    assert_eq!(call2.await.unwrap().unwrap(), Value::Null);
+    drop(c1);
+    drop(c2);
+    serve.await.unwrap().unwrap();
 }
 
 #[tokio::test]
 async fn serve_completes_request_round_trip_over_accepted_stream() {
-    let done = Arc::new(tokio::sync::Notify::new());
+    let client_task = Arc::new(tokio::sync::Mutex::new(None));
     let server = Server::builder()
         .with_service(StubHandler)
         .with_listener(SingleAcceptListener {
             accepted: tokio::sync::Mutex::new(false),
-            done: done.clone(),
+            client_task: client_task.clone(),
         })
         .build()
         .await
         .unwrap();
-    let serve = tokio::spawn(async move { server.serve().await });
-    done.notified().await;
-    let err = serve.await.unwrap().unwrap_err();
+    let err = server.serve().await.unwrap_err();
     assert_eq!(err.to_string(), "io error: accept failed");
+    client_task
+        .lock()
+        .await
+        .take()
+        .expect("client task spawned")
+        .await
+        .expect("client round-trip must succeed");
 }
 
 #[tokio::test]
 async fn serve_reports_session_read_failures() {
-    let attempted = Arc::new(tokio::sync::Notify::new());
+    let attempted = Arc::new(Notify::new());
+    let errors = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let captured = errors.clone();
     let server = Server::builder()
         .with_service(StubHandler)
+        .with_session_error_handler(move |error| {
+            captured.lock().unwrap().push(error.to_string());
+        })
         .with_listener(ReadErrorListener {
             attempted,
             accepted: tokio::sync::Mutex::new(false),
@@ -329,4 +355,22 @@ async fn serve_reports_session_read_failures() {
         .unwrap();
     let err = server.serve().await.unwrap_err();
     assert_eq!(err.to_string(), "io error: accept failed");
+    assert_eq!(
+        errors.lock().unwrap().as_slice(),
+        &["io error: read failed"]
+    );
+}
+
+#[cfg(feature = "transport-websocket")]
+#[tokio::test]
+async fn build_websocket_zero_exposes_resolved_endpoint() {
+    let server = Server::builder()
+        .with_service(StubHandler)
+        .build_on("ws://127.0.0.1:0/rpc")
+        .await
+        .unwrap();
+    let endpoint = server.endpoint().expect("ws endpoint");
+    assert!(endpoint.starts_with("ws://127.0.0.1:"));
+    assert!(endpoint.ends_with("/rpc"));
+    assert_ne!(endpoint, "ws://127.0.0.1:0/rpc");
 }

@@ -6,7 +6,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+#[cfg(feature = "ws-client")]
 use tokio_tungstenite::tungstenite::Message as TungsteniteMessage;
+#[cfg(feature = "ws-client")]
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 #[cfg(feature = "router")]
@@ -14,7 +16,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 pub struct BidiServerStream<TIn, TOut> {
     pub(super) inbound: mpsc::Receiver<Result<TIn>>,
     pub(super) outbound: Option<mpsc::Sender<Result<TOut>>>,
-    pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    pub(super) task: Option<JoinHandle<()>>,
 }
 
 #[cfg(feature = "router")]
@@ -57,6 +59,7 @@ impl<TIn, TOut> Drop for BidiServerStream<TIn, TOut> {
     }
 }
 
+#[cfg(feature = "ws-client")]
 /// Client-side handle for a bidirectional WebSocket stream.
 pub struct BidiClientStream<TIn, TOut> {
     pub(super) writer: Option<mpsc::Sender<Result<TIn>>>,
@@ -65,6 +68,7 @@ pub struct BidiClientStream<TIn, TOut> {
     pub(super) read_task: Option<JoinHandle<()>>,
 }
 
+#[cfg(feature = "ws-client")]
 impl<TIn, TOut> BidiClientStream<TIn, TOut> {
     /// Sends a message to the server.
     pub async fn write(&mut self, item: TIn) -> Result<()> {
@@ -99,6 +103,7 @@ impl<TIn, TOut> BidiClientStream<TIn, TOut> {
     }
 }
 
+#[cfg(feature = "ws-client")]
 impl<TIn, TOut> Drop for BidiClientStream<TIn, TOut> {
     fn drop(&mut self) {
         self.cancel();
@@ -197,6 +202,7 @@ where
 }
 
 /// Opens a client-side bidirectional WebSocket stream.
+#[cfg(feature = "ws-client")]
 pub async fn open_bidi_client<TIn, TOut>(ws_url: &str) -> Result<BidiClientStream<TIn, TOut>>
 where
     TIn: Serialize + Send + 'static,
@@ -206,6 +212,7 @@ where
 }
 
 /// Opens a client-side bidirectional WebSocket stream with custom headers.
+#[cfg(feature = "ws-client")]
 pub async fn open_bidi_client_with_headers<TIn, TOut>(
     ws_url: &str,
     headers: http::HeaderMap,

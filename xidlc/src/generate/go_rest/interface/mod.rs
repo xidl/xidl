@@ -8,13 +8,17 @@ mod interface_server_support;
 mod interface_templates;
 mod interface_types;
 mod stream;
+#[cfg(test)]
+mod tests;
 pub(crate) use exceptions::ExceptionContext;
 
 use crate::error::IdlcResult;
 use crate::generate::go_rest::{GoRestRenderBlocks, MethodMeta};
+use convert_case::{Case, Casing};
 use serde::Serialize;
 use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpOperationSource;
+use xidl_parser::rest_hir::semantics::HttpStreamKind;
 
 use super::{GoRestRenderContext, GoRestRenderer};
 use interface_client::render_client;
@@ -30,9 +34,68 @@ struct ServiceInterfaceTemplate<'a> {
 }
 
 #[derive(Serialize)]
+struct ServiceParamTemplate {
+    name: String,
+    ty: String,
+    optional: bool,
+}
+
+#[derive(Serialize)]
 struct ServiceMethodTemplate<'a> {
     doc: &'a str,
-    signature: String,
+    name: &'a str,
+    stream_kind: &'static str,
+    request_struct: &'a str,
+    response_struct: &'a str,
+    stream_item_ty: &'a str,
+    stream_in_ty: &'a str,
+    stream_out_ty: &'a str,
+    handshake_params: Vec<ServiceParamTemplate>,
+}
+
+impl<'a> ServiceMethodTemplate<'a> {
+    fn from_meta(method: &'a MethodMeta) -> Self {
+        let stream_kind = match method.stream_kind {
+            Some(HttpStreamKind::Server) => "server",
+            Some(HttpStreamKind::Client) => "client",
+            Some(HttpStreamKind::Bidi) => "bidi",
+            None => "unary",
+        };
+        let handshake_params = method
+            .handshake_params
+            .iter()
+            .map(|param| ServiceParamTemplate {
+                name: param.field_name.to_ascii_lowercase(),
+                ty: param.ty.clone(),
+                optional: param.optional,
+            })
+            .collect();
+        Self {
+            doc: &method.doc,
+            name: &method.method_name,
+            stream_kind,
+            request_struct: &method.request_struct,
+            response_struct: &method.response_struct,
+            stream_item_ty: method.return_ty.as_deref().unwrap_or("string"),
+            stream_in_ty: &method.stream_in_ty,
+            stream_out_ty: &method.stream_out_ty,
+            handshake_params,
+        }
+    }
+}
+
+struct GoRestInterfaceName;
+
+impl GoRestInterfaceName {
+    fn format(prefix: &[String], value: &str) -> String {
+        prefix
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(value))
+            .map(|part| part.to_case(Case::Pascal))
+            .collect::<Vec<_>>()
+            .join("")
+    }
 }
 
 pub(crate) fn render_interface(
@@ -43,7 +106,7 @@ pub(crate) fn render_interface(
     let hir::InterfaceDclInner::InterfaceDef(def) = &interface.decl else {
         return Ok(GoRestRenderBlocks::default());
     };
-    let interface_name = super::definition::export_name(prefix, &def.header.ident);
+    let interface_name = GoRestInterfaceName::format(prefix, &def.header.ident);
     let Some(http_interface) = context.rest_hir.find_interface(prefix, &def.header.ident) else {
         return Ok(GoRestRenderBlocks::default());
     };
@@ -80,10 +143,7 @@ pub(crate) fn render_interface(
         interface_name: &interface_name,
         methods: methods
             .iter()
-            .map(|method| ServiceMethodTemplate {
-                doc: &method.doc,
-                signature: service_method_signature(method),
-            })
+            .map(ServiceMethodTemplate::from_meta)
             .collect(),
     };
     let mut server = context
@@ -106,41 +166,4 @@ pub(crate) fn render_interface(
     }
     blocks.push_shared(shared);
     Ok(blocks)
-}
-
-fn service_method_signature(method: &MethodMeta) -> String {
-    use xidl_parser::rest_hir::semantics::HttpStreamKind;
-
-    match method.stream_kind {
-        Some(HttpStreamKind::Server) => {
-            let item = method.return_ty.as_deref().unwrap_or("string");
-            format!(
-                "{}(ctx context.Context, req *{}, stream xidlgohttp.ServerStreamWriter[{item}]) error",
-                method.method_name, method.request_struct
-            )
-        }
-        Some(HttpStreamKind::Client) => format!(
-            "{}(ctx context.Context, stream *xidlgohttp.ClientStreamReader[{}]) (*{}, error)",
-            method.method_name, method.request_struct, method.response_struct
-        ),
-        Some(HttpStreamKind::Bidi) => {
-            let mut args = format!(
-                "ctx context.Context, stream *xidlgohttp.WSBidiStream[{}, {}]",
-                method.stream_in_ty, method.stream_out_ty
-            );
-            for param in &method.handshake_params {
-                let ty = if param.optional {
-                    format!("*{}", param.ty)
-                } else {
-                    param.ty.clone()
-                };
-                args.push_str(&format!(", {} {ty}", param.field_name.to_ascii_lowercase()));
-            }
-            format!("{}({args}) error", method.method_name)
-        }
-        None => format!(
-            "{}(ctx context.Context, req *{}) (*{}, error)",
-            method.method_name, method.request_struct, method.response_struct
-        ),
-    }
 }

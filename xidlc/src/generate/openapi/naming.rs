@@ -1,23 +1,5 @@
 use crate::openapi::path::HttpMethod as OpenApiHttpMethod;
-use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpMethod;
-
-pub(crate) fn declarator_name(decl: &hir::Declarator) -> String {
-    match decl {
-        hir::Declarator::SimpleDeclarator(simple) => simple.0.clone(),
-        hir::Declarator::ArrayDeclarator(array) => array.ident.clone(),
-    }
-}
-
-pub(crate) fn scoped_name(module_path: &[String], ident: &str) -> String {
-    if module_path.is_empty() {
-        ident.to_string()
-    } else {
-        let mut parts = module_path.to_vec();
-        parts.push(ident.to_string());
-        parts.join(".")
-    }
-}
 
 pub(crate) fn operation_id(
     module_path: &[String],
@@ -62,18 +44,5 @@ pub(crate) fn method_to_openapi(method: HttpMethod) -> OpenApiHttpMethod {
         HttpMethod::Delete => OpenApiHttpMethod::Delete,
         HttpMethod::Head => OpenApiHttpMethod::Head,
         HttpMethod::Options => OpenApiHttpMethod::Options,
-    }
-}
-
-pub(crate) fn openapi_method_name(method: &OpenApiHttpMethod) -> &'static str {
-    match method {
-        OpenApiHttpMethod::Get => "get",
-        OpenApiHttpMethod::Post => "post",
-        OpenApiHttpMethod::Put => "put",
-        OpenApiHttpMethod::Patch => "patch",
-        OpenApiHttpMethod::Delete => "delete",
-        OpenApiHttpMethod::Head => "head",
-        OpenApiHttpMethod::Options => "options",
-        _ => "unknown",
     }
 }

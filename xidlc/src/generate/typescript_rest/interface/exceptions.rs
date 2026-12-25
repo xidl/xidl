@@ -1,7 +1,5 @@
 use super::super::model::{TsExceptionFieldContext, TsExceptionMemberContext, TsRaisesContext};
-use crate::generate::typescript::definition::TypeRefTarget;
-use crate::generate::typescript::definition::type_expr::ts_type_for_type_spec;
-use crate::generate::typescript::definition::type_expr::zod_schema_for_type_spec_with_prefix;
+use super::super::types::{RestNames, RestZodSchema};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpOperation;
 
@@ -22,10 +20,10 @@ impl TsRaisesContext {
                     .find(|e| e.ident == refer.ident && e.module_path == refer.module_path)?;
                 let member =
                     |m: &xidl_parser::rest_hir::HttpExceptionMember| TsExceptionMemberContext {
-                        schema: zod_schema_for_type_spec_with_prefix(
+                        schema: RestZodSchema::strict(
                             &m.ty,
                             &exception.module_path,
-                            Some("ifaceSchemas.models"),
+                            "ifaceSchemas.models",
                         ),
                         item_is_string: {
                             let expanded = aliases.expand(&m.ty, &exception.module_path);
@@ -39,29 +37,21 @@ impl TsRaisesContext {
                         },
                         field: m.field.clone(),
                         wire_name: m.wire_name.clone(),
-                        ty: ts_type_for_type_spec(
-                            &m.ty,
-                            &exception.module_path,
-                            TypeRefTarget::Client,
-                        ),
+                        ty: RestNames::client_ts_type(&m.ty, &exception.module_path),
                         is_multi: m.is_multi,
                         optional: m.optional,
                     };
                 let field =
                     |f: &xidl_parser::rest_hir::HttpExceptionField| TsExceptionFieldContext {
-                        schema: zod_schema_for_type_spec_with_prefix(
+                        schema: RestZodSchema::strict(
                             &f.ty,
                             &exception.module_path,
-                            Some("ifaceSchemas.models"),
+                            "ifaceSchemas.models",
                         ),
                         field: f.field.clone(),
                         optional: f.optional,
                         wire_name: f.wire_name.clone(),
-                        ty: ts_type_for_type_spec(
-                            &f.ty,
-                            &exception.module_path,
-                            TypeRefTarget::Client,
-                        ),
+                        ty: RestNames::client_ts_type(&f.ty, &exception.module_path),
                     };
                 Some(TsRaisesContext {
                     ident: format!(

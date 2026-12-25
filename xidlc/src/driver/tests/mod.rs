@@ -5,7 +5,8 @@ use super::generate_session::CodegenSession;
 use super::session_pool::SessionPool;
 use super::{ArgsGenerate, Driver, Generator};
 use crate::error::{IdlcError, IdlcResult};
-use crate::jsonrpc::{Artifact, ArtifactFile, Codegen, CodegenInput, RpcError};
+use crate::generate::BuiltinCodegen;
+use crate::jsonrpc::{Artifact, ArtifactFile, CodegenInput};
 use crate::units::UnitGraph;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -26,16 +27,16 @@ struct FakeCodegen {
     counts: Arc<Mutex<SessionCounts>>,
 }
 
-impl Codegen for FakeCodegen {
-    fn get_engine_version(&self) -> Result<String, RpcError> {
+impl BuiltinCodegen for FakeCodegen {
+    fn get_engine_version(&self) -> IdlcResult<String> {
         Ok("*".into())
     }
 
-    fn get_properties(&self) -> Result<ParserProperties, RpcError> {
+    fn get_properties(&self) -> IdlcResult<ParserProperties> {
         let mut counts = self
             .counts
             .lock()
-            .map_err(|err| RpcError::new(format!("test session counter poisoned: {err}")))?;
+            .map_err(|err| IdlcError::rpc(format!("test session counter poisoned: {err}")))?;
         increment(&mut counts.property_queries, &self.lang);
         let mut properties = ParserProperties::new();
         if let Some(scope) = self.scope {
@@ -49,11 +50,11 @@ impl Codegen for FakeCodegen {
         input: CodegenInput,
         path: String,
         _props: ParserProperties,
-    ) -> Result<Vec<Artifact>, RpcError> {
+    ) -> IdlcResult<Vec<Artifact>> {
         let mut counts = self
             .counts
             .lock()
-            .map_err(|err| RpcError::new(format!("test session counter poisoned: {err}")))?;
+            .map_err(|err| IdlcError::rpc(format!("test session counter poisoned: {err}")))?;
         increment(&mut counts.generates, &self.lang);
         if let CodegenInput::Compilation(compilation) = input {
             counts.compilation_unit_counts.push(compilation.units.len());
@@ -83,7 +84,7 @@ fn fake_session(
     scope: Option<&'static str>,
     counts: Arc<Mutex<SessionCounts>>,
 ) -> CodegenSession {
-    CodegenSession::from_codegen(Box::new(FakeCodegen {
+    CodegenSession::from_builtin(Box::new(FakeCodegen {
         lang: lang.to_owned(),
         scope,
         counts,
@@ -345,18 +346,21 @@ fn args_generate_forwards_target_options_into_generator_props() {
         ])
     );
 
-    let minimal = ArgsGenerate {
-        lang: "rust".into(),
-        out_dir: "out".into(),
-        client: false,
-        server: true,
-        dry_run: true,
-        mock: false,
-        api_version: None,
-        api_versions: None,
-        target_props: HashMap::new(),
-        files: Vec::new(),
-    };
+    let built = ArgsGenerate::new("openapi", "out", vec![Path::new("api.idl").to_path_buf()])
+        .with_client(true)
+        .with_server(false)
+        .with_mock(true)
+        .with_dry_run(true)
+        .with_api_version(Some("v1".into()))
+        .with_api_versions(Some("v1,v2".into()))
+        .with_target_option("openapi_version", "3.1");
+    assert_eq!(built.lang, "openapi");
+    assert_eq!(built.out_dir, "out");
+    assert!(built.dry_run);
+    assert_eq!(built.files, vec![Path::new("api.idl").to_path_buf()]);
+    assert_eq!(built.generator_props(), args.generator_props());
+
+    let minimal = ArgsGenerate::new("rust", "out", Vec::new()).with_dry_run(true);
     assert_eq!(
         minimal.generator_props(),
         HashMap::from([

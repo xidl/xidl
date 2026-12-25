@@ -1,11 +1,11 @@
 use super::components::ComponentSchemas;
-use super::naming::openapi_method_name;
+use super::naming::method_to_openapi;
 use super::operation::{MethodInfo, render_http_operation};
-use super::schema::parameter_schema;
+use super::schema::ParameterSpec;
 use super::scope::SchemaScope;
 use super::security::register_security_schemes;
 use super::stream::{OpenApiStreamPatch, request_stream_content_type, stream_patch_item_schema};
-use crate::error::{IdlcError, IdlcResult};
+use crate::error::IdlcResult;
 use crate::openapi::RefOr;
 use crate::openapi::path::{ParameterIn, PathItem, Paths};
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
@@ -56,7 +56,9 @@ impl OpenApiContext {
             hir::Definition::InterfaceDcl(interface) => {
                 self.collect_interface(interface, scope, rest_hir)
             }
-            _ => self.components.collect(def, scope),
+            _ => self
+                .components
+                .collect(def, scope, &rest_hir.document.exceptions),
         })?;
         Ok(self)
     }
@@ -119,13 +121,14 @@ impl OpenApiContext {
             .count();
         method.parameters.insert(
             insert_at,
-            parameter_schema(
+            ParameterSpec {
                 location,
-                &parameter.name,
-                schema_ref.clone(),
-                false,
-                Some(description.clone()),
-            ),
+                name: &parameter.name,
+                schema: schema_ref.clone(),
+                required: false,
+                description: Some(description.clone()),
+            }
+            .build(),
         );
         if parameter.location == HttpParameterLocation::Header {
             method.version_response_header = Some((parameter.name.clone(), schema_ref));
@@ -143,20 +146,6 @@ impl OpenApiContext {
 
         if publication == HttpOperationPublication::Webhook {
             let key = &method.operation_id;
-            if method
-                .parameters
-                .iter()
-                .any(|parameter| parameter.parameter_in == ParameterIn::Path)
-            {
-                return Err(IdlcError::fmt(format!(
-                    "xidl openapi: webhook '{key}' has path parameters without a Paths Object template; webhook keys are operation identifiers"
-                )));
-            }
-            if self.webhooks.contains_key(key) {
-                return Err(IdlcError::fmt(format!(
-                    "xidl openapi: duplicate webhook operationId '{key}'"
-                )));
-            }
             self.collect_stream_patches(&method, key, publication)?;
             let item = self.build_path_item(&method);
             self.webhooks.insert(key.clone(), RefOr::T(item));
@@ -167,7 +156,7 @@ impl OpenApiContext {
             // A discarded operation must not register schemas or stream patches.
             if self
                 .paths
-                .get_path_operation(path, method.http_method.clone())
+                .get_path_operation(path, method_to_openapi(method.http_method))
                 .is_some()
             {
                 continue;
@@ -193,7 +182,7 @@ impl OpenApiContext {
             self.stream_patches.push(OpenApiStreamPatch {
                 publication,
                 path: path.to_string(),
-                method: openapi_method_name(&method.http_method),
+                method: method.http_method.as_lower_str(),
                 response_status: None,
                 content_type: request_stream_content_type(&method.request_body)?,
                 item_schema: stream_patch_item_schema(item_schema, "request")?,
@@ -203,7 +192,7 @@ impl OpenApiContext {
             self.stream_patches.push(OpenApiStreamPatch {
                 publication,
                 path: path.to_string(),
-                method: openapi_method_name(&method.http_method),
+                method: method.http_method.as_lower_str(),
                 response_status: Some(method.response_status.clone()),
                 content_type: method.response_content_type.clone(),
                 item_schema: stream_patch_item_schema(item_schema, "response")?,

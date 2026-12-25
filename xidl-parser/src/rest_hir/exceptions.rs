@@ -107,7 +107,7 @@ impl HttpException {
     }
 
     pub(crate) fn status(annotations: &[hir::Annotation], ident: &str) -> ParserResult<u16> {
-        crate::http_annotations::StatusSite::Exception
+        super::semantics::StatusSite::Exception
             .read(annotations, ident)
             .map_err(ParseError::Message)?
             .ok_or_else(|| {

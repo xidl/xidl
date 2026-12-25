@@ -1,7 +1,7 @@
 //! CLI backend that shells out to the `xidlc` executable found on `PATH`.
 
 use crate::error::Error;
-use crate::spec::GenerateSpec;
+use crate::spec::{GenerateSpec, OPENAPI_VERSION_OPTION};
 use std::io;
 use std::process::{Command, Output};
 
@@ -15,7 +15,7 @@ impl CliBackend {
         let output = command.output().map_err(|err| {
             if err.kind() == io::ErrorKind::NotFound {
                 Error::Config(format!(
-                    "xidlc executable not found on PATH ({err}); install the xidlc \
+                    "xidl-build: xidlc executable not found on PATH ({err}); install the xidlc \
                      CLI or enable the xidl-build `bundle` feature"
                 ))
             } else {
@@ -32,8 +32,8 @@ impl CliBackend {
     /// Builds the `xidlc gen` invocation for the request.
     fn build_command(spec: &GenerateSpec) -> Result<Command, Error> {
         spec.validate()?;
+        let lang = spec.canonical_lang();
         let client_server_lang = spec.has_client_server_sides();
-        let openapi_version = spec.option("openapi_version");
 
         let mut command = Command::new("xidlc");
         command.arg("gen");
@@ -44,9 +44,18 @@ impl CliBackend {
         if let Some(versions) = &spec.api_versions {
             command.arg("--api-versions").arg(versions);
         }
-        command.arg(&spec.lang);
-        if let Some(version) = openapi_version {
-            command.arg("--version").arg(version);
+        command.arg(lang);
+        for (key, value) in &spec.target_options {
+            match key.as_str() {
+                OPENAPI_VERSION_OPTION => {
+                    command.arg("--version").arg(value);
+                }
+                unknown => {
+                    return Err(Error::Config(format!(
+                        "xidl-build: generator '{lang}' does not support target option '{unknown}'"
+                    )));
+                }
+            }
         }
         if client_server_lang {
             if spec.client {
@@ -73,9 +82,12 @@ impl CliBackend {
             (stderr, _) => stderr.to_string(),
         };
         if detail.is_empty() {
-            format!("xidlc CLI failed with {}", output.status)
+            format!("xidl-build: xidlc CLI failed with {}", output.status)
         } else {
-            format!("xidlc CLI failed with {}:\n{detail}", output.status)
+            format!(
+                "xidl-build: xidlc CLI failed with {}:\n{detail}",
+                output.status
+            )
         }
     }
 }

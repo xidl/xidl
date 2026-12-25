@@ -1,7 +1,7 @@
 use super::super::model::{MethodModel, TsHttpBlocks};
 use super::super::renderer::TypescriptRestRenderer;
+use super::super::types::{RequestContext, RequestZodContext};
 use crate::error::IdlcResult;
-use crate::generate::typescript::definition::contexts::{RequestContext, RequestZodContext};
 
 pub(super) fn render_request_types(
     out: &mut TsHttpBlocks,

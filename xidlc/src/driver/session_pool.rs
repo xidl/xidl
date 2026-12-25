@@ -1,7 +1,7 @@
 use crate::driver::generate_session::CodegenSession;
 use crate::error::{IdlcError, IdlcResult};
-use crate::jsonrpc::Plugin;
 use crate::library::PluginSession;
+use crate::targets::Plugin;
 use std::collections::HashMap;
 use xidl_parser::hir::ParserProperties;
 
@@ -57,10 +57,7 @@ impl SessionPool {
             return Ok(properties.clone());
         }
         let mut lease = self.checkout_key(&key)?;
-        let properties = lease
-            .session_mut()?
-            .get_properties()
-            .map_err(|err| IdlcError::rpc(err.to_string()))?;
+        let properties = lease.session_mut()?.get_properties()?;
         self.reclaim(lease);
         self.properties.insert(key, properties.clone());
         Ok(properties)

@@ -16,6 +16,6 @@ impl ClientAuth {
     pub fn api_key(&self, location: ApiKeyLocation, name: &str) -> Option<&ApiKeyAuth> {
         self.api_keys
             .iter()
-            .find(|key| key.location == location && key.name == name)
+            .find(|key| key.location == location && location.names_equal(&key.name, name))
     }
 }

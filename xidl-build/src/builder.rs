@@ -1,11 +1,10 @@
 //! Builder API that assembles and runs IDL generation for Cargo build scripts.
 
 use crate::error::Error;
-use crate::output::StagedOutput;
-use crate::spec::GenerateSpec;
+use crate::output::{OutputDocument, StagedOutput};
+use crate::spec::{GenerateSpec, OPENAPI_VERSION_OPTION};
 use std::collections::BTreeMap;
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "bundle")]
@@ -76,8 +75,8 @@ impl Builder {
 
     /// Selects the target generator language.
     ///
-    /// The exact accepted values are defined by `xidlc`, such as `rust`,
-    /// `openapi`, and `openrpc`.
+    /// Built-in target names and aliases match `xidlc`, such as `rust` (`rs`),
+    /// `rust-axum` (`axum`), `openapi`, and `openrpc` (`open-rpc`).
     pub fn with_lang(mut self, lang: impl Into<String>) -> Self {
         self.lang = lang.into();
         self
@@ -95,8 +94,7 @@ impl Builder {
     /// Enables or disables mock generation.
     ///
     /// When enabled, generated traits will be annotated with `#[mockall::automock]`.
-    /// In CLI mode this maps to the `--mock` flag, which only the client/server
-    /// generator languages accept.
+    /// Only client/server generator languages accept mock generation.
     pub fn with_mock(mut self, mock: bool) -> Self {
         self.mock = mock;
         self
@@ -104,7 +102,7 @@ impl Builder {
 
     /// Publishes a generated single-file artifact under the requested name.
     ///
-    /// This currently only works for generators that emit exactly one known file:
+    /// Supported for generators that emit a single primary JSON document:
     /// `openapi` (`openapi_{filename}.json`) and `openrpc` (`openrpc_{filename}.json`).
     /// Generation uses a private directory, so concurrent calls do not share
     /// intermediate files. Supporting documents are published beside the
@@ -144,7 +142,7 @@ impl Builder {
     /// language is rejected.
     pub fn with_openapi_version(mut self, version: impl Into<String>) -> Self {
         self.target_options
-            .insert("openapi_version".to_string(), version.into());
+            .insert(OPENAPI_VERSION_OPTION.to_string(), version.into());
         self
     }
 
@@ -160,7 +158,7 @@ impl Builder {
         self
     }
 
-    /// Generates artifacts for the provided IDL input files.
+    /// Generates artifacts for the provided IDL input files or library directories.
     ///
     /// Uses [`with_out_dir`](Self::with_out_dir) or Cargo's `OUT_DIR`, and
     /// runs `xidlc` from `PATH` unless the `bundle` feature is enabled.
@@ -169,42 +167,21 @@ impl Builder {
     ///
     /// # Errors
     ///
-    /// Returns an error when `OUT_DIR` is missing, the backend cannot run,
+    /// Returns an error when `OUT_DIR` is missing, the configuration is invalid,
     /// the `xidlc` CLI is unavailable, generation fails, or the requested
     /// output rename cannot be completed.
     pub fn compile(&self, inputs: &[impl AsRef<Path>]) -> Result<(), Error> {
-        let out_dir = match &self.out_dir {
-            Some(path) => path.clone(),
-            None => PathBuf::from(
-                env::var("OUT_DIR")
-                    .map_err(|err| Error::Config(format!("OUT_DIR is not set: {err}")))?,
-            ),
-        };
+        let out_dir =
+            match &self.out_dir {
+                Some(path) => path.clone(),
+                None => PathBuf::from(env::var("OUT_DIR").map_err(|err| {
+                    Error::Config(format!("xidl-build: OUT_DIR is not set: {err}"))
+                })?),
+            };
         let inputs: Vec<PathBuf> = inputs.iter().map(|p| p.as_ref().to_path_buf()).collect();
-        let staged = self
-            .output_filename
-            .as_ref()
-            .map(|name| {
-                if out_dir == Path::new("-") {
-                    return Err(Error::Config(
-                        "with_output_filename is not supported when out_dir is '-'".to_string(),
-                    ));
-                }
-                let default_name = Self::default_artifact_name(&self.lang, &inputs)?;
-                let destination = if name.is_absolute() {
-                    name.clone()
-                } else {
-                    out_dir.join(name)
-                };
-                Ok((StagedOutput::new(destination)?, default_name))
-            })
-            .transpose()?;
-        let spec = GenerateSpec {
+        let mut spec = GenerateSpec {
             lang: self.lang.clone(),
-            out_dir: staged
-                .as_ref()
-                .map(|(output, _)| output.directory().to_path_buf())
-                .unwrap_or(out_dir),
+            out_dir: out_dir.clone(),
             client: self.client,
             server: self.server,
             mock: self.mock,
@@ -213,94 +190,41 @@ impl Builder {
             target_options: self.target_options.clone(),
             inputs,
         };
+        spec.validate()?;
+
+        let staged = self
+            .output_filename
+            .as_ref()
+            .map(|name| {
+                if out_dir == Path::new("-") {
+                    return Err(Error::Config(
+                        "xidl-build: with_output_filename is not supported when out_dir is '-'"
+                            .to_string(),
+                    ));
+                }
+                let document = OutputDocument::for_inputs(spec.canonical_lang(), &spec.inputs)?;
+                let destination = if name.is_absolute() {
+                    name.clone()
+                } else {
+                    out_dir.join(name)
+                };
+                Ok((StagedOutput::new(destination)?, document))
+            })
+            .transpose()?;
+        if let Some((output, _)) = &staged {
+            spec.out_dir = output.directory().to_path_buf();
+        }
+
         #[cfg(feature = "bundle")]
         let result = BundleBackend.run(&spec);
         #[cfg(not(feature = "bundle"))]
         let result = CliBackend.run(&spec);
         result?;
-        if let Some((output, default_name)) = staged {
-            let document = Self::output_document(&spec.out_dir, &default_name)?;
-            output.publish(&document)?;
+
+        if let Some((output, document)) = staged {
+            let source = document.resolve(&spec.out_dir)?;
+            output.publish(&source)?;
         }
         Ok(())
-    }
-
-    /// Versioned documents of a single-file generator, e.g.
-    /// `openapi_petstore.v1.json` for `openapi_petstore.json`.
-    fn versioned_documents(out_dir: &Path, default_name: &str) -> Result<Vec<PathBuf>, Error> {
-        let Some(base) = default_name.strip_suffix(".json") else {
-            return Ok(Vec::new());
-        };
-        let mut documents = Vec::new();
-        for entry in fs::read_dir(out_dir)? {
-            let path = entry?.path();
-            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let Some(rest) = file_name.strip_prefix(base) else {
-                continue;
-            };
-            if rest.starts_with('.') && file_name.ends_with(".json") {
-                documents.push(path);
-            }
-        }
-        documents.sort();
-        Ok(documents)
-    }
-
-    fn default_artifact_name(lang: &str, inputs: &[PathBuf]) -> Result<String, Error> {
-        match lang {
-            "openapi" => {
-                let stem = inputs
-                    .first()
-                    .and_then(|p| p.file_stem())
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("openapi");
-                Ok(format!("openapi_{stem}.json"))
-            }
-            "openrpc" | "open-rpc" => {
-                let stem = inputs
-                    .first()
-                    .and_then(|p| p.file_stem())
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("openrpc");
-                Ok(format!("openrpc_{stem}.json"))
-            }
-            _ => Err(Error::Config(format!(
-                "with_output_filename is only supported for openapi/openrpc generators, got '{lang}'"
-            ))),
-        }
-    }
-
-    fn output_document(out_dir: &Path, default_name: &str) -> Result<PathBuf, Error> {
-        let src = out_dir.join(default_name);
-        let src = if src.exists() {
-            src
-        } else {
-            let documents = Self::versioned_documents(out_dir, default_name)?;
-            match documents.as_slice() {
-                [] => {
-                    return Err(Error::Compile(format!(
-                        "generated file '{}' does not exist in '{}'",
-                        default_name,
-                        out_dir.display()
-                    )));
-                }
-                [single] => single.clone(),
-                many => {
-                    let names = many
-                        .iter()
-                        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    return Err(Error::Compile(format!(
-                        "generated output has one document per API version ({names}); \
-                         select one with Builder::with_api_version"
-                    )));
-                }
-            }
-        };
-
-        Ok(src)
     }
 }

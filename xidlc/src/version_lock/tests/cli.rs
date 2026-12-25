@@ -119,7 +119,7 @@ fn cli_version_lock_and_check_enforce_exit_codes() {
     assert!(
         matches!(
             &err,
-            IdlcError::CliExit {
+            crate::cli::CliError::Exit {
                 code: 1,
                 message: Some(msg)
             } if msg.contains("2026-12-01")
@@ -133,7 +133,7 @@ fn cli_version_lock_and_check_enforce_exit_codes() {
     assert!(
         matches!(
             &err,
-            IdlcError::CliExit {
+            crate::cli::CliError::Exit {
                 code: 1,
                 message: Some(msg)
             } if msg.contains("--force")
@@ -165,7 +165,7 @@ fn cli_version_lock_and_check_enforce_exit_codes() {
     assert!(
         matches!(
             &err,
-            IdlcError::CliExit {
+            crate::cli::CliError::Exit {
                 code: 2,
                 message: Some(msg)
             } if msg.contains("version check:") && msg.contains("cannot read")
@@ -186,7 +186,7 @@ fn cli_version_lock_and_check_enforce_exit_codes() {
     assert!(
         matches!(
             &err,
-            IdlcError::CliExit {
+            crate::cli::CliError::Exit {
                 code: 2,
                 message: Some(msg)
             } if msg.contains("version lock:") && !msg.contains("version diff:")

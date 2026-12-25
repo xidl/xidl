@@ -120,3 +120,91 @@ fn extract_cookie_key_reports_missing_without_cookie_header() {
     );
     assert_eq!(result, Err(ApiKeyAuthError::Missing));
 }
+
+#[test]
+fn extract_api_key_accepts_xidl_http_parameter_locations() {
+    let mut headers = HeaderMap::new();
+    headers.insert("X-Org-Key", HeaderValue::from_static("hdr-val"));
+    headers.insert(header::COOKIE, HeaderValue::from_static("org_key=ck-val"));
+    let uri = Uri::from_static("/items?org_key=qry%2Fval&empty_key=");
+
+    let header_auth = extract_api_key(
+        &headers,
+        &uri,
+        xidl_http::ParameterLocation::Header,
+        "X-Org-Key",
+    )
+    .unwrap();
+    assert_eq!(header_auth.location, xidl_http::ParameterLocation::Header);
+    assert_eq!(header_auth.value, "hdr-val");
+
+    let query_auth = extract_api_key(
+        &headers,
+        &uri,
+        xidl_http::ParameterLocation::Query,
+        "org_key",
+    )
+    .unwrap();
+    assert_eq!(query_auth.location, xidl_http::ParameterLocation::Query);
+    assert_eq!(query_auth.value, "qry/val");
+
+    let empty_query = extract_api_key(
+        &headers,
+        &uri,
+        xidl_http::ParameterLocation::Query,
+        "empty_key",
+    )
+    .unwrap();
+    assert_eq!(empty_query.value, "");
+
+    let cookie_auth = extract_api_key(
+        &headers,
+        &uri,
+        xidl_http::ParameterLocation::Cookie,
+        "org_key",
+    )
+    .unwrap();
+    assert_eq!(cookie_auth.location, xidl_http::ParameterLocation::Cookie);
+    assert_eq!(cookie_auth.value, "ck-val");
+}
+
+#[test]
+fn extract_cookie_key_decodes_percent_encoded_and_multiple_headers() {
+    let headers = headers_with_cookie("badsegment; org_key=sec%2Fret%20val; theme=dark");
+    let auth = extract_api_key(
+        &headers,
+        &Uri::from_static("/"),
+        ApiKeyLocation::Cookie,
+        "org_key",
+    )
+    .unwrap();
+    assert_eq!(auth.value, "sec/ret val");
+
+    let mut multi_headers = HeaderMap::new();
+    multi_headers.append(header::COOKIE, HeaderValue::from_static("first=1"));
+    multi_headers.append(header::COOKIE, HeaderValue::from_static("org_key=second"));
+    let auth = extract_api_key(
+        &multi_headers,
+        &Uri::from_static("/"),
+        ApiKeyLocation::Cookie,
+        "org_key",
+    )
+    .unwrap();
+    assert_eq!(auth.value, "second");
+}
+
+#[test]
+fn extract_cookie_key_reports_invalid_utf8() {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        HeaderValue::from_bytes(b"\xff\xfe").unwrap(),
+    );
+    let result = extract_api_key(
+        &headers,
+        &Uri::from_static("/"),
+        ApiKeyLocation::Cookie,
+        "org_key",
+    );
+    assert_eq!(result, Err(ApiKeyAuthError::InvalidHeaderValue));
+}

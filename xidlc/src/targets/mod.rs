@@ -1,4 +1,17 @@
-//! Built-in codegen target descriptors.
+//! Built-in codegen target descriptors and shared property keys.
+
+#[cfg(any(feature = "gen-openapi", feature = "cli"))]
+mod openapi;
+mod properties;
+
+#[cfg(any(feature = "gen-openapi", feature = "cli"))]
+pub(crate) use openapi::OpenApiFilename;
+pub use properties::{
+    ENABLE_CLIENT_PROPERTY, ENABLE_METADATA_PROPERTY, ENABLE_SERVER_PROPERTY,
+    GENERATION_SCOPE_PROPERTY, HIR_KIND_PROPERTY, IDL_PROPERTY, MOCK_PROPERTY, MOUNT_PROPERTY,
+    OPENAPI_VERSION_PROPERTY, TARGET_LANG_PROPERTY, TemplateProperties, VERSION_MAP_PROPERTY,
+    XIDLC_SHORTHASH_PROPERTY, XIDLC_VERSION_PROPERTY,
+};
 
 /// Built-in generator targets and their canonical names.
 ///

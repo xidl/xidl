@@ -79,8 +79,8 @@ fn argument_errors_preserve_duplicates_types_and_raw_boundaries() {
         "@added(\"v1\") struct S { string x; };",
         "interface I { @get(\"/a[0]\", \"/b[0]\") void f(); };",
         "interface I { @get(path=\"/x\", PATH=\"/y\") void f(); };",
-        "interface I { @upgrade(protocol=\"websocket\",codec=\"unknown\") void f(); };",
-        "interface I { @upgrade(protocol=\"websocket\",heartbeat=\"oops\") void f(); };",
+        "interface I { @upgrade(codec=\"json\") void f(); };",
+        "interface I { @upgrade(protocol=\"websocket\", unknown=1) void f(); };",
         "@cors(origin=\"https://example.com\") interface I {};",
     ];
     for source in declarations {
@@ -240,9 +240,8 @@ fn annotation_argument_policy_rejects_ambiguous_and_incomplete_contracts() {
         "@get(\"x[0]\", other=\"y\")",
         "@get(path=\"x[0]\",path=\"y\")",
         "@deprecated(\"not-a-date\")",
-        "@upgrade(protocol=\"fastnet\", codec=\"json\")",
-        "@upgrade(protocol=\"websocket\", max_message=0)",
-        "@upgrade(protocol=\"websocket\", max_message=\"many\")",
+        "@upgrade(codec=\"json\")",
+        "@http(a=1, b=2)",
     ] {
         let source = format!("interface I {{ {annotation} void read(); }};");
         let diagnostics = lint(&parser_text(&source).unwrap());
@@ -251,6 +250,60 @@ fn annotation_argument_policy_rejects_ambiguous_and_incomplete_contracts() {
                 .iter()
                 .any(|d| d.code == DiagnosticCode::BadAnnotationArgs),
             "{annotation}: {diagnostics:?}"
+        );
+    }
+}
+
+#[test]
+fn pipeline_diagnose_rejects_invalid_http_status_cors_and_upgrade_values() {
+    use crate::parser::FsIncludeResolver;
+    use crate::pipeline::{DiagnoseOptions, Pipeline};
+
+    for (source, expected) in [
+        (
+            "interface I { @upgrade(protocol=\"websocket\",codec=\"unknown\") void f(in string msg); };",
+            "unsupported @upgrade codec unknown",
+        ),
+        (
+            "interface I { @upgrade(protocol=\"websocket\",heartbeat=\"oops\") void f(in string msg); };",
+            "invalid @upgrade heartbeat duration oops",
+        ),
+        (
+            "interface I { @upgrade(protocol=\"fastnet\", codec=\"json\") void read(); };",
+            "@upgrade parameter codec is only valid with protocol = \"websocket\"",
+        ),
+        (
+            "interface I { @upgrade(protocol=\"websocket\", max_message=0) void read(in string msg); };",
+            "@upgrade max_message must be >= 1",
+        ),
+        (
+            "interface I { @upgrade(protocol=\"websocket\", max_message=\"many\") void read(in string msg); };",
+            "@upgrade max_message must be a positive integer",
+        ),
+        (
+            "@cors(\"\") interface I { @get void read(); };",
+            "@cors origins must not be empty",
+        ),
+        (
+            "interface I { @post @http(400) void create(); };",
+            "@http status 400 must be in 200..=299",
+        ),
+        (
+            "@http(200) exception BadStatus { string reason; };",
+            "@http status 200 must be in 300..=599",
+        ),
+    ] {
+        let bag = Pipeline::diagnose_source(
+            source,
+            DiagnoseOptions::new("http_args.idl"),
+            &mut FsIncludeResolver,
+        );
+        assert!(
+            bag.as_slice()
+                .iter()
+                .any(|d| d.code == DiagnosticCode::ProtocolError && d.message.contains(expected)),
+            "{source} (expected {expected:?}): {:?}",
+            bag.as_slice()
         );
     }
 }

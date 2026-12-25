@@ -1,5 +1,7 @@
 use super::ByteStream;
-use crate::{Error, Result};
+#[cfg(any(feature = "client", feature = "router"))]
+use crate::Error;
+use crate::Result;
 #[cfg(feature = "router")]
 use axum::body::Body;
 use bytes::Bytes;
@@ -32,10 +34,7 @@ pub fn byte_stream_response(stream: ByteStream) -> axum::response::Response {
         stream.map(|r: Result<Bytes>| r.map_err(|e: Error| std::io::Error::other(e.to_string()))),
     );
     (
-        [(
-            http::header::CONTENT_TYPE,
-            crate::http::ContentType::OctetStream.as_str(),
-        )],
+        [(http::header::CONTENT_TYPE, xidl_http::MIME_OCTET_STREAM)],
         body,
     )
         .into_response()

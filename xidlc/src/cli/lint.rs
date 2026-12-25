@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use clap::{Args, ValueEnum};
 use xidl_parser::pipeline::HirProjectionKind;
 
-use crate::diagnostic::DiagnosticDisplay;
+use super::{CliResult, ToolchainAction, switch_toolchain};
+use crate::diagnostic::{DiagnosticDisplay, ExternalDiagnostic};
 use crate::driver::{LintDriver, LintFinding, LintOptions};
-use crate::error::IdlcResult;
 
 #[derive(Debug, Args)]
 pub(super) struct ArgsLint {
@@ -49,11 +49,16 @@ impl LintProtocol {
 }
 
 impl ArgsLint {
-    pub(super) fn execute(self) -> IdlcResult<()> {
+    pub(super) fn execute(self) -> CliResult<()> {
+        let manifests = crate::library::LibraryLoader::new().discover(&self.files)?;
+        if switch_toolchain(&manifests)? == ToolchainAction::Delegated {
+            return Ok(());
+        }
         let options = self.into_options();
         LintDriver::new(options)
             .run_with_reporter(Self::print_finding)?
-            .into_result()
+            .into_result()?;
+        Ok(())
     }
 
     fn into_options(self) -> LintOptions {
@@ -77,7 +82,19 @@ impl ArgsLint {
                 filename,
                 source,
                 diagnostic,
-            } => DiagnosticDisplay::from_lint(filename, source, diagnostic).print(),
+            } => DiagnosticDisplay::from_external(
+                filename,
+                source,
+                ExternalDiagnostic {
+                    code: &diagnostic.code,
+                    severity: diagnostic.severity,
+                    message: &diagnostic.message,
+                    span: diagnostic.span.as_ref(),
+                    location: diagnostic.location.as_deref(),
+                    suggestion: diagnostic.suggestion.as_deref(),
+                },
+            )
+            .print(),
             LintFinding::FileError { filename, error } => {
                 eprintln!("{filename}: {error}");
             }

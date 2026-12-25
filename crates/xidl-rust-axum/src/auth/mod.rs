@@ -10,9 +10,11 @@ pub mod bearer;
 /// Re-exports for API key auth helper types.
 pub use api_key::{ApiKeyAuth, ApiKeyAuthError, ApiKeyLocation, extract_api_key};
 #[cfg(feature = "router")]
+/// Re-export for building HTTP Basic unauthorized challenge responses.
 pub use basic::unauthorized_response;
-/// Re-exports for basic and bearer auth helper types.
+/// Re-exports for HTTP Basic auth helper types and parsers.
 pub use basic::{BasicAuth, BasicAuthError, extract_basic_auth, parse_basic_auth};
+/// Re-exports for HTTP Bearer auth helper types.
 pub use bearer::{BearerAuth, BearerHeader};
 
 mod credentials;

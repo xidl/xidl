@@ -1,10 +1,10 @@
 use super::{
-    Reader, StreamException,
+    Reader,
     decoder::{SseDecodeState, StreamAction},
 };
 use crate::{
     Error,
-    stream::{StreamError, StreamFailure},
+    stream::{StreamError, StreamException, StreamFailure},
 };
 use futures_util::{StreamExt, TryStreamExt};
 use reqwest::Request;

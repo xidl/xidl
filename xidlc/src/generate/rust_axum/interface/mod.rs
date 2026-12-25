@@ -15,6 +15,9 @@ use crate::generate::rust_axum::transport::TypeRegistry;
 use crate::generate::rust_axum::{RustAxumRenderOutput, RustAxumRenderer};
 use xidl_parser::hir;
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) use interface_model::{
     ApiKeyContext, CorsLayerContext, DeprecatedContext, ExceptionMemberContext, MethodContext,
     ParamContext, ParamSource, RaisesContext, RenderEnv, RepresentationContext,

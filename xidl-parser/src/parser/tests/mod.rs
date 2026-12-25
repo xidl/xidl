@@ -211,8 +211,10 @@ fn parse_hyphenated_builtin_annotations_with_bracketed_raw_arguments() {
     assert_eq!(op.annotations.len(), 1);
     assert!(matches!(
         (&op.annotations[0].name, &op.annotations[0].params),
-        (AnnotationName::Builtin(name), Some(AnnotationParams::Raw(raw)))
-            if name == "oauth2" && raw == r#"scopes = ["read"]"#
+        (AnnotationName::ScopedName(name), Some(AnnotationParams::Raw(raw)))
+            if name.scoped_name.is_none()
+                && name.identifier.0 == "oauth2"
+                && raw == r#"scopes = ["read"]"#
     ));
 }
 
@@ -250,4 +252,28 @@ fn parse_try_construct_fail_action() {
             value: Some(TryConstructFailAction::Discard)
         })
     ));
+}
+
+#[test]
+fn syntax_pass_reports_sorted_deduped_syntax_errors() {
+    use crate::diagnostic::{DiagnosticCode, Severity};
+    use crate::parser::SyntaxPass;
+
+    let valid = "struct Item { string id; };";
+    assert!(SyntaxPass::check_source(valid).unwrap().is_empty());
+
+    let broken = "struct First { string id };\nstruct Second { long count };";
+    let diagnostics = SyntaxPass::check_source(broken).unwrap();
+    assert!(diagnostics.len() >= 2, "{diagnostics:?}");
+    assert!(diagnostics.iter().all(|item| {
+        item.code == DiagnosticCode::SyntaxError
+            && item.severity == Severity::Error
+            && item.has_span()
+    }));
+    assert!(
+        diagnostics.windows(2).all(|pair| {
+            (pair[0].span.start, pair[0].span.end) < (pair[1].span.start, pair[1].span.end)
+        }),
+        "diagnostics must be strictly sorted and deduplicated by span: {diagnostics:?}"
+    );
 }

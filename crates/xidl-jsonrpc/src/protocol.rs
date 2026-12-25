@@ -1,25 +1,11 @@
-#[cfg(feature = "tokio")]
 use crate::{Error, ErrorCode};
-#[cfg(feature = "tokio")]
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "tokio")]
 use serde_json::Value;
 
 /// JSON-RPC protocol version emitted by this crate.
-#[cfg(feature = "tokio")]
 pub(crate) const JSONRPC_VERSION: &str = "2.0";
 
-/// Payload representation used by message-oriented transports.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FrameKind {
-    /// UTF-8 text, used by JSON transports.
-    Text,
-    /// Opaque bytes, used by MessagePack transports.
-    Binary,
-}
-
 /// A JSON-RPC request ready to be serialized onto a transport.
-#[cfg(feature = "tokio")]
 #[derive(Serialize)]
 pub(crate) struct RpcRequest<'a, P> {
     pub(crate) jsonrpc: &'static str,
@@ -28,8 +14,15 @@ pub(crate) struct RpcRequest<'a, P> {
     pub(crate) params: P,
 }
 
+/// A JSON-RPC notification without a request identifier.
+#[derive(Serialize)]
+pub(crate) struct RpcNotification<'a, P> {
+    pub(crate) jsonrpc: &'static str,
+    pub(crate) method: &'a str,
+    pub(crate) params: P,
+}
+
 /// A JSON-RPC response as received from a peer.
-#[cfg(feature = "tokio")]
 #[derive(Serialize, Deserialize)]
 pub(crate) struct RpcResponse {
     pub(crate) jsonrpc: Option<String>,
@@ -42,7 +35,6 @@ pub(crate) struct RpcResponse {
 }
 
 /// Deserializes a present JSON value, preserving an explicit `null`.
-#[cfg(feature = "tokio")]
 fn deserialize_present_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -50,7 +42,6 @@ where
     Value::deserialize(deserializer).map(Some)
 }
 
-#[cfg(feature = "tokio")]
 impl RpcResponse {
     /// Verifies JSON-RPC 2.0 version and result/error exclusivity.
     pub(crate) fn validate(&self) -> Result<(), Error> {
@@ -80,7 +71,6 @@ impl RpcResponse {
 }
 
 /// A JSON-RPC error object carried by a response.
-#[cfg(feature = "tokio")]
 #[derive(Serialize, Deserialize)]
 pub(crate) struct RpcError {
     pub(crate) code: i64,

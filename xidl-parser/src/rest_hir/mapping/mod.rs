@@ -1,7 +1,6 @@
-use super::semantics::{HttpStreamConfig, HttpStreamKind};
-use super::validate::{HttpParamDirection, param_direction};
+use super::semantics::{HttpStreamConfig, HttpStreamKind, StatusSite};
 use super::*;
-use crate::hir;
+use crate::hir::{self, ParamAttribute, ParamDirection};
 
 mod response;
 #[cfg(test)]
@@ -21,10 +20,10 @@ pub fn build_operation_signature(op: &hir::OpDcl) -> Result<HttpOperationSignatu
     let sig_params = params
         .iter()
         .map(|param| {
-            let direction = match param_direction(param.attr.as_ref()) {
-                HttpParamDirection::In => HttpSignatureParamDirection::In,
-                HttpParamDirection::Out => HttpSignatureParamDirection::Out,
-                HttpParamDirection::InOut => HttpSignatureParamDirection::InOut,
+            let direction = match ParamAttribute::direction(param.attr.as_ref()) {
+                ParamDirection::In => HttpSignatureParamDirection::In,
+                ParamDirection::Out => HttpSignatureParamDirection::Out,
+                ParamDirection::InOut => HttpSignatureParamDirection::InOut,
             };
 
             let deprecated = super::semantics::deprecated_info(&param.annotations)
@@ -120,9 +119,7 @@ impl HttpMappingInput<'_> {
         op: &hir::OpDcl,
         upgrade: bool,
     ) -> RestHirResult<HttpOperationHttpMapping> {
-        let Some(status) =
-            crate::http_annotations::StatusSite::Operation.read(&op.annotations, &op.ident)?
-        else {
+        let Some(status) = StatusSite::Operation.read(&op.annotations, &op.ident)? else {
             return Ok(self.build(None));
         };
         let ident = &op.ident;
@@ -252,15 +249,15 @@ fn build_request_mapping(
             HttpRequestBodyShape::Stream {
                 codec: HttpStreamPayloadCodec::Bytes,
                 ..
-            } => "application/octet-stream",
+            } => xidl_http::MIME_OCTET_STREAM,
             HttpRequestBodyShape::Stream {
                 codec: HttpStreamPayloadCodec::Ndjson,
                 ..
-            } => "application/x-ndjson",
+            } => xidl_http::MIME_NDJSON,
             HttpRequestBodyShape::Stream {
                 codec: HttpStreamPayloadCodec::Sse,
                 ..
-            } => "text/event-stream",
+            } => xidl_http::MIME_EVENT_STREAM,
             _ => unreachable!(),
         };
         (Some(ct.to_string()), map_body_codec(ct))
@@ -271,15 +268,15 @@ fn build_request_mapping(
         // A lone `sequence<octet>` body travels as raw bytes; senders may
         // still declare the payload's media type explicitly.
         (
-            Some("application/octet-stream".to_string()),
-            map_body_codec("application/octet-stream"),
+            Some(xidl_http::MIME_OCTET_STREAM.to_string()),
+            map_body_codec(xidl_http::MIME_OCTET_STREAM),
         )
     } else {
         let ct = content_type.map(|s| s.to_string()).unwrap_or_else(|| {
             if is_composite_request_body(&body_shape) {
-                "application/json".to_string()
+                xidl_http::MIME_JSON.to_string()
             } else {
-                "text/plain".to_string()
+                xidl_http::MIME_TEXT_PLAIN.to_string()
             }
         });
         (Some(ct.clone()), map_body_codec(&ct))

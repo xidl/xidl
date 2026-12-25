@@ -33,6 +33,12 @@ pub fn has_optional_annotation(annotations: &[Annotation]) -> bool {
 }
 
 impl Annotation {
+    /// Returns `true` when this annotation is an unqualified match for `expected`.
+    pub fn is_unqualified(&self, expected: &str) -> bool {
+        !matches!(self, Self::ScopedName { name, .. } if name.is_root || name.name.len() != 1)
+            && annotation_name(self).is_some_and(|name| name.eq_ignore_ascii_case(expected))
+    }
+
     /// Reads compiler-collected triple-slash documentation, preserving Markdown line breaks.
     pub fn documentation(annotations: &[Self]) -> Option<String> {
         let Self::Builtin { params: Some(AnnotationParams::Raw(raw)), .. } =

@@ -1,12 +1,37 @@
+use super::{DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, ServerSession, SessionLimits};
+use crate::codec::Codec;
 use crate::stream::ReaderWriter;
 use crate::{Error, Handler};
 use serde_json::{Value, json};
+use std::sync::Arc;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::Semaphore;
 
 mod batch;
 mod handlers;
 mod run;
 
 const MAX_FRAME_LEN: usize = 4 * 1024 * 1024;
+
+struct SessionFixture;
+
+impl SessionFixture {
+    fn json<RW, H>(stream: RW, handler: H) -> ServerSession<RW, H>
+    where
+        H: Handler + 'static,
+        RW: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        ServerSession::with_limits(
+            stream,
+            handler,
+            Codec::Json,
+            SessionLimits::new(
+                Arc::new(Semaphore::new(256)),
+                DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
+            ),
+        )
+    }
+}
 
 struct SessionHandler;
 
@@ -46,27 +71,5 @@ impl tokio::io::AsyncRead for ErrorReader {
             std::io::ErrorKind::BrokenPipe,
             "read failure",
         )))
-    }
-}
-
-impl tokio::io::AsyncWrite for ErrorReader {
-    fn poll_write(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-        _buf: &[u8],
-    ) -> std::task::Poll<Result<usize, std::io::Error>> {
-        std::task::Poll::Ready(Ok(0))
-    }
-    fn poll_flush(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Result<(), std::io::Error>> {
-        std::task::Poll::Ready(Ok(()))
-    }
-    fn poll_shutdown(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Result<(), std::io::Error>> {
-        std::task::Poll::Ready(Ok(()))
     }
 }

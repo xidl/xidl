@@ -2,7 +2,7 @@ use super::error::ImportError;
 use super::path::{ImportPath, UnitPath};
 use super::refs::PreparedSource;
 use super::scan::{DeclaredImports, ImportDecl};
-use super::spec::{ImportSpec, Unit, UnitParts};
+use super::spec::{ImportSpec, ImportSpecParts, Unit, UnitParts};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -204,13 +204,13 @@ impl<'a> UnitBuilder<'a> {
             UnitPath::Direct(_) => UnitPath::Direct(unit_path),
             UnitPath::Manifest(_) => UnitPath::manifest(Path::new(&unit_path)),
         };
-        Ok(ImportSpec::new(
+        Ok(ImportSpec::new(ImportSpecParts {
             prefix,
-            path.version().map(str::to_string),
-            raw.to_string(),
+            version: path.version().map(str::to_string),
+            path: raw.to_string(),
             file,
             unit_path,
-        ))
+        }))
     }
 
     /// Turns an import target into the IDL file it names.

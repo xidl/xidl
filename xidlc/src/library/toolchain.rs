@@ -1,5 +1,6 @@
 use super::command::{CommandRunner, argument};
 use super::error::LibraryError;
+use super::github::{DEFAULT_GITHUB_API_URL, DEFAULT_GITHUB_BASE_URL, GithubReleases};
 use semver::{Version, VersionReq};
 use std::path::{Path, PathBuf};
 
@@ -142,8 +143,7 @@ pub fn target_triple() -> Result<&'static str, LibraryError> {
 /// Reads `xidlc` release binaries from GitHub release assets.
 pub struct GithubReleaseSource {
     repository: String,
-    base_url: String,
-    api_url: String,
+    releases: GithubReleases,
 }
 
 impl GithubReleaseSource {
@@ -151,8 +151,8 @@ impl GithubReleaseSource {
     pub fn new() -> Self {
         Self::with_endpoints(
             RELEASE_REPOSITORY.to_string(),
-            "https://github.com".to_string(),
-            "https://api.github.com".to_string(),
+            DEFAULT_GITHUB_BASE_URL.to_string(),
+            DEFAULT_GITHUB_API_URL.to_string(),
         )
     }
 
@@ -160,16 +160,16 @@ impl GithubReleaseSource {
     pub fn with_endpoints(repository: String, base_url: String, api_url: String) -> Self {
         Self {
             repository,
-            base_url,
-            api_url,
+            releases: GithubReleases::with_endpoints(base_url, api_url),
         }
     }
 
     /// URL of the release asset carrying the binary for this platform.
     fn asset_url(&self, version: &Version, triple: &str) -> String {
-        format!(
-            "{}/{}/releases/download/v{version}/xidlc-{triple}.tar.gz",
-            self.base_url, self.repository
+        self.releases.asset_url(
+            &self.repository,
+            &format!("v{version}"),
+            &format!("xidlc-{triple}.tar.gz"),
         )
     }
 }
@@ -180,41 +180,18 @@ impl Default for GithubReleaseSource {
     }
 }
 
-/// The only part of a release payload this source reads.
-#[derive(serde::Deserialize)]
-struct ReleasePayload {
-    tag_name: String,
-}
-
 impl ToolchainSource for GithubReleaseSource {
     fn latest_matching(&self, requirement: &VersionReq) -> Result<Version, LibraryError> {
-        let url = format!(
-            "{}/repos/{}/releases?per_page=100",
-            self.api_url, self.repository
-        );
-        let body = CommandRunner::output(
-            "curl",
-            &[
-                "-fsSL".to_string(),
-                "-H".to_string(),
-                "Accept: application/vnd.github+json".to_string(),
-                url,
-            ],
-        )
-        .map_err(|err| LibraryError::Toolchain {
-            requirement: requirement.to_string(),
-            reason: format!("cannot list releases: {err}"),
-        })?;
-
-        let payload: Vec<ReleasePayload> =
-            serde_json::from_str(&body).map_err(|err| LibraryError::Toolchain {
+        let tags = self
+            .releases
+            .release_tags(&self.repository)
+            .map_err(|err| LibraryError::Toolchain {
                 requirement: requirement.to_string(),
-                reason: format!("cannot read the release listing: {err}"),
+                reason: err.to_string(),
             })?;
 
-        payload
-            .iter()
-            .filter_map(|release| Version::parse(release.tag_name.trim_start_matches('v')).ok())
+        tags.iter()
+            .filter_map(|tag| Version::parse(tag.trim_start_matches('v')).ok())
             .filter(|version| requirement.matches(version))
             .max()
             .ok_or_else(|| LibraryError::Toolchain {
@@ -231,16 +208,8 @@ impl ToolchainSource for GithubReleaseSource {
         })?;
 
         let archive = directory.join("xidlc.tar.gz");
-        let archive_arg = argument(&archive);
-        CommandRunner::run(
-            "curl",
-            &[
-                "-fsSL".to_string(),
-                "-o".to_string(),
-                archive_arg,
-                self.asset_url(version, triple),
-            ],
-        )?;
+        self.releases
+            .download_to_file(&self.asset_url(version, triple), &archive)?;
         CommandRunner::run(
             "tar",
             &[

@@ -34,12 +34,13 @@ fn lookup_matches_canonical_case_and_hyphenated_spellings() {
 #[test]
 fn http_predicate_covers_transport_annotations_without_a_parallel_name_list() {
     for name in [
+        "http",
+        "webhooks",
         "get",
         "path",
         "body",
         "http_basic",
         "request",
-        "server_stream",
         "stream_codec",
         "upgrade",
         "cors",
@@ -47,8 +48,18 @@ fn http_predicate_covers_transport_annotations_without_a_parallel_name_list() {
         let kind = AnnotationKind::from_name(name).expect("known HTTP annotation");
         assert!(kind.is_http(), "{name}");
     }
+    for name in ["server_stream", "client_stream", "bidi_stream"] {
+        let kind = AnnotationKind::from_name(name).expect("known stream annotation");
+        assert!(kind.is_stream(), "{name}");
+        assert!(
+            !kind.is_http(),
+            "{name} must not be classified as HTTP-only"
+        );
+    }
+    assert!(!AnnotationKind::Flatten.is_http());
     assert!(!AnnotationKind::Optional.is_http());
     assert!(!AnnotationKind::Deprecated.is_http());
+    assert!(!AnnotationKind::Get.is_stream());
 }
 
 #[test]
@@ -130,4 +141,47 @@ fn argument_shapes_and_lifecycle_kinds_remain_typed() {
         lifecycle_names,
         BTreeSet::from(["added", "removed", "version"])
     );
+}
+
+#[test]
+fn deprecated_timestamp_returns_typed_errors() {
+    use super::DeprecatedTimestamp;
+    use super::deprecated::DeprecatedTimestampError;
+
+    assert_eq!(
+        DeprecatedTimestamp::normalize("2026-01-02", false).as_deref(),
+        Ok("2026-01-02T00:00:00Z")
+    );
+    assert_eq!(
+        DeprecatedTimestamp::normalize("2026-01-02", true).as_deref(),
+        Ok("2026-01-02T23:59:59Z")
+    );
+    let err = DeprecatedTimestamp::normalize("not-a-date", false).unwrap_err();
+    assert_eq!(
+        err,
+        DeprecatedTimestampError::InvalidLiteral {
+            value: "not-a-date".to_string()
+        }
+    );
+    assert!(err.to_string().contains("invalid @deprecated timestamp"));
+
+    let bad_since = DeprecatedTimestamp::validate_range("bad", "2026-01-02T00:00:00Z").unwrap_err();
+    assert!(matches!(
+        bad_since,
+        DeprecatedTimestampError::InvalidSince { .. }
+    ));
+    assert!(bad_since.to_string().contains("invalid @deprecated(since)"));
+
+    let bad_after = DeprecatedTimestamp::validate_range("2026-01-02T00:00:00Z", "bad").unwrap_err();
+    assert!(matches!(
+        bad_after,
+        DeprecatedTimestampError::InvalidAfter { .. }
+    ));
+    assert!(bad_after.to_string().contains("invalid @deprecated(after)"));
+
+    let inverted =
+        DeprecatedTimestamp::validate_range("2026-02-01T00:00:00Z", "2026-01-01T00:00:00Z")
+            .unwrap_err();
+    assert_eq!(inverted, DeprecatedTimestampError::InvalidRange);
+    assert!(inverted.to_string().contains("requires since <= after"));
 }

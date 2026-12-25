@@ -16,10 +16,10 @@ pub struct AnnotationDcl {
     pub body: Vec<AnnotationBody>,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationDcl {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for AnnotationDcl {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         if node.kind_id() != xidl_parser_derive::node_id!("annotation_dcl") {
             return Err(crate::error::ParseError::UnexpectedNode(format!(
@@ -82,10 +82,10 @@ pub struct AnnotationMember {
     pub default: Option<ConstExpr>,
 }
 
-impl<'a> crate::parser::FromTreeSitter<'a> for AnnotationMember {
+impl<'a> crate::typed_ast::FromTreeSitter<'a> for AnnotationMember {
     fn from_node(
         node: tree_sitter::Node<'a>,
-        ctx: &mut crate::parser::ParseContext<'a>,
+        ctx: &mut crate::typed_ast::ParseContext<'a>,
     ) -> crate::error::ParserResult<Self> {
         if node.kind_id() != xidl_parser_derive::node_id!("annotation_member") {
             return Err(crate::error::ParseError::UnexpectedNode(format!(

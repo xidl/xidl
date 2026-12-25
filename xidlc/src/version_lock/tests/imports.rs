@@ -36,7 +36,7 @@ fn lock_follows_transitive_declarations_only_for_versions_that_reach_them() {
     let fingerprint = || {
         VersionLock::from_file(&contract)
             .unwrap()
-            .document(|_| false)
+            .document(|_| None)
             .unwrap()
     };
     let first = fingerprint();
@@ -83,7 +83,7 @@ fn interface_exports_resolve_names_in_their_own_scope() {
     let fingerprint = || {
         VersionLock::from_file(&contract)
             .unwrap()
-            .document(|_| false)
+            .document(|_| None)
             .unwrap()
     };
     std::fs::write(&shared, source).unwrap();
@@ -250,7 +250,7 @@ fn shared_import_pruning_keeps_exact_nested_declarations() {
     let fingerprint = || {
         VersionLock::from_file(&contract)
             .unwrap()
-            .document(|_| false)
+            .document(|_| None)
             .unwrap()
     };
     let original = fingerprint();
