@@ -23,7 +23,7 @@ impl Cli {
                 Ok(())
             }
             Command::Version(args) => args.execute(),
-            Command::Fmt(args) => Ok(args.execute()?),
+            Command::Fmt(args) => args.execute(),
             Command::Import(args) => {
                 let out_dir = PathBuf::from(&args.out_dir);
                 if !out_dir.exists() {
