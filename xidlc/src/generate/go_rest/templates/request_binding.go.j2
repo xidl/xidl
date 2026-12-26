@@ -12,7 +12,19 @@
     {%- if method.cookie_bindings %}
         {{ method.cookie_bindings | indent(1, true) }}
     {%- endif %}
-    {%- if method.request_body_struct %}
+    {%- if method.is_multipart_body %}
+        multipartForm, err := xidlgohttp.GinParseMultipart(c)
+        if err != nil {
+            xidlgohttp.GinWriteJSONError(c, http.StatusBadRequest, http.StatusBadRequest, err.Error())
+            return
+        }
+        {%- for param in method.body_params %}
+            if err := multipartForm.{% if param.multipart_kind == "binary" %}{% if param.optional %}OptionalBinary{% else %}Binary{% endif %}{% elif param.multipart_kind == "binary_list" %}{% if param.optional %}OptionalBinaryList{% else %}BinaryList{% endif %}{% elif param.multipart_kind == "text" %}{% if param.optional %}OptionalText{% else %}Text{% endif %}{% elif param.multipart_kind == "text_list" %}{% if param.optional %}OptionalTextList{% else %}TextList{% endif %}{% else %}{% if param.optional %}OptionalJSON{% else %}JSON{% endif %}{% endif %}({{ param.wire_name | tojson }}, &req.{{ param.field_name }}); err != nil {
+                xidlgohttp.GinWriteJSONError(c, http.StatusBadRequest, http.StatusBadRequest, err.Error())
+                return
+            }
+        {%- endfor %}
+    {%- elif method.request_body_struct %}
         body := {{ method.request_body_struct }}{}
         if err := xidlgohttp.GinDecodeBody(c, "{{ method.request_content_type }}", &body); err != nil {
             xidlgohttp.GinWriteJSONError(c, http.StatusBadRequest, http.StatusBadRequest, err.Error())

@@ -8,8 +8,8 @@ use crate::generate::typescript::definition::names::{ts_ident, ts_prop_name};
 use crate::generate::utils::stream::{RestStreamSupport, validate_rest_stream_target};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::{
-    HttpInputBinding, HttpOperation, HttpOutputBinding, HttpOutputSource, HttpRequestBodyShape,
-    HttpResponseBodyShape,
+    HttpInputBinding, HttpMultipartPartKind, HttpOperation, HttpOutputBinding, HttpOutputSource,
+    HttpRequestBodyShape, HttpResponseBodyShape,
     semantics::{HttpSecurityRequirement, HttpStreamKind},
 };
 
@@ -37,6 +37,17 @@ pub(super) fn text_inputs(op: &HttpOperation) -> std::collections::BTreeMap<&str
     if form_body {
         if let HttpRequestBodyShape::Object { fields } = &op.http.request.body.shape {
             for field in fields {
+                inputs.insert(field.source_param.as_str(), &field.ty);
+            }
+        }
+    } else if op.http.request.body.is_multipart()
+        && let HttpRequestBodyShape::Object { fields } = &op.http.request.body.shape
+    {
+        for field in fields {
+            if matches!(
+                field.resolved_multipart_kind(),
+                HttpMultipartPartKind::Text | HttpMultipartPartKind::TextList
+            ) {
                 inputs.insert(field.source_param.as_str(), &field.ty);
             }
         }
@@ -102,9 +113,30 @@ pub(super) fn build_client_params(
             )
         })
         .map(|p| {
-            let byte_body = op.http.request.body.shape.byte_parameter() == Some(p.name.as_str());
+            let multipart_kind = op
+                .http
+                .request
+                .body
+                .is_multipart()
+                .then(|| {
+                    if let HttpRequestBodyShape::Object { fields } = &op.http.request.body.shape {
+                        fields
+                            .iter()
+                            .find(|field| field.source_param == p.name)
+                            .map(|field| field.resolved_multipart_kind())
+                    } else {
+                        None
+                    }
+                })
+                .flatten();
+            let byte_body = op.http.request.body.shape.byte_parameter() == Some(p.name.as_str())
+                || multipart_kind == Some(HttpMultipartPartKind::Binary);
             let base = if byte_body {
                 RestTsType::base(TsType::Primitive("Uint8Array".to_string()))
+            } else if multipart_kind == Some(HttpMultipartPartKind::BinaryList) {
+                RestTsType::base(TsType::Sequence(Box::new(TsType::Primitive(
+                    "Uint8Array".to_string(),
+                ))))
             } else {
                 RestTsType::from_type_spec(&p.ty, module_path)
             };

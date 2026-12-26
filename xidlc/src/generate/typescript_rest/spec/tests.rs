@@ -85,3 +85,90 @@ fn renders_unversioned_websocket_helpers_via_templates() {
         output.server
     );
 }
+
+#[test]
+fn renders_multipart_upload_client_server_and_schemas() {
+    let typed = xidl_parser::parser::parser_text(
+        r#"
+        struct Meta { string author; };
+        typedef sequence<octet, 16> SmallFile;
+        typedef sequence<SmallFile, 4> FileBatch;
+        interface Uploads {
+            @post(path = "/v1/files")
+            @request("multipart")
+            string upload(
+                string title,
+                @rename("file") SmallFile content,
+                FileBatch attachments,
+                @optional Meta metadata
+            );
+        };
+        "#,
+    )
+    .expect("parse multipart idl");
+    let spec = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower hir");
+    let rest_hir = xidl_parser::rest_hir::project(&spec).expect("project rest hir");
+    let mut renderer = super::TypescriptRestRenderer::new().expect("renderer");
+    renderer.extend(&std::collections::HashMap::new());
+    let output = super::render_spec(&spec, "uploads", &renderer, &rest_hir).expect("render spec");
+    let output = format_output(output).expect("format output");
+
+    let dense_zod: String = output
+        .zod
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+    let compact_server = output
+        .server
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let compact_client = output
+        .client
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    assert!(
+        output.types.contains("content: Uint8Array;"),
+        "types must use Uint8Array for typedef binary multipart part:\n{}",
+        output.types
+    );
+    assert!(
+        output.types.contains("attachments: Array<Uint8Array>;"),
+        "types must use Array<Uint8Array> for typedef binary list multipart part:\n{}",
+        output.types
+    );
+    assert!(
+        dense_zod.contains("content:z.instanceof(Uint8Array).refine(")
+            && dense_zod.contains("attachments:z.array(z.instanceof(Uint8Array).refine(")
+            && output.zod.contains("value.byteLength <= 16")
+            && output.zod.contains(".max(4)"),
+        "zod must validate bounded Uint8Array and bounded binary list parts:\n{}",
+        output.zod
+    );
+    assert!(
+        output.client.contains("encodeMultipartBody")
+            && compact_client.contains("wireName: 'file', key: 'content', partKind: 'binary'")
+            && compact_client.contains(
+                "wireName: 'metadata', key: 'metadata', partKind: 'json', optional: true"
+            ),
+        "client must import and call encodeMultipartBody with exact field metadata:\n{}",
+        output.client
+    );
+    assert!(
+        !output.client.contains("'Content-Type'") && !output.client.contains("\"Content-Type\""),
+        "multipart client must let Fetch set boundary Content-Type header:\n{}",
+        output.client
+    );
+    assert!(
+        compact_server.contains("wireName: 'file', key: 'content', partKind: 'binary'")
+            && compact_server
+                .contains("wireName: 'attachments', key: 'attachments', partKind: 'binary_list'")
+            && compact_server.contains(
+                "wireName: 'metadata', key: 'metadata', partKind: 'json', optional: true"
+            ),
+        "server operation descriptor must declare paired multipart field metadata:\n{}",
+        output.server
+    );
+}

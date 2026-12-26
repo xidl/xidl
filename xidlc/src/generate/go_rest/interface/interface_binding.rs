@@ -33,6 +33,7 @@ pub(super) fn render_client_build_request(
             request_body_direct_field: method.request_body_direct_field.as_deref(),
             request_body_direct_ty: method.request_body_direct_ty.as_deref(),
             request_content_type: &method.request_content_type,
+            is_multipart_body: method.is_multipart_body,
             response_content_type: &method.response_content_type,
             body_params: template_params(&method.body_params),
             has_query_params: !method.query_params.is_empty(),
@@ -119,6 +120,7 @@ pub(super) fn render_request_binding(
             request_body_direct_field: method.request_body_direct_field.as_deref(),
             request_body_direct_ty: method.request_body_direct_ty.as_deref(),
             request_content_type: &method.request_content_type,
+            is_multipart_body: method.is_multipart_body,
             body_params: template_params(&method.body_params),
             path_bindings,
             query_bindings,
@@ -179,6 +181,8 @@ fn template_params(params: &[ParamMeta]) -> Vec<MethodTemplateParam> {
         .map(|param| MethodTemplateParam {
             field_name: param.field_name.clone(),
             wire_name: param.wire_name.clone(),
+            optional: param.optional,
+            multipart_kind: param.multipart_kind,
         })
         .collect()
 }

@@ -18,6 +18,8 @@ pub(crate) struct MethodFlags {
     pub(crate) has_representations: bool,
     /// The request body is transferred as raw bytes.
     pub(crate) is_binary_body: bool,
+    /// The request body is transferred as `multipart/form-data`.
+    pub(crate) is_multipart_body: bool,
     /// The operation requires client-side auth injection.
     pub(crate) has_auth_requirements: bool,
     /// Trait method return category.
@@ -45,6 +47,14 @@ impl MethodFlags {
         let is_streaming_or_upgrade = is_streaming || method.is_upgrade;
         let is_binary_body = method.request_content_type.starts_with("application/")
             && method.request_content_type.ends_with("/octet-stream");
+        let is_multipart_body = method
+            .request_content_type
+            .split(';')
+            .next()
+            .is_some_and(|ct| {
+                ct.trim()
+                    .eq_ignore_ascii_case(xidl_parser::rest_hir::MIME_MULTIPART_FORM_DATA)
+            });
         let response_body_count =
             method.response_body_params.len() + usize::from(!method.return_is_unit);
         Self {
@@ -56,6 +66,7 @@ impl MethodFlags {
                 || !method.response_cookie_params.is_empty(),
             has_representations: !method.representations.is_empty(),
             is_binary_body,
+            is_multipart_body,
             has_auth_requirements: (method.auth_source_interface || method.auth_source_method)
                 && (method.has_basic_auth
                     || method.has_bearer_auth
@@ -63,7 +74,11 @@ impl MethodFlags {
             trait_return_kind: Self::trait_return_kind(method),
             client_return_kind: Self::client_return_kind(method),
             response_render_kind: Self::response_render_kind(method),
-            client_request_kind: Self::client_request_kind(method, is_binary_body),
+            client_request_kind: Self::client_request_kind(
+                method,
+                is_binary_body,
+                is_multipart_body,
+            ),
             client_response_kind: Self::client_response_kind(method),
             handler_uses_path: !method.path_params.is_empty() && is_streaming_or_upgrade,
             handler_uses_query: !method.query_params.is_empty() && is_streaming_or_upgrade,
@@ -127,11 +142,17 @@ impl MethodFlags {
         }
     }
 
-    fn client_request_kind(method: &MethodContext, is_binary_body: bool) -> &'static str {
+    fn client_request_kind(
+        method: &MethodContext,
+        is_binary_body: bool,
+        is_multipart_body: bool,
+    ) -> &'static str {
         if method.is_bidi_stream {
             "bidi"
         } else if method.is_client_stream {
             "client_stream"
+        } else if !method.body_params.is_empty() && is_multipart_body {
+            "multipart_body"
         } else if !method.body_params.is_empty() && is_binary_body {
             "binary_body"
         } else if !method.body_params.is_empty() {

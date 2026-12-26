@@ -23,7 +23,7 @@ export const {{ service_name }}Operations = {
                 body: {
                     kind: "{% if method.is_client_stream %}stream{% elif method.body_entries | length > 0 %}value{% else %}none{% endif %}",
                     contentType: "{{ method.request_content_type }}",
-                    fields: [{% for entry in method.body_entries %}{ wireName: "{{ entry.raw_name }}", key: "{{ entry.key_name }}" }{% if not loop.last %}, {% endif %}{% endfor %}],
+                    fields: [{% for entry in method.body_entries %}{ wireName: "{{ entry.raw_name }}", key: "{{ entry.key_name }}"{% if entry.part_kind %}, partKind: "{{ entry.part_kind }}"{% endif %}{% if entry.part_kind and entry.optional %}, optional: true{% endif %} }{% if not loop.last %}, {% endif %}{% endfor %}],
                     {% if method.body_single_key %}singleKey: "{{ method.body_single_key }}",
                     {% endif %}{% if method.body_schema_ref %}schema: ifaceSchemas.{{ method.body_schema_ref }}Schema,{% endif %}
             },

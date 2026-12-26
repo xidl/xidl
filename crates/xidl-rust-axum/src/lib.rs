@@ -44,6 +44,8 @@ pub use request::Request;
 
 /// HTTP content negotiation and serde-related helpers.
 pub mod http;
+/// Multipart form-data encoding and extraction helpers.
+pub mod multipart;
 mod serde_factory;
 /// MIME-aware serialization and deserialization helpers.
 pub use serde_factory::{DeserializeFactory, SerializeFactory};

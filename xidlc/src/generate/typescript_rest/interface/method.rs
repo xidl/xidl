@@ -7,6 +7,7 @@ use super::helpers::{
     build_response_value_params, build_server_stream_ty, build_value_params, only_direct_return,
     security_contexts, validate_stream_support,
 };
+use super::multipart::MultipartFieldIndex;
 use crate::error::IdlcResult;
 use crate::generate::typescript::definition::annotations::DeprecatedJsDoc;
 use crate::generate::typescript::definition::contexts::TsType;
@@ -50,6 +51,7 @@ impl MethodModel {
         // A lone `sequence<octet>` body is raw bytes: it carries no schema and
         // surfaces to clients as `Uint8Array`.
         let byte_body_param = op.http.request.body.shape.byte_parameter();
+        let multipart_fields = MultipartFieldIndex::from_operation(op);
 
         let text_inputs = super::helpers::text_inputs(op);
         let request_fields = op
@@ -67,25 +69,19 @@ impl MethodModel {
                 prop: ts_prop_name(&p.name),
                 // The iface file is separate from the model file, so model types are
                 // referenced through the `types` namespace import.
-                ty: if byte_body_param == Some(p.name.as_str()) {
-                    TsType::Primitive("Uint8Array".into())
-                } else {
-                    RestNames::client_ts_type(&p.ty, module_path)
-                },
-                schema: if byte_body_param == Some(p.name.as_str()) {
-                    RestZodSchema::byte_buffer(match text_aliases.expand(&p.ty, module_path) {
-                        hir::TypeSpec::SequenceType(sequence) => sequence
-                            .len
-                            .as_ref()
-                            .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
-                        _ => None,
-                    })
-                } else if let Some(ty) = text_inputs.get(p.name.as_str()) {
-                    let ty = text_aliases.expand(ty, module_path);
-                    RestZodSchema::coerced(&ty, module_path, "models")
-                } else {
-                    RestZodSchema::strict(&p.ty, module_path, "models")
-                },
+                ty: multipart_fields
+                    .field_ts_type(&p.name, byte_body_param)
+                    .unwrap_or_else(|| RestNames::client_ts_type(&p.ty, module_path)),
+                schema: multipart_fields
+                    .field_zod_schema(&p.name, &p.ty, byte_body_param, (text_aliases, module_path))
+                    .unwrap_or_else(|| {
+                        if let Some(ty) = text_inputs.get(p.name.as_str()) {
+                            let ty = text_aliases.expand(ty, module_path);
+                            RestZodSchema::coerced(&ty, module_path, "models")
+                        } else {
+                            RestZodSchema::strict(&p.ty, module_path, "models")
+                        }
+                    }),
                 optional: p.is_optional,
                 doc: js_doc_lines(p.doc.as_deref())
                     .into_iter()
@@ -169,9 +165,12 @@ impl MethodModel {
                 raw_name: p.name.clone(),
                 key_name: p.name.clone(),
                 access: ts_ident(&p.name),
+                part_kind: None,
+                optional: p.is_optional,
             })
             .collect();
 
+        let is_multipart = op.http.request.body.is_multipart();
         let (body_entries, body_single) = match &op.http.request.body.shape {
             HttpRequestBodyShape::Empty => (Vec::new(), None),
             HttpRequestBodyShape::SingleValue { source_param, .. } => {
@@ -179,6 +178,8 @@ impl MethodModel {
                     raw_name: source_param.clone(),
                     key_name: source_param.clone(),
                     access: ts_ident(source_param),
+                    part_kind: None,
+                    optional: false,
                 }];
                 // One body parameter is the request body as-is, flatten or
                 // not; text and byte bodies always travel as the raw value.
@@ -192,6 +193,8 @@ impl MethodModel {
                         raw_name: f.field_name.clone(),
                         key_name: f.source_param.clone(),
                         access: ts_ident(&f.source_param),
+                        part_kind: is_multipart.then(|| f.resolved_multipart_kind().as_str()),
+                        optional: f.optional,
                     })
                     .collect();
                 (entries, None)
@@ -201,6 +204,8 @@ impl MethodModel {
                     raw_name: source_param.clone(),
                     key_name: source_param.clone(),
                     access: ts_ident(source_param),
+                    part_kind: None,
+                    optional: false,
                 }];
                 (entries, None)
             }
@@ -212,6 +217,8 @@ impl MethodModel {
                 raw_name: "return".to_string(),
                 key_name: "return".to_string(),
                 access: "return".to_string(),
+                part_kind: None,
+                optional: false,
             }],
             HttpResponseBodyShape::SingleValue { source, .. } => {
                 let name = match source {
@@ -222,6 +229,8 @@ impl MethodModel {
                     raw_name: name.clone(),
                     key_name: name.clone(),
                     access: ts_ident(&name),
+                    part_kind: None,
+                    optional: false,
                 }]
             }
             HttpResponseBodyShape::Object { fields } => fields
@@ -235,6 +244,8 @@ impl MethodModel {
                         raw_name: field.field_name.clone(),
                         access: ts_ident(&name),
                         key_name: name,
+                        part_kind: None,
+                        optional: false,
                     }
                 })
                 .collect(),
@@ -250,6 +261,8 @@ impl MethodModel {
                     raw_name: name.clone(),
                     key_name: name.clone(),
                     access: ts_ident(&name),
+                    part_kind: None,
+                    optional: false,
                 }]
             }
         };

@@ -32,6 +32,9 @@ pub(super) struct RequestPayloadEntry {
     pub(super) raw_name: String,
     pub(super) key_name: String,
     pub(super) access: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) part_kind: Option<&'static str>,
+    pub(super) optional: bool,
 }
 
 #[derive(Clone, Serialize)]

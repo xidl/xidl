@@ -2,7 +2,10 @@
 
 use super::{DeclarationKind, TypeDeclarations};
 use crate::hir::{self, VisitScopedNames};
-use crate::rest_hir::{HttpException, HttpInterface, HttpOperation, RestHirResult};
+use crate::rest_hir::{
+    HttpException, HttpInterface, HttpMultipartPartKind, HttpOperation, HttpRequestBodyShape,
+    RestHirResult,
+};
 
 impl TypeDeclarations<'_> {
     pub(in crate::rest_hir) fn normalize(
@@ -47,6 +50,26 @@ impl TypeDeclarations<'_> {
                         binding.source_param
                     )
                 })?;
+        }
+        if request.body.is_multipart()
+            && let HttpRequestBodyShape::Object { fields } = &mut request.body.shape
+        {
+            for field in fields {
+                let expanded =
+                    self.input_type(&field.ty, scope, &mut Vec::new())
+                        .map_err(|error| {
+                            format!(
+                                "HTTP multipart input '{}.{}::{}': {error}",
+                                scope.join("::"),
+                                operation.meta.name,
+                                field.source_param
+                            )
+                        })?;
+                field.multipart_kind =
+                    Some(HttpMultipartPartKind::classify_with(&expanded, &|name| {
+                        self.is_enum(name, scope)
+                    }));
+            }
         }
         Ok(())
     }

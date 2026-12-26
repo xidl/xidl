@@ -25,6 +25,7 @@ enum EnumUse {
 pub(crate) struct SchemaNames {
     local: BTreeSet<String>,
     enums: BTreeMap<String, Cell<EnumUse>>,
+    typedefs: BTreeMap<String, (Vec<String>, hir::TypeSpec)>,
     maps: MapSources,
 }
 
@@ -35,6 +36,7 @@ impl SchemaNames {
         let mut names = Self {
             local: BTreeSet::new(),
             enums: BTreeMap::new(),
+            typedefs: BTreeMap::new(),
             maps,
         };
         names.collect_definitions(&spec.0, &[]);
@@ -72,7 +74,20 @@ impl SchemaNames {
                 }
                 hir::Definition::TypeDcl(hir::TypeDcl::TypedefDcl(alias)) => {
                     for decl in &alias.decl {
-                        self.insert(module_path, declarator_name(decl));
+                        let ident = declarator_name(decl);
+                        self.insert(module_path, ident);
+                        if matches!(decl, hir::Declarator::SimpleDeclarator(_))
+                            && let hir::TypedefType::TypeSpec(spec) = &alias.ty
+                        {
+                            let key = module_path
+                                .iter()
+                                .map(String::as_str)
+                                .chain(std::iter::once(ident))
+                                .collect::<Vec<_>>()
+                                .join("::");
+                            self.typedefs
+                                .insert(key, (module_path.to_vec(), spec.clone()));
+                        }
                     }
                     if let hir::TypedefType::ConstrTypeDcl(constr) = &alias.ty {
                         self.collect_constructed(constr, module_path);
@@ -231,6 +246,37 @@ impl<'a> SchemaScope<'a> {
             None => self.local_reference(&self.resolve(name)?),
         };
         Ok(reference.into())
+    }
+
+    /// Resolves the sequence upper bound for a direct or typedef-aliased sequence type.
+    pub(super) fn sequence_max_items(self, ty: &hir::TypeSpec) -> Option<usize> {
+        let mut current = ty;
+        let mut module_path = self.module_path;
+        let mut visited = BTreeSet::new();
+        loop {
+            match current {
+                hir::TypeSpec::SequenceType(seq) => {
+                    return seq
+                        .len
+                        .as_ref()
+                        .and_then(|len| hir::const_expr_to_i64(&len.0))
+                        .filter(|size| *size >= 0)
+                        .map(|size| size as usize);
+                }
+                hir::TypeSpec::ScopedName(name) => {
+                    let key = resolve_canonical(module_path, name, |candidate| {
+                        self.names.typedefs.contains_key(candidate)
+                    })?;
+                    if !visited.insert(key.clone()) {
+                        return None;
+                    }
+                    let (target_module, target_ty) = self.names.typedefs.get(&key)?;
+                    module_path = target_module.as_slice();
+                    current = target_ty;
+                }
+                _ => return None,
+            }
+        }
     }
 
     fn local_key(self, name: &hir::ScopedName) -> Option<String> {

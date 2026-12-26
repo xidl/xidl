@@ -8,6 +8,7 @@ import {
 } from './scalar.ts';
 import { byteRequestStream, ndjsonRequestStream } from './stream.ts';
 import type {
+  BodyField,
   HttpCodec,
   OperationDescriptor,
   RequestValueBinding,
@@ -73,6 +74,26 @@ export async function decodeOperationRequest<TService>(
       applyBody(
         payload,
         bytes,
+        operation.request.body.fields,
+        operation.request.body.singleKey,
+      );
+    } else if (
+      normalizeMime(operation.request.body.contentType) ===
+      'multipart/form-data'
+    ) {
+      assertRequestContentType(
+        request.headers,
+        operation.request.body.contentType,
+      );
+      const body = await decodeMultipartBody(
+        request,
+        operation.request.body.fields,
+        codecs,
+        operation.request.body.schema,
+      );
+      applyBody(
+        payload,
+        body,
         operation.request.body.fields,
         operation.request.body.singleKey,
       );
@@ -188,6 +209,137 @@ async function decodeRequestBody(
     return request.text();
   }
   throw new RequestFailure(415, `unsupported request content type: ${mime}`);
+}
+
+async function decodeMultipartBody(
+  request: Request,
+  fields: readonly BodyField[],
+  codecs: Record<string, HttpCodec>,
+  schema?: XidlSchema,
+): Promise<Record<string, unknown>> {
+  const custom = codecs['multipart/form-data']?.decode;
+  if (custom) {
+    return custom(
+      new Response(request.body, { headers: request.headers }),
+      schema,
+    );
+  }
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    throw new RequestFailure(400, 'invalid multipart/form-data request body');
+  }
+  const result: Record<string, unknown> = {};
+  for (const field of fields) {
+    const entries = form.getAll(field.wireName);
+    const kind = field.partKind ?? 'text';
+    switch (kind) {
+      case 'binary':
+        if (entries.length === 0) {
+          break;
+        }
+        if (entries.length > 1) {
+          throw new RequestFailure(
+            400,
+            `duplicate multipart field ${field.wireName}`,
+          );
+        }
+        result[field.wireName] = await multipartEntryToBytes(
+          entries[0] as FormDataEntryValue,
+        );
+        break;
+      case 'binary_list':
+        if (entries.length === 0) {
+          if (!field.optional) {
+            result[field.wireName] = [];
+          }
+          break;
+        }
+        result[field.wireName] = await Promise.all(
+          entries.map(multipartEntryToBytes),
+        );
+        break;
+      case 'text':
+        if (entries.length === 0) {
+          break;
+        }
+        if (entries.length > 1) {
+          throw new RequestFailure(
+            400,
+            `duplicate multipart field ${field.wireName}`,
+          );
+        }
+        result[field.wireName] = await multipartEntryToText(
+          entries[0] as FormDataEntryValue,
+          field.wireName,
+        );
+        break;
+      case 'text_list':
+        if (entries.length === 0) {
+          if (!field.optional) {
+            result[field.wireName] = [];
+          }
+          break;
+        }
+        result[field.wireName] = await Promise.all(
+          entries.map(entry => multipartEntryToText(entry, field.wireName)),
+        );
+        break;
+      case 'json': {
+        if (entries.length === 0) {
+          break;
+        }
+        if (entries.length > 1) {
+          throw new RequestFailure(
+            400,
+            `duplicate multipart field ${field.wireName}`,
+          );
+        }
+        const raw = await multipartEntryToText(
+          entries[0] as FormDataEntryValue,
+          field.wireName,
+        );
+        try {
+          result[field.wireName] = JSON.parse(raw);
+        } catch {
+          throw new RequestFailure(
+            400,
+            `invalid JSON in multipart field ${field.wireName}`,
+          );
+        }
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+async function multipartEntryToBytes(
+  entry: FormDataEntryValue,
+): Promise<Uint8Array> {
+  if (typeof entry === 'string') {
+    return new TextEncoder().encode(entry);
+  }
+  return new Uint8Array(await entry.arrayBuffer());
+}
+
+async function multipartEntryToText(
+  entry: FormDataEntryValue,
+  wireName: string,
+): Promise<string> {
+  if (typeof entry === 'string') {
+    return entry;
+  }
+  const bytes = new Uint8Array(await entry.arrayBuffer());
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new RequestFailure(
+      400,
+      `multipart field ${wireName} is not valid UTF-8`,
+    );
+  }
 }
 
 function applyBody(

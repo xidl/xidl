@@ -1,6 +1,6 @@
 ---
 source: xidlc/tests/codegen_snapshot.rs
-assertion_line: 145
+assertion_line: 167
 expression: output
 ---
 ===============
@@ -265,6 +265,7 @@ openapi_http_body_shape.json
           "content": {
             "application/octet-stream": {
               "schema": {
+                "format": "binary",
                 "type": "string"
               }
             }

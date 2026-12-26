@@ -64,15 +64,18 @@ pub(crate) fn render_attr_operation_from_http(
 
             let (_, wire_name) = find_input_binding(http_op, &p.name, false);
 
+            let in_ty = transport.map_type(&p.ty, TransportDirection::In, env.scope())?;
             let request_param = ParamContext {
                 name: param_name.clone(),
                 raw_name: p.name.clone(),
                 wire_name,
                 path_template_name: String::new(),
                 ty: ty.clone(),
-                in_ty: transport.map_type(&p.ty, TransportDirection::In, env.scope())?,
+                in_ty: in_ty.clone(),
+                in_base_ty: in_ty,
                 out_ty: transport.map_type(&p.ty, TransportDirection::Out, env.scope())?,
                 source: param_source_code(ParamSource::Body),
+                multipart_kind: None,
                 serde_rename: None,
                 is_sequence: matches!(&p.ty, xidl_parser::hir::TypeSpec::SequenceType(_)),
                 is_bounded_sequence: matches!(&p.ty, hir::TypeSpec::SequenceType(sequence) if sequence.len.is_some()),

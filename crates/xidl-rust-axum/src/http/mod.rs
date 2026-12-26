@@ -2,8 +2,8 @@ use http::{HeaderMap, header};
 
 /// Shared HTTP protocol types and media type constants from `xidl-http`.
 pub use xidl_http::{
-    ContentType, MIME_EVENT_STREAM, MIME_FORM_URLENCODED, MIME_JSON, MIME_MSGPACK, MIME_NDJSON,
-    MIME_OCTET_STREAM, MIME_TEXT_PLAIN,
+    ContentType, MIME_EVENT_STREAM, MIME_FORM_URLENCODED, MIME_JSON, MIME_MSGPACK,
+    MIME_MULTIPART_FORM_DATA, MIME_NDJSON, MIME_OCTET_STREAM, MIME_TEXT_PLAIN,
 };
 
 /// Returns `true` when the request accepts `expected` according to `Accept`.

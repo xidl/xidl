@@ -12,6 +12,7 @@ mod client;
 mod exceptions;
 pub(super) mod helpers;
 mod method;
+mod multipart;
 mod render_types;
 mod representations;
 mod response_schema;

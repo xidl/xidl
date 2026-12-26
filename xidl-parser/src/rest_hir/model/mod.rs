@@ -2,11 +2,13 @@ use crate::hir;
 use serde::{Deserialize, Serialize};
 
 mod document;
+mod multipart;
 mod operation;
 mod publication;
 mod references;
 mod types;
 
+pub use multipart::HttpMultipartPartKind;
 pub use operation::{HttpOperation, HttpOperationMeta};
 pub use publication::HttpOperationPublication;
 
@@ -270,6 +272,9 @@ pub struct HttpRequestBodyField {
     pub ty: hir::TypeSpec,
     pub optional: bool,
     pub flatten: bool,
+    /// Wire encoding category for this part when the request uses `multipart/form-data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multipart_kind: Option<HttpMultipartPartKind>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -357,6 +362,8 @@ pub enum HttpBodyCodec {
     Text,
     FormUrlEncoded,
     Msgpack,
+    /// `multipart/form-data` form and file upload body.
+    Multipart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

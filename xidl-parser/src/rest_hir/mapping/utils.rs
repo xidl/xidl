@@ -47,6 +47,7 @@ pub(crate) fn map_body_codec(content_type: &str) -> Option<HttpBodyCodec> {
         xidl_http::MIME_FORM_URLENCODED => Some(HttpBodyCodec::FormUrlEncoded),
         xidl_http::MIME_MSGPACK => Some(HttpBodyCodec::Msgpack),
         xidl_http::MIME_TEXT_PLAIN => Some(HttpBodyCodec::Text),
+        xidl_http::MIME_MULTIPART_FORM_DATA => Some(HttpBodyCodec::Multipart),
         _ => None,
     }
 }

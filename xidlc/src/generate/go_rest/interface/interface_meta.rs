@@ -79,20 +79,25 @@ pub(crate) fn build_method_meta(
     let request_struct = format!("{struct_prefix}Request");
     let response_struct = format!("{struct_prefix}Response");
 
+    let is_multipart_body = op.http.request.body.is_multipart();
     let (request_body_struct, request_body_direct_field, request_body_direct_ty) =
-        match &op.http.request.body.shape {
-            HttpRequestBodyShape::Object { .. } => {
-                (Some(format!("{struct_prefix}RequestBody")), None, None)
+        if is_multipart_body {
+            (None, None, None)
+        } else {
+            match &op.http.request.body.shape {
+                HttpRequestBodyShape::Object { .. } => {
+                    (Some(format!("{struct_prefix}RequestBody")), None, None)
+                }
+                // One body parameter is the request body as-is, flatten or not.
+                HttpRequestBodyShape::SingleValue {
+                    source_param, ty, ..
+                } => (
+                    None,
+                    Some(source_param.to_case(Case::Pascal)),
+                    Some(scope.type_ref(ty)),
+                ),
+                _ => (None, None, None),
             }
-            // One body parameter is the request body as-is, flatten or not.
-            HttpRequestBodyShape::SingleValue {
-                source_param, ty, ..
-            } => (
-                None,
-                Some(source_param.to_case(Case::Pascal)),
-                Some(scope.type_ref(ty)),
-            ),
-            _ => (None, None, None),
         };
 
     let return_ty = op
@@ -190,6 +195,7 @@ pub(crate) fn build_method_meta(
             .clone()
             .unwrap_or_default(),
         request_content_type_explicit: op.http.request.body.content_type_explicit,
+        is_multipart_body,
         response_status: op.http.response.status.clone(),
         response_content_type: op
             .http
@@ -295,6 +301,19 @@ fn build_param_meta(op: &HttpOperation, p: &HttpSignatureParam, scope: GoScope<'
             }
         };
 
+    let multipart_kind =
+        if matches!(source, ParamSource::Body) && op.http.request.body.is_multipart() {
+            match &op.http.request.body.shape {
+                HttpRequestBodyShape::Object { fields } => fields
+                    .iter()
+                    .find(|field| field.source_param == name)
+                    .map(|field| field.resolved_multipart_kind().as_str()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
     ParamMeta {
         doc: crate::generate::utils::doc::doc_lines(p.doc.as_deref()),
         field_name: name.to_case(Case::Pascal),
@@ -304,6 +323,7 @@ fn build_param_meta(op: &HttpOperation, p: &HttpSignatureParam, scope: GoScope<'
         optional,
         requires_presence,
         source,
+        multipart_kind,
     }
 }
 
@@ -337,5 +357,6 @@ fn build_response_param_meta(
         optional: p.is_optional,
         requires_presence: false,
         source,
+        multipart_kind: None,
     }
 }

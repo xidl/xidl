@@ -4,6 +4,8 @@ use serde::Serialize;
 pub(super) struct MethodTemplateParam {
     pub(super) field_name: String,
     pub(super) wire_name: String,
+    pub(super) optional: bool,
+    pub(super) multipart_kind: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -19,6 +21,7 @@ pub(super) struct ClientBuildRequestMethod<'a> {
     pub(super) request_body_direct_field: Option<&'a str>,
     pub(super) request_body_direct_ty: Option<&'a str>,
     pub(super) request_content_type: &'a str,
+    pub(super) is_multipart_body: bool,
     pub(super) response_content_type: &'a str,
     pub(super) body_params: Vec<MethodTemplateParam>,
     pub(super) has_query_params: bool,
@@ -69,6 +72,7 @@ pub(super) struct RequestBindingMethod<'a> {
     pub(super) request_body_direct_field: Option<&'a str>,
     pub(super) request_body_direct_ty: Option<&'a str>,
     pub(super) request_content_type: &'a str,
+    pub(super) is_multipart_body: bool,
     pub(super) body_params: Vec<MethodTemplateParam>,
     pub(super) path_bindings: String,
     pub(super) query_bindings: String,

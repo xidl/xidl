@@ -15,9 +15,9 @@ use super::semantics::{
     parse_upgrade_protocol, parse_websocket_config, validate_http_annotations,
 };
 use super::validate::{
-    RouteBindingIndex, UpgradeValidationInput, VersionParameterValidator, WebhookValidator,
-    effective_basic_auth_realm, validate_head_constraints, validate_request_shape,
-    validate_route_bindings, validate_stream_method, validate_stream_shape,
+    MultipartValidationInput, RouteBindingIndex, UpgradeValidationInput, VersionParameterValidator,
+    WebhookValidator, effective_basic_auth_realm, validate_head_constraints,
+    validate_request_shape, validate_route_bindings, validate_stream_method, validate_stream_shape,
     validate_unique_route_bindings, validate_websocket_stream_items,
 };
 use super::{
@@ -307,6 +307,14 @@ impl OperationProjection<'_> {
             effective_media_type(self.interface_annotations, &op.annotations, "request");
         let response_content_type =
             effective_media_type(self.interface_annotations, &op.annotations, "response");
+        MultipartValidationInput {
+            op_name: &op.ident,
+            request_content_type: request_content_type.as_deref(),
+            stream_kind: stream.kind,
+            request_params: &request_params,
+        }
+        .validate()
+        .map_err(parse_err)?;
         let cors = effective_cors(self.interface_annotations, &op.annotations)
             .map_err(ParseError::Message)?;
         let security = effective_security_with_origin(self.interface_annotations, &op.annotations)

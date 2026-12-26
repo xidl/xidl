@@ -44,7 +44,7 @@
             {% endif %}
 
         {% endif %}
-        {% if method.body_params | length > 0 and not method.is_binary_body %}
+        {% if method.body_params | length > 0 and not method.is_binary_body and not method.is_multipart_body %}
             {% if method.request_body_flatten or method.body_params | length == 1 %}
                 {% if opt.enable_client %}
                     pub type {{ method.struct_prefix }}RequestOutBody = {{ method.body_params[0].out_ty }};
@@ -171,30 +171,66 @@
                         {% set request_headers = "xidl_headers" %}
                         {% include 'interface/request_metadata.rs.j2' %}
                             {% if method.body_params | length > 0 %}
-                                {% if not method.is_binary_body %}
-                                    if !::xidl_rust_axum::http::content_type_matches(xidl_headers, "{{ method.request_content_type }}") {
-                                        return Err(::xidl_rust_axum::Error::unsupported_media_type());
-                                    }
-                                {% endif %}
-                                let xidl_body_bytes = <::xidl_rust_axum::axum::body::Bytes as ::xidl_rust_axum::axum::extract::FromRequest<S>>::from_request(
-                                ::xidl_rust_axum::axum::extract::Request::from_parts(parts, body), state,
-                                )
-                                .await
-                                .map_err(|err| ::xidl_rust_axum::Error::new(err.status().as_u16(), err.body_text()))?;
-                                {% if method.is_binary_body %}
-                                    let {{ method.body_params[0].name }}: {{ method.body_params[0].in_ty }} = xidl_body_bytes.to_vec(){% if method.body_params[0].is_bounded_sequence %}.try_into()
-                                        .map_err(|error| ::xidl_rust_axum::Error::new(400, format!("{error}")))?{% endif %};
+                                {% if method.is_multipart_body %}
+                                    let mut xidl_multipart = ::xidl_rust_axum::multipart::MultipartData::from_request(
+                                        ::xidl_rust_axum::axum::extract::Request::from_parts(parts, body),
+                                        state,
+                                    )
+                                    .await?;
+                                    {% for param in method.body_params %}
+                                        let {{ param.name }}: {{ param.in_ty }} = {% if param.multipart_kind == "binary" %}xidl_multipart.{% if param.optional %}take_optional_binary{% else %}take_binary{% endif %}::<{{ param.in_base_ty }}>("{{ param.wire_name }}")?{% elif param.multipart_kind == "binary_list" %}xidl_multipart.{% if param.optional %}take_optional_binary_list{% else %}take_binary_list{% endif %}::<{{ param.in_base_ty }}, {{ param.in_item_ty }}>("{{ param.wire_name }}")?{% elif param.multipart_kind == "text" %}xidl_multipart.{% if param.optional %}take_optional_text{% else %}take_text{% endif %}::<{{ param.in_base_ty }}>("{{ param.wire_name }}")?{% elif param.multipart_kind == "text_list" %}xidl_multipart.{% if param.optional %}take_optional_text_list{% else %}take_text_list{% endif %}::<{{ param.in_base_ty }}, {{ param.in_item_ty }}>("{{ param.wire_name }}")?{% else %}xidl_multipart.{% if param.optional %}take_optional_json{% else %}take_json{% endif %}::<{{ param.in_base_ty }}>("{{ param.wire_name }}")?{% endif %};
+                                        {% if param.is_floating and (param.multipart_kind == "text" or param.multipart_kind == "text_list") %}
+                                            {% if param.is_sequence %}
+                                                {% if param.optional %}
+                                                    if let Some(values) = &{{ param.name }} {
+                                                        if values.iter().any(|value| !value.is_finite()) {
+                                                            return Err(::xidl_rust_axum::Error::new(400, concat!("non-finite value for multipart parameter ", {{ param.wire_name | tojson }})));
+                                                        }
+                                                    }
+                                                {% else %}
+                                                    if {{ param.name }}.iter().any(|value| !value.is_finite()) {
+                                                        return Err(::xidl_rust_axum::Error::new(400, concat!("non-finite value for multipart parameter ", {{ param.wire_name | tojson }})));
+                                                    }
+                                                {% endif %}
+                                            {% elif param.optional %}
+                                                if let Some(value) = &{{ param.name }} {
+                                                    if !value.is_finite() {
+                                                        return Err(::xidl_rust_axum::Error::new(400, concat!("non-finite value for multipart parameter ", {{ param.wire_name | tojson }})));
+                                                    }
+                                                }
+                                            {% else %}
+                                                if !{{ param.name }}.is_finite() {
+                                                    return Err(::xidl_rust_axum::Error::new(400, concat!("non-finite value for multipart parameter ", {{ param.wire_name | tojson }})));
+                                                }
+                                            {% endif %}
+                                        {% endif %}
+                                    {% endfor %}
                                 {% else %}
-                                    let xidl_body: {{ method.struct_prefix }}RequestInBody = ::xidl_rust_axum::DeserializeFactory::new("{{ method.request_content_type }}")
-                                    .from_slice(&xidl_body_bytes)?;
-                                    {% if method.body_params | length == 1 %}
-                                        let {{ method.body_params[0].name }} = xidl_body;
+                                    {% if not method.is_binary_body %}
+                                        if !::xidl_rust_axum::http::content_type_matches(xidl_headers, "{{ method.request_content_type }}") {
+                                            return Err(::xidl_rust_axum::Error::unsupported_media_type());
+                                        }
+                                    {% endif %}
+                                    let xidl_body_bytes = <::xidl_rust_axum::axum::body::Bytes as ::xidl_rust_axum::axum::extract::FromRequest<S>>::from_request(
+                                    ::xidl_rust_axum::axum::extract::Request::from_parts(parts, body), state,
+                                    )
+                                    .await
+                                    .map_err(|err| ::xidl_rust_axum::Error::new(err.status().as_u16(), err.body_text()))?;
+                                    {% if method.is_binary_body %}
+                                        let {{ method.body_params[0].name }}: {{ method.body_params[0].in_ty }} = xidl_body_bytes.to_vec(){% if method.body_params[0].is_bounded_sequence %}.try_into()
+                                            .map_err(|error| ::xidl_rust_axum::Error::new(400, format!("{error}")))?{% endif %};
                                     {% else %}
-                                        let {{ method.struct_prefix }}RequestInBody {
-                                            {% for param in method.body_params %}
-                                                {{ param.name }},
-                                            {% endfor %}
-                                        } = xidl_body;
+                                        let xidl_body: {{ method.struct_prefix }}RequestInBody = ::xidl_rust_axum::DeserializeFactory::new("{{ method.request_content_type }}")
+                                        .from_slice(&xidl_body_bytes)?;
+                                        {% if method.body_params | length == 1 %}
+                                            let {{ method.body_params[0].name }} = xidl_body;
+                                        {% else %}
+                                            let {{ method.struct_prefix }}RequestInBody {
+                                                {% for param in method.body_params %}
+                                                    {{ param.name }},
+                                                {% endfor %}
+                                            } = xidl_body;
+                                        {% endif %}
                                     {% endif %}
                                 {% endif %}
                             {% endif %}

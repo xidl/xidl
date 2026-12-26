@@ -159,6 +159,7 @@ fn http_reexports_expected_mime_constants() {
     let expected = [
         (MIME_JSON, "application/json"),
         (MIME_FORM_URLENCODED, "application/x-www-form-urlencoded"),
+        (MIME_MULTIPART_FORM_DATA, "multipart/form-data"),
         (MIME_MSGPACK, "application/msgpack"),
         (MIME_OCTET_STREAM, "application/octet-stream"),
         (MIME_TEXT_PLAIN, "text/plain"),

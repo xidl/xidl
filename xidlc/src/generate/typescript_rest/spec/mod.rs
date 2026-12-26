@@ -36,6 +36,7 @@ struct ClientFileContext {
     imports: Vec<String>,
     has_errors: bool,
     has_bounded_string: bool,
+    has_multipart: bool,
 }
 
 #[derive(Serialize)]
@@ -219,6 +220,10 @@ pub(crate) fn render_spec(
     let server_has_errors = has_errors(&blocks.server);
     let zod_has_bounded_string = has_bounded_string(&blocks.zod);
     let client_has_bounded_string = has_bounded_string(&blocks.client);
+    let client_has_multipart = blocks
+        .client
+        .iter()
+        .any(|block| block.contains("encodeMultipartBody("));
     let server_has_bounded_string = has_bounded_string(&blocks.server);
 
     Ok(TsHttpOutput {
@@ -247,6 +252,7 @@ pub(crate) fn render_spec(
                 imports: zod_imports.clone(),
                 has_errors: client_has_errors,
                 has_bounded_string: client_has_bounded_string,
+                has_multipart: client_has_multipart,
             },
         )?,
         server: renderer.render_template(

@@ -58,6 +58,7 @@ serde_plain = "1.0"
 axum = { version = "0.8", default-features = false, features = [
   "form",
   "json",
+  "multipart",
   "query",
   "macros",
   "matched-path",

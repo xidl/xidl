@@ -201,6 +201,9 @@ fn build_request_mapping(
         stream.kind,
         Some(HttpStreamKind::Client | HttpStreamKind::Bidi)
     );
+    let is_multipart = content_type.is_some_and(|ct| {
+        xidl_http::canonical_media_type(ct) == xidl_http::MIME_MULTIPART_FORM_DATA
+    });
     let body_shape = if is_stream {
         // Stream
         if let Some(param) = body_params.first() {
@@ -220,7 +223,7 @@ fn build_request_mapping(
         }
     } else if body_params.is_empty() {
         HttpRequestBodyShape::Empty
-    } else if body_params.len() == 1 {
+    } else if body_params.len() == 1 && !is_multipart {
         HttpRequestBodyShape::SingleValue {
             source_param: body_params[0].name.clone(),
             wire_name: body_params[0].wire_name.clone(),
@@ -237,6 +240,7 @@ fn build_request_mapping(
                     ty: p.ty.clone(),
                     optional: p.optional,
                     flatten: p.flatten,
+                    multipart_kind: is_multipart.then(|| HttpMultipartPartKind::classify(&p.ty)),
                 })
                 .collect(),
         }

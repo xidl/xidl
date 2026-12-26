@@ -2,7 +2,12 @@ import { serialize, type XidlSchema } from 'xidl-typescript-codec';
 
 import { XidlClientError } from './error.ts';
 import { encodeScalar, normalizeMime } from './scalar.ts';
-import type { ClientAuth, HttpCodec, SecurityRequirement } from './types.ts';
+import type {
+  ClientAuth,
+  HttpCodec,
+  MultipartFieldSpec,
+  SecurityRequirement,
+} from './types.ts';
 
 export function appendParam(
   query: URLSearchParams,
@@ -171,4 +176,72 @@ export function encodeRequestBody(
     500,
     500,
   );
+}
+
+export function encodeMultipartBody(
+  value: Record<string, unknown>,
+  fields: readonly MultipartFieldSpec[],
+  codecs: Record<string, HttpCodec>,
+  requestSchema?: XidlSchema,
+): BodyInit | null {
+  const custom = codecs['multipart/form-data']?.encode;
+  if (custom) {
+    return custom(value, requestSchema);
+  }
+  const form = new FormData();
+  const shape = (
+    requestSchema as { shape?: Record<string, XidlSchema> } | undefined
+  )?.shape;
+  for (const field of fields) {
+    const entry = value[field.key];
+    if (entry === undefined || entry === null) {
+      continue;
+    }
+    switch (field.partKind) {
+      case 'binary':
+        form.append(field.wireName, toBinaryBlob(entry), field.wireName);
+        break;
+      case 'binary_list':
+        if (Array.isArray(entry)) {
+          for (const item of entry) {
+            form.append(field.wireName, toBinaryBlob(item), field.wireName);
+          }
+        }
+        break;
+      case 'text':
+        form.append(field.wireName, encodeScalar(entry));
+        break;
+      case 'text_list':
+        if (Array.isArray(entry)) {
+          for (const item of entry) {
+            form.append(field.wireName, encodeScalar(item));
+          }
+        }
+        break;
+      case 'json': {
+        const fieldSchema = field.schema ?? shape?.[field.key];
+        const serialized = fieldSchema ? serialize(entry, fieldSchema) : entry;
+        form.append(
+          field.wireName,
+          new Blob([JSON.stringify(serialized)], { type: 'application/json' }),
+        );
+        break;
+      }
+    }
+  }
+  return form;
+}
+
+function toBinaryBlob(value: unknown): Blob {
+  if (value instanceof Uint8Array) {
+    const copy = new Uint8Array(value.byteLength);
+    copy.set(value);
+    return new Blob([copy], { type: 'application/octet-stream' });
+  }
+  if (Array.isArray(value)) {
+    return new Blob([Uint8Array.from(value as number[])], {
+      type: 'application/octet-stream',
+    });
+  }
+  return new Blob([String(value)], { type: 'application/octet-stream' });
 }

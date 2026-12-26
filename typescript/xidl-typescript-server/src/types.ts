@@ -33,8 +33,17 @@ export interface PathBinding extends ValueBinding {
   parameter: string;
 }
 
+export type MultipartPartKind =
+  | 'binary'
+  | 'binary_list'
+  | 'text'
+  | 'text_list'
+  | 'json';
+
 export interface BodyField {
   key: string;
+  optional?: boolean;
+  partKind?: MultipartPartKind;
   wireName: string;
 }
 

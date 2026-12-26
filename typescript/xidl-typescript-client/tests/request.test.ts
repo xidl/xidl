@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { xjson } from 'xidl-typescript-codec';
+import { z } from 'zod';
 
 import {
   appendCookie,
   appendHeader,
   appendParam,
   applyClientAuth,
+  encodeMultipartBody,
   encodeRequestBody,
 } from '../src/index.js';
 
@@ -155,9 +158,100 @@ test('encodeRequestBody uses custom codec', () => {
   assert.ok(body instanceof Uint8Array);
 });
 
+test('encodeRequestBody returns binary payload directly for application/octet-stream', () => {
+  const raw = new Uint8Array([0, 1, 255]);
+  const body = encodeRequestBody(raw, 'application/octet-stream', {});
+  assert.equal(body, raw);
+});
+
 test('encodeRequestBody throws for unsupported content type', () => {
   assert.throws(
     () => encodeRequestBody({}, 'application/unknown', {}),
     /unsupported request content type/,
   );
+});
+
+test('encodeMultipartBody encodes binary, list, text, and json parts', async () => {
+  const subarray = new Uint8Array([99, 7, 8, 99]).subarray(1, 3);
+  const requestSchema = z.object({
+    meta: z.object({
+      author: xjson(z.string(), { name: 'wire_author' }),
+    }),
+  });
+  const body = encodeMultipartBody(
+    {
+      absent: undefined,
+      content: subarray,
+      emptyFiles: [],
+      emptyTags: [],
+      files: [new Uint8Array([10]), [20, 30]],
+      meta: { author: 'alice' },
+      nullOpt: null,
+      tags: ['a', 'b'],
+      title: 'report',
+    },
+    [
+      { key: 'title', partKind: 'text', wireName: 'title' },
+      { key: 'absent', optional: true, partKind: 'text', wireName: 'absent' },
+      {
+        key: 'nullOpt',
+        optional: true,
+        partKind: 'text',
+        wireName: 'null_opt',
+      },
+      { key: 'tags', partKind: 'text_list', wireName: 'tags' },
+      { key: 'emptyTags', partKind: 'text_list', wireName: 'empty_tags' },
+      { key: 'content', partKind: 'binary', wireName: 'file' },
+      { key: 'files', partKind: 'binary_list', wireName: 'files' },
+      { key: 'emptyFiles', partKind: 'binary_list', wireName: 'empty_files' },
+      { key: 'meta', partKind: 'json', wireName: 'meta' },
+    ],
+    {},
+    requestSchema,
+  );
+  assert.ok(body instanceof FormData);
+  assert.equal(body.get('title'), 'report');
+  assert.equal(body.get('absent'), null);
+  assert.equal(body.get('null_opt'), null);
+  assert.deepEqual(body.getAll('tags'), ['a', 'b']);
+  assert.deepEqual(body.getAll('empty_tags'), []);
+  assert.deepEqual(body.getAll('empty_files'), []);
+
+  const file = body.get('file');
+  assert.ok(file instanceof File);
+  assert.equal(file.name, 'file');
+  assert.equal(file.type, 'application/octet-stream');
+  assert.deepEqual(
+    new Uint8Array(await file.arrayBuffer()),
+    new Uint8Array([7, 8]),
+  );
+
+  const files = body.getAll('files');
+  assert.equal(files.length, 2);
+  assert.deepEqual(
+    new Uint8Array(await (files[0] as Blob).arrayBuffer()),
+    new Uint8Array([10]),
+  );
+  assert.deepEqual(
+    new Uint8Array(await (files[1] as Blob).arrayBuffer()),
+    new Uint8Array([20, 30]),
+  );
+
+  const meta = body.get('meta');
+  assert.ok(meta instanceof Blob);
+  assert.equal(meta.type, 'application/json');
+  assert.equal(await meta.text(), '{"wire_author":"alice"}');
+});
+
+test('encodeMultipartBody delegates to custom multipart codec', () => {
+  const custom = encodeMultipartBody(
+    { title: 'x' },
+    [{ key: 'title', partKind: 'text', wireName: 'title' }],
+    {
+      'multipart/form-data': {
+        encode: value => JSON.stringify(value),
+      },
+    },
+  );
+  assert.equal(custom, '{"title":"x"}');
 });

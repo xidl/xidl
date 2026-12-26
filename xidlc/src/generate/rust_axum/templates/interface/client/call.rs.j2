@@ -77,6 +77,29 @@
                     }
                 });
                 Ok(xidl_rust_axum::stream::Writer::new(tx, response_task))
+            {% elif method.client_request_kind == "multipart_body" %}
+                let mut xidl_form = xidl_rust_axum::multipart::MultipartBuilder::new();
+                {% for param in method.body_params %}
+                    let {{ param.name }}: {{ param.out_ty }} = {{ param.out_expr }};
+                    {% if param.multipart_kind == "binary" %}
+                        xidl_form = xidl_form.{% if param.optional %}optional_binary{% else %}binary{% endif %}("{{ param.wire_name }}", {{ param.name }});
+                    {% elif param.multipart_kind == "binary_list" %}
+                        xidl_form = xidl_form.{% if param.optional %}optional_binary_list{% else %}binary_list{% endif %}("{{ param.wire_name }}", {{ param.name }});
+                    {% elif param.multipart_kind == "text" %}
+                        xidl_form = xidl_form.{% if param.optional %}optional_text("{{ param.wire_name }}", {{ param.name }}.as_ref()){% else %}text("{{ param.wire_name }}", &{{ param.name }}){% endif %}?;
+                    {% elif param.multipart_kind == "text_list" %}
+                        xidl_form = xidl_form.{% if param.optional %}optional_text_list{% else %}text_list{% endif %}("{{ param.wire_name }}", {{ param.name }})?;
+                    {% else %}
+                        xidl_form = xidl_form.{% if param.optional %}optional_json("{{ param.wire_name }}", {{ param.name }}.as_ref()){% else %}json("{{ param.wire_name }}", &{{ param.name }}){% endif %}?;
+                    {% endif %}
+                {% endfor %}
+                let (xidl_content_type, xidl_body) = xidl_form.finish();
+                req.headers_mut().insert(
+                    xidl_rust_axum::reqwest::header::CONTENT_TYPE,
+                    xidl_rust_axum::reqwest::header::HeaderValue::from_str(&xidl_content_type)
+                        .map_err(|err| xidl_rust_axum::Error::new(400, format!("{err:?}")))?,
+                );
+                *req.body_mut() = Some(xidl_rust_axum::reqwest::Body::from(xidl_body));
             {% elif method.client_request_kind == "binary_body" %}
                 req.headers_mut()
                     .entry(xidl_rust_axum::reqwest::header::CONTENT_TYPE)

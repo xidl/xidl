@@ -1,6 +1,7 @@
 mod annotations;
 mod collection_presence;
 mod input_types;
+mod multipart;
 mod publication;
 mod stream_lifecycle;
 mod success_status;

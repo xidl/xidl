@@ -36,3 +36,18 @@ export interface ResponseValueSpec {
   optional: boolean;
   isMulti: boolean;
 }
+
+export type MultipartPartKind =
+  | 'binary'
+  | 'binary_list'
+  | 'text'
+  | 'text_list'
+  | 'json';
+
+export interface MultipartFieldSpec {
+  wireName: string;
+  key: string;
+  partKind: MultipartPartKind;
+  optional?: boolean;
+  schema?: XidlSchema;
+}

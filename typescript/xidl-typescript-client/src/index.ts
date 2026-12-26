@@ -13,6 +13,7 @@ export {
   appendParam,
   applyClientAuth,
   applyCookies,
+  encodeMultipartBody,
   encodeRequestBody,
 } from './request.ts';
 export {
@@ -46,6 +47,8 @@ export type {
   ClientOptions,
   FetchLike,
   HttpCodec,
+  MultipartFieldSpec,
+  MultipartPartKind,
   ResponseValueSpec,
   SecurityRequirement,
 } from './types.ts';

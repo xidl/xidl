@@ -173,8 +173,10 @@ pub(crate) struct ParamContext {
     pub(crate) path_template_name: String,
     pub(crate) ty: String,
     pub(crate) in_ty: String,
+    pub(crate) in_base_ty: String,
     pub(crate) out_ty: String,
     pub(crate) source: String,
+    pub(crate) multipart_kind: Option<&'static str>,
     pub(crate) serde_rename: Option<String>,
     /// Sequences encode an empty list with zero parameter occurrences.
     pub(crate) is_sequence: bool,

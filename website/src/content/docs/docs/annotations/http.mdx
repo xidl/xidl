@@ -76,9 +76,9 @@ does not change that direct-value rule. See
 
 `@request("json")` and `@response("json")` are allowed on interfaces and
 operations. Both require a string, also accepted as `format = "..."` or
-`value = "..."`. Supported format tokens are `json`, `urlencoded`, and
-`msgpack`, rather than arbitrary MIME strings. An operation overrides its
-interface's default.
+`value = "..."`. Supported format tokens are `json`, `urlencoded`, `msgpack`,
+and (for `@request` only) `multipart`, rather than arbitrary MIME strings. An
+operation overrides its interface's default.
 
 An argument-free `@http` on a union selects HTTP response representations.
 It requires the built-in `ContentType` discriminator and distinct supported
