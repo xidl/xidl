@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.118.0](https://github.com/xidl/xidl/compare/v0.117.0...v0.118.0) (2026-12-26)
+
+
+### Features
+
+* **codegen:** render internally tagged union cases across JSON targets ([b6bc5e4](https://github.com/xidl/xidl/commit/b6bc5e4fea22edac56fe72b7e165203a59223ae2))
+* **parser:** validate discriminator keys on struct union cases ([f5557af](https://github.com/xidl/xidl/commit/f5557afd3a57f6531a496f08be491e5bdf0402f4))
+* **runtime,codegen:** extract bounded runtime types and honor string bounds ([17b1b93](https://github.com/xidl/xidl/commit/17b1b938c8e38d48acdf1c5dbf1b435532ad3dbf)), refs [#555](https://github.com/xidl/xidl/issues/555)
+* **xidlc:** add built-in mcp tool schema generator target ([3fb21fd](https://github.com/xidl/xidl/commit/3fb21fdf9806a78e4068315d66c762e269441216))
+* **xidlc:** add fmt --check and lint json/sarif formats ([d0f2fac](https://github.com/xidl/xidl/commit/d0f2facd7de955c1561a273faf11eac5e65b02c4))
+* **xidlc:** add xidl.lock dependency and plugin lockfile support ([e72ad69](https://github.com/xidl/xidl/commit/e72ad699a307ff1a37bf93b4431770437bf1a351))
+* **xidlc:** resolve external plugins declared in xidl.toml ([d28e6b2](https://github.com/xidl/xidl/commit/d28e6b20de8a83192c31e50c366879539666cf4e)), refs [#596](https://github.com/xidl/xidl/issues/596)
+* **xidlc:** support declarative multi-target generation in xidl.toml ([0c18ff3](https://github.com/xidl/xidl/commit/0c18ff3af217e15cab592d76c422e0fb1ebcac11))
+
+
+### Bug Fixes
+
+* **bdd:** finish ledger uploads before reporting conflicts ([152fad4](https://github.com/xidl/xidl/commit/152fad4844c4d7bf606ae9c58c592c272e46244f))
+* **go:** exclude optional skipped members from JSON ([9dbd0b0](https://github.com/xidl/xidl/commit/9dbd0b00baa29150cee021a572520011d0673008))
+* **go:** honor flatten on model fields ([8e9a1dd](https://github.com/xidl/xidl/commit/8e9a1dd527f9abd7645b7357fcd58d42f1723f5c))
+* **go:** reject blank manifest root stems before normalization ([cb5de41](https://github.com/xidl/xidl/commit/cb5de41b030bd0bb4c2fe0462d9fa5f8a4395891))
+* **go:** reject invalid package identifiers before rendering ([288f64d](https://github.com/xidl/xidl/commit/288f64dc806d3119e6095158ca00f8e9811c92f6))
+* **go:** scope generated package directories to manifest inputs ([e5cfd10](https://github.com/xidl/xidl/commit/e5cfd10706c2693cc3bafc6903c17aa4df1e592b))
+* **openapi:** apply flattened maps only to undeclared keys ([f473248](https://github.com/xidl/xidl/commit/f47324864057b93ca137e65fe918c0052573a061))
+* **openapi:** apply imported map constraints after named fields ([4f2d867](https://github.com/xidl/xidl/commit/4f2d86761e76a3b226a508ab5f8c386e34f59455))
+* **openapi:** omit enums used only as union tags ([2f2a5eb](https://github.com/xidl/xidl/commit/2f2a5ebdb8a6890be5b010fd12859919281ce2d3))
+* **xidlc:** isolate library manifest test directories ([0c5f61c](https://github.com/xidl/xidl/commit/0c5f61c5b744a53712581e0772cdd69743892985))
+* **xidlc:** keep imported versions available during generation ([83586bd](https://github.com/xidl/xidl/commit/83586bde70498766b71190665a1d453c1cebee8a))
+
 ## [0.117.0](https://github.com/xidl/xidl/compare/v0.116.0...v0.117.0) (2026-12-18)
 
 
