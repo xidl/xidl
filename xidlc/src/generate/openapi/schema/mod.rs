@@ -8,6 +8,7 @@ use super::scope::SchemaScope;
 use crate::error::IdlcError;
 use crate::error::IdlcResult;
 use crate::generate::utils::{declarator_name, has_annotation};
+use crate::openapi::encoding::EncodingBuilder;
 use crate::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
 use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{
@@ -15,6 +16,7 @@ use crate::openapi::schema::{
 };
 use crate::openapi::{Content, Deprecated, RefOr, Required};
 use xidl_parser::hir;
+use xidl_parser::rest_hir::HttpMultipartPartKind;
 use xidl_parser::rest_hir::semantics::{DeprecatedInfo, deprecated_info};
 
 pub(crate) fn request_body_schema(schema: RefOr<Schema>, content_type: &str) -> RequestBody {
@@ -161,6 +163,43 @@ fn integer_schema(value: &hir::IntegerType) -> RefOr<Schema> {
 }
 
 impl SchemaScope<'_> {
+    pub(crate) fn binary_schema() -> RefOr<Schema> {
+        RefOr::T(Schema::from(
+            ObjectBuilder::new()
+                .schema_type(Type::String)
+                .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary))),
+        ))
+    }
+
+    pub(crate) fn binary_list_schema(self, ty: &hir::TypeSpec) -> RefOr<Schema> {
+        let mut schema = ArrayBuilder::new().items(Self::binary_schema());
+        if let Some(size) = self.sequence_max_items(ty) {
+            schema = schema.max_items(Some(size));
+        }
+        RefOr::T(Schema::from(schema))
+    }
+
+    pub(crate) fn multipart_request_body(
+        schema: RefOr<Schema>,
+        encodings: &[(String, HttpMultipartPartKind)],
+    ) -> RequestBody {
+        let mut content = Content::new(Some(schema));
+        for (field_name, part_kind) in encodings {
+            content.encoding.insert(
+                field_name.clone(),
+                EncodingBuilder::new()
+                    .content_type(Some(part_kind.content_type()))
+                    .build(),
+            );
+        }
+        let mut request_body = RequestBody::new();
+        request_body.content.insert(
+            xidl_parser::rest_hir::MIME_MULTIPART_FORM_DATA.to_string(),
+            content,
+        );
+        request_body
+    }
+
     fn schema_for_element(
         self,
         ty: &hir::ElementSpecTy,

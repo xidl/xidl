@@ -36,7 +36,7 @@ This RFC mainly covers:
 - `@head(path = "...")`
 - `@options(path = "...")`
 - `@path @rename("...")`
-- `@request("json" | "urlencoded" | "msgpack")`
+- `@request("json" | "urlencoded" | "msgpack" | "multipart")`
 - `@response("json" | "urlencoded" | "msgpack")`
 - `@cors(...)`
 - `@deprecated`
@@ -241,11 +241,21 @@ The format tokens map to concrete MIME types:
 - `json` -> `application/json`
 - `urlencoded` -> `application/x-www-form-urlencoded`
 - `msgpack` -> `application/msgpack`
+- `multipart` (`@request` only) -> `multipart/form-data`
 
 `text/plain` and `application/octet-stream` are derived automatically and must
 not be declared with these annotations: primitive values serialize as
-`text/plain`, and `sequence<octet>` stream payloads are raw byte streams
-(`application/octet-stream`).
+`text/plain`, and lone `sequence<octet>` request bodies or stream payloads use
+raw bytes (`application/octet-stream`).
+
+When `@request("multipart")` is active, every request body parameter maps to a
+named `multipart/form-data` part (including single-parameter operations):
+
+- `sequence<octet>` maps to one binary part (`application/octet-stream`).
+- `sequence<sequence<octet>>` maps to repeated binary parts with the same field name.
+- Primitive scalars and enums map to UTF-8 `text/plain` parts, and sequences of them map to repeated text parts.
+- Composite types (`struct`, `union`, `map`, nested sequences/arrays) map to `application/json` parts.
+- `@flatten` and streaming annotations cannot be combined with `@request("multipart")`.
 
 Serialization rules:
 

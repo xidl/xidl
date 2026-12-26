@@ -47,6 +47,7 @@ struct ParamBuildInput<'a> {
     path_template_name: String,
     inner_ty: &'a str,
     source: ParamSource,
+    multipart_kind: Option<&'static str>,
     optional: bool,
     flatten: bool,
     serde_name: Option<String>,
@@ -113,6 +114,9 @@ pub(crate) fn collect_method_params(input: MethodParamInput<'_, '_>) -> IdlcResu
                 Some(wire_name.clone())
             };
 
+            let multipart_kind =
+                TransportParamTypeInput::multipart_part_kind(http_op, source_enum, &p.name);
+
             let ctx = build_param_context(
                 ParamBuildInput {
                     sig_param: p,
@@ -131,6 +135,7 @@ pub(crate) fn collect_method_params(input: MethodParamInput<'_, '_>) -> IdlcResu
                     path_template_name: path_param_template_name(path, source_enum, &wire_name),
                     inner_ty: &inner_ty,
                     source: source_enum,
+                    multipart_kind,
                     optional,
                     flatten,
                     serde_name: serde_name.and_then(|sn| serde_rename(&sn, &name)),
@@ -166,6 +171,7 @@ pub(crate) fn collect_method_params(input: MethodParamInput<'_, '_>) -> IdlcResu
                     path_template_name: String::new(),
                     inner_ty: &inner_ty,
                     source: source_enum,
+                    multipart_kind: None,
                     optional,
                     flatten: false,
                     serde_name: serde_rename(&p.name, &name),
@@ -296,12 +302,30 @@ fn build_param_context(
     transport: &mut TransportTracker,
     env: RenderEnv<'_>,
 ) -> IdlcResult<ParamContext> {
-    let item = match input.wire_ty {
-        TypeSpec::SequenceType(sequence) => &sequence.ty,
+    let resolved_wire = input
+        .multipart_kind
+        .map(|_| env.scope().resolve_alias(input.wire_ty));
+    let effective_wire = resolved_wire.as_ref().unwrap_or(input.wire_ty);
+    let item = match effective_wire {
+        TypeSpec::SequenceType(sequence) => sequence.ty.as_ref(),
         ty => ty,
     };
     let in_item_ty = transport.map_type(item, TransportDirection::In, env.scope())?;
     let out_item_ty = transport.map_type(item, TransportDirection::Out, env.scope())?;
+    let in_base_ty = transport_param_type(
+        TransportParamTypeInput {
+            ty: &input.sig_param.ty,
+            optional: false,
+            direction: TransportDirection::In,
+        },
+        transport,
+        env,
+    )?;
+    let is_floating = TransportParamTypeInput::wire_is_floating(
+        effective_wire,
+        input.multipart_kind.is_some(),
+        env,
+    );
     Ok(ParamContext {
         in_item_ty,
         out_item_ty,
@@ -319,6 +343,7 @@ fn build_param_context(
             transport,
             env,
         )?,
+        in_base_ty,
         out_ty: transport_param_type(
             TransportParamTypeInput {
                 ty: &input.sig_param.ty,
@@ -329,17 +354,12 @@ fn build_param_context(
             env,
         )?,
         source: param_source_code(input.source),
+        multipart_kind: input.multipart_kind,
         serde_rename: input.serde_name,
-        is_sequence: matches!(input.wire_ty, TypeSpec::SequenceType(_)),
-        is_bounded_sequence: matches!(input.wire_ty, TypeSpec::SequenceType(sequence) if sequence.len.is_some()),
+        is_sequence: matches!(effective_wire, TypeSpec::SequenceType(_)),
+        is_bounded_sequence: matches!(effective_wire, TypeSpec::SequenceType(sequence) if sequence.len.is_some()),
 
-        is_floating: match input.wire_ty {
-            TypeSpec::FloatingPtType => true,
-            TypeSpec::SequenceType(sequence) => {
-                matches!(*sequence.ty, TypeSpec::FloatingPtType)
-            }
-            _ => false,
-        },
+        is_floating,
         header_item_ty: env.header_item_ty(input.wire_ty)?,
         header_item_is_string: header_item_is_string(input.wire_ty),
         header_item_is_primitive: header_item_is_primitive(input.wire_ty),

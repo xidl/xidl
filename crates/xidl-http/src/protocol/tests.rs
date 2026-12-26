@@ -1,7 +1,7 @@
 use super::{
     DEPRECATION_AFTER_HEADER, DEPRECATION_HEADER, DEPRECATION_SINCE_HEADER, EXCEPTION_STATUS_RANGE,
-    MIME_EVENT_STREAM, MIME_FORM_URLENCODED, MIME_JSON, MIME_MSGPACK, MIME_NDJSON,
-    MIME_OCTET_STREAM, MIME_TEXT_PLAIN,
+    MIME_EVENT_STREAM, MIME_FORM_URLENCODED, MIME_JSON, MIME_MSGPACK, MIME_MULTIPART_FORM_DATA,
+    MIME_NDJSON, MIME_OCTET_STREAM, MIME_TEXT_PLAIN,
 };
 use crate::canonical_media_type;
 
@@ -9,6 +9,7 @@ use crate::canonical_media_type;
 fn protocol_constants_and_media_type_normalization() {
     assert_eq!(MIME_JSON, "application/json");
     assert_eq!(MIME_FORM_URLENCODED, "application/x-www-form-urlencoded");
+    assert_eq!(MIME_MULTIPART_FORM_DATA, "multipart/form-data");
     assert_eq!(MIME_MSGPACK, "application/msgpack");
     assert_eq!(MIME_OCTET_STREAM, "application/octet-stream");
     assert_eq!(MIME_TEXT_PLAIN, "text/plain");

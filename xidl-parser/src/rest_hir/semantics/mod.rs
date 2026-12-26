@@ -62,11 +62,21 @@ fn validate_rest_media_types(target: &str, annotations: &[hir::Annotation]) -> R
         else {
             continue;
         };
-        if annotations::media_type_token_to_mime(&value).is_some() {
+        let supported = if canonical == "request" {
+            annotations::request_media_type_token_to_mime(&value).is_some()
+        } else {
+            annotations::media_type_token_to_mime(&value).is_some()
+        };
+        if supported {
             continue;
         }
+        let expected = if canonical == "request" {
+            "'json', 'urlencoded', 'msgpack', or 'multipart'"
+        } else {
+            "'json', 'urlencoded', or 'msgpack'"
+        };
         return Err(format!(
-            "{target}: unsupported @{name}(\"{value}\") format, expected 'json', 'urlencoded', or 'msgpack'"
+            "{target}: unsupported @{name}(\"{value}\") format, expected {expected}"
         ));
     }
     Ok(())

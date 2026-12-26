@@ -229,6 +229,15 @@ impl RestZodSchema {
         Self::Ext(RestZodSchemaExt::ByteBuffer { maximum })
     }
 
+    /// Builds a `Uint8Array[]` Zod schema with optional item and list ceilings.
+    pub(crate) fn byte_buffer_list(inner_maximum: Option<i64>, outer_maximum: Option<i64>) -> Self {
+        Self::Ext(RestZodSchemaExt::RestArray {
+            element: Box::new(Self::byte_buffer(inner_maximum)),
+            length: None,
+            maximum: outer_maximum,
+        })
+    }
+
     fn coerced_string(bound: Option<&hir::PositiveIntConst>) -> Self {
         match bound
             .and_then(|bound| hir::const_expr_to_i64(&bound.0))

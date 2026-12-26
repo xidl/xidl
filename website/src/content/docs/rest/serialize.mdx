@@ -84,6 +84,52 @@ also validate item and declared error bodies, including their terminal frame.
 
 ![Multi-return Value Encoding Method](./serialize/multi-return.svg)
 
+## File Upload (`multipart/form-data` and Raw Bytes)
+
+REST operations support file uploads in two forms using standard IDL types:
+
+1. **Raw byte upload (`application/octet-stream`)**: declare a single
+   `sequence<octet>` request body parameter (optionally alongside a
+   `@header("Content-Type")` parameter).
+2. **Multipart form upload (`multipart/form-data`)**: annotate the operation
+   with `@request("multipart")`. Each body parameter becomes a named form part:
+   `sequence<octet>` as a binary file part, `sequence<sequence<octet>>` as
+   repeated binary parts, scalars/enums as `text/plain` parts, and composite
+   values as `application/json` parts.
+
+```idl
+struct FileMeta {
+    string author;
+};
+
+struct UploadReceipt {
+    string title;
+    uint32 size;
+    uint32 attachment_count;
+};
+
+interface Uploads {
+    @post(path = "/v1/files")
+    @request("multipart")
+    UploadReceipt upload_file(
+        string title,
+        @rename("file") sequence<octet> content,
+        sequence<sequence<octet>> attachments,
+        @optional FileMeta metadata
+    );
+
+    @post(path = "/v1/raw")
+    UploadReceipt upload_raw(
+        @header("Content-Type") @optional string media_type,
+        sequence<octet> payload
+    );
+};
+```
+
+Rust Axum, Go REST, TypeScript REST, and OpenAPI all support both raw byte
+uploads and `@request("multipart")`. OpenAPI documents binary parts with
+`type: "string"` and `format: "binary"`.
+
 ## Multiple Response Media Types
 
 Use one operation returning an `@http union` when the same route can return

@@ -74,6 +74,48 @@ pub(crate) fn op_encode_expr(
     }
 }
 
+impl TransportParamTypeInput<'_> {
+    /// Returns the multipart wire part kind for a body parameter when applicable.
+    pub(crate) fn multipart_part_kind(
+        op: &HttpOperation,
+        source: ParamSource,
+        name: &str,
+    ) -> Option<&'static str> {
+        if !matches!(source, ParamSource::Body) || !op.http.request.body.is_multipart() {
+            return None;
+        }
+        match &op.http.request.body.shape {
+            xidl_parser::rest_hir::HttpRequestBodyShape::Object { fields } => fields
+                .iter()
+                .find(|field| field.source_param == name)
+                .map(|field| field.resolved_multipart_kind().as_str()),
+            _ => None,
+        }
+    }
+
+    /// Returns whether the wire type resolves to a floating-point scalar or sequence.
+    pub(crate) fn wire_is_floating(
+        wire_ty: &hir::TypeSpec,
+        is_multipart: bool,
+        env: RenderEnv<'_>,
+    ) -> bool {
+        match wire_ty {
+            hir::TypeSpec::FloatingPtType => true,
+            hir::TypeSpec::SequenceType(sequence) => {
+                if is_multipart {
+                    matches!(
+                        env.scope().resolve_alias(&sequence.ty),
+                        hir::TypeSpec::FloatingPtType
+                    )
+                } else {
+                    matches!(*sequence.ty, hir::TypeSpec::FloatingPtType)
+                }
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Precomputed return-value types and transport expressions for one operation.
 pub(crate) struct ReturnTransportContext {
     pub(crate) ret: String,

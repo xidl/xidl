@@ -1,5 +1,6 @@
 ---
 source: xidlc/tests/bounded_sequences.rs
+assertion_line: 37
 expression: output
 ---
 === openapi_bounded_sequences.json ===
@@ -735,6 +736,7 @@ expression: output
           "content": {
             "application/octet-stream": {
               "schema": {
+                "format": "binary",
                 "type": "string"
               }
             }

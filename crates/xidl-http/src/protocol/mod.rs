@@ -6,6 +6,9 @@ pub const MIME_JSON: &str = "application/json";
 /// URL-encoded form media type (`application/x-www-form-urlencoded`).
 pub const MIME_FORM_URLENCODED: &str = "application/x-www-form-urlencoded";
 
+/// Multipart form-data media type (`multipart/form-data`).
+pub const MIME_MULTIPART_FORM_DATA: &str = "multipart/form-data";
+
 /// MessagePack media type (`application/msgpack`).
 pub const MIME_MSGPACK: &str = "application/msgpack";
 

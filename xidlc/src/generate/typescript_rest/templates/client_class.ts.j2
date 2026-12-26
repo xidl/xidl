@@ -55,6 +55,9 @@
         {%- elif method.return_ty.kind == "Void" %}return;
         {%- else %}return await decodeResponseBody<{{ render_type(method.return_ty) }}>(resp, "{{ method.response_content_type }}", this.codecs);
         {% endif %}
+        {% else %}{% if method.request_content_type == "multipart/form-data" and method.body_entries | length > 0 %}const xidlBody = { {% for entry in method.body_entries %}"{{ entry.key_name }}": {% if method.request_schema_ref %}parsed["{{ entry.key_name }}"]{% else %}{{ entry.access }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %} };
+        headers.set("Accept", "{% if method.representations | length > 0 %}{{ method.union_accept }}{% else %}{{ method.response_content_type }}{% endif %}");
+        const resp = await this.fetchImpl(url, { method: "{{ method.http_method }}", headers{% if cookie_version %}, credentials: "include"{% endif %}, body: encodeMultipartBody(xidlBody, [{% for entry in method.body_entries %}{ wireName: "{{ entry.raw_name }}", key: "{{ entry.key_name }}", partKind: "{{ entry.part_kind }}"{% if entry.optional %}, optional: true{% endif %} }{% if not loop.last %}, {% endif %}{% endfor %}], this.codecs, {% if method.request_schema_ref %}ifaceSchemas.{{ method.request_schema_ref }}Schema{% else %}undefined{% endif %}) });
         {% else %}{% if method.body_single %}const xidlBody = {% if method.request_schema_ref %}parsed["{{ method.body_single }}"]{% else %}{{ method.body_single }}{% endif %};
         {% elif method.body_entries | length > 0 %}const xidlBody = { {% for entry in method.body_entries %}"{{ entry.raw_name }}": {% if method.request_schema_ref %}parsed["{{ entry.key_name }}"]{% else %}{{ entry.access }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %} };
         {% endif %}{% if method.body_single or method.body_entries | length > 0 %}{% if method.request_content_type == "application/octet-stream" %}if (!headers.has("Content-Type")) {
@@ -64,7 +67,7 @@
         {% endif %}
         {% endif %}headers.set("Accept", "{% if method.representations | length > 0 %}{{ method.union_accept }}{% else %}{{ method.response_content_type }}{% endif %}");
         const resp = await this.fetchImpl(url, { method: "{{ method.http_method }}", headers{% if cookie_version %}, credentials: "include"{% endif %}{% if method.body_single or method.body_entries | length > 0 %}, body: encodeRequestBody(xidlBody, "{{ method.request_content_type }}", this.codecs, {% if method.body_schema_ref %}ifaceSchemas.{{ method.body_schema_ref }}Schema{% else %}undefined{% endif %}){% endif %} });
-        if (!resp.ok) {
+        {% endif %}if (!resp.ok) {
             {% if method.raises | length > 0 %}await this.{{ method.raise_helper }}(resp.status, await resp.json().catch(() => undefined), resp.headers);
             {% else %}throw await parseXidlError(resp);
             {% endif %}

@@ -12,26 +12,40 @@ requestURL := c.baseURL + path
     }
 {%- endif %}
 {%- if method.has_body_params %}
-    {%- if method.request_body_struct %}
-        body := {{ method.request_body_struct }}{
-            {%- for param in method.body_params %}
-                {{ param.field_name }}: req.{{ param.field_name }},
-            {%- endfor %}
-        }
-    {%- elif method.request_body_direct_field %}
-        body := req.{{ method.request_body_direct_field }}
+    {%- if method.is_multipart_body %}
+        multipartBuilder := xidlgohttp.NewMultipartBuilder()
+        {%- for param in method.body_params %}
+            if err := multipartBuilder.{% if param.multipart_kind == "binary" %}{% if param.optional %}AddOptionalBinary{% else %}AddBinary{% endif %}{% elif param.multipart_kind == "binary_list" %}{% if param.optional %}AddOptionalBinaryList{% else %}AddBinaryList{% endif %}{% elif param.multipart_kind == "text" %}{% if param.optional %}AddOptionalText{% else %}AddText{% endif %}{% elif param.multipart_kind == "text_list" %}{% if param.optional %}AddOptionalTextList{% else %}AddTextList{% endif %}{% else %}{% if param.optional %}AddOptionalJSON{% else %}AddJSON{% endif %}{% endif %}({{ param.wire_name | tojson }}, req.{{ param.field_name }}); err != nil { return nil, err }
+        {%- endfor %}
+        multipartContentType, requestBody, err := multipartBuilder.Finish()
+        if err != nil { return nil, err }
+        httpReq, err := http.NewRequestWithContext(ctx, "{{ method.http_method_name }}", requestURL, requestBody)
+    {%- else %}
+        {%- if method.request_body_struct %}
+            body := {{ method.request_body_struct }}{
+                {%- for param in method.body_params %}
+                    {{ param.field_name }}: req.{{ param.field_name }},
+                {%- endfor %}
+            }
+        {%- elif method.request_body_direct_field %}
+            body := req.{{ method.request_body_direct_field }}
+        {%- endif %}
+        var requestBody bytes.Buffer
+        {%- if method.request_body_struct or method.request_body_direct_field %}
+            if err := xidlgohttp.MustCodecForMime("{{ method.request_content_type }}").Encode(&requestBody, body); err != nil { return nil, err }
+        {%- endif %}
+        httpReq, err := http.NewRequestWithContext(ctx, "{{ method.http_method_name }}", requestURL, &requestBody)
     {%- endif %}
-    var requestBody bytes.Buffer
-    {%- if method.request_body_struct or method.request_body_direct_field %}
-        if err := xidlgohttp.MustCodecForMime("{{ method.request_content_type }}").Encode(&requestBody, body); err != nil { return nil, err }
-    {%- endif %}
-    httpReq, err := http.NewRequestWithContext(ctx, "{{ method.http_method_name }}", requestURL, &requestBody)
 {%- else %}
     httpReq, err := http.NewRequestWithContext(ctx, "{{ method.http_method_name }}", requestURL, nil)
 {%- endif %}
 if err != nil { return nil, err }
 {%- if method.has_body_params %}
-    httpReq.Header.Set("Content-Type", "{{ method.request_content_type }}")
+    {%- if method.is_multipart_body %}
+        httpReq.Header.Set("Content-Type", multipartContentType)
+    {%- else %}
+        httpReq.Header.Set("Content-Type", "{{ method.request_content_type }}")
+    {%- endif %}
 {%- endif %}
 httpReq.Header.Set("Accept", "{{ method.response_content_type }}")
 {%- if method.header_encode %}

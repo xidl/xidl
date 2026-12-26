@@ -179,6 +179,7 @@ pub(crate) struct ParamMeta {
     pub(crate) optional: bool,
     pub(crate) requires_presence: bool,
     pub(crate) source: ParamSource,
+    pub(crate) multipart_kind: Option<&'static str>,
 }
 
 pub(crate) struct MethodMeta {
@@ -197,6 +198,7 @@ pub(crate) struct MethodMeta {
     pub(crate) response_body_direct_ty: Option<String>,
     pub(crate) request_content_type: String,
     pub(crate) request_content_type_explicit: bool,
+    pub(crate) is_multipart_body: bool,
     pub(crate) response_status: String,
     pub(crate) response_content_type: String,
     pub(crate) response_content_type_explicit: bool,

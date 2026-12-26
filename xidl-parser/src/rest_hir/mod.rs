@@ -23,6 +23,7 @@ pub use model::*;
 pub use project::{project, project_with_options};
 pub use semantics::{UpgradeMode, WebSocketCodec, WebSocketConfig};
 pub(crate) use validate::VersionParameterValidator;
+pub use xidl_http::MIME_MULTIPART_FORM_DATA;
 pub use xidl_http::ParameterLocation as HttpParameterLocation;
 
 pub(crate) type RestHirResult<T> = Result<T, String>;

@@ -15,6 +15,7 @@ struct Declaration<'a> {
 
 enum DeclarationKind<'a> {
     BuiltinEnum(&'a hir::EnumDcl),
+    Enum,
     HttpUnion(&'a hir::UnionDef),
     Alias(&'a hir::TypeSpec),
     Type,
@@ -144,14 +145,23 @@ impl<'a> TypeDeclarations<'a> {
     }
 
     fn collect_constructed(&mut self, ty: &'a hir::ConstrTypeDcl, scope: &[String]) {
-        let kind = if let hir::ConstrTypeDcl::UnionDef(union) = ty
-            && has_annotation(&union.annotations, "http")
-        {
-            DeclarationKind::HttpUnion(union)
-        } else {
-            DeclarationKind::Type
+        let kind = match ty {
+            hir::ConstrTypeDcl::UnionDef(union) if has_annotation(&union.annotations, "http") => {
+                DeclarationKind::HttpUnion(union)
+            }
+            hir::ConstrTypeDcl::EnumDcl(_) => DeclarationKind::Enum,
+            _ => DeclarationKind::Type,
         };
         self.declare(ty.ident(), kind, scope);
+    }
+
+    pub(super) fn is_enum(&self, name: &hir::ScopedName, scope: &[String]) -> bool {
+        self.resolve(name, scope).is_some_and(|decl| {
+            matches!(
+                decl.kind,
+                DeclarationKind::Enum | DeclarationKind::BuiltinEnum(_)
+            )
+        })
     }
 
     fn resolve(&self, name: &hir::ScopedName, scope: &[String]) -> Option<&Declaration<'a>> {

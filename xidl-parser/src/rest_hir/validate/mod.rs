@@ -7,11 +7,13 @@ use super::semantics::{
 };
 use super::{HttpMethod, HttpParam, HttpParamKind, HttpRoute, RestHirResult};
 
+mod multipart;
 mod routes;
 mod version_parameter;
 mod webhooks;
 
 pub(super) use crate::hir::ParamDirection as HttpParamDirection;
+pub(super) use multipart::MultipartValidationInput;
 pub(super) use routes::{validate_unique_route_bindings, validate_unique_route_bindings_into};
 pub(crate) use version_parameter::VersionParameterValidator;
 pub(super) use webhooks::WebhookValidator;

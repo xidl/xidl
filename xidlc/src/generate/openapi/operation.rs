@@ -12,8 +12,8 @@ use crate::openapi::request_body::RequestBody;
 use crate::openapi::schema::{ObjectBuilder, Schema, Type};
 use crate::openapi::{Deprecated, RefOr, security::SecurityRequirement};
 use xidl_parser::rest_hir::{
-    HttpException, HttpMethod, HttpOperation, HttpOutputSource, HttpParamKind,
-    HttpRequestBodyShape, HttpResponseBodyShape,
+    HttpException, HttpMethod, HttpMultipartPartKind, HttpOperation, HttpOutputSource,
+    HttpParamKind, HttpRequestBodyShape, HttpResponseBodyShape,
     semantics::{HttpSecurityRequirement, HttpStreamKind},
 };
 
@@ -118,13 +118,15 @@ pub(crate) fn render_http_operation(
         }
     }
 
+    let is_multipart = op.http.request.body.is_multipart();
+    let mut multipart_encodings = Vec::new();
     let request_schema = match &op.http.request.body.shape {
         HttpRequestBodyShape::Empty => None,
         HttpRequestBodyShape::SingleValue {
             ty, source_param, ..
         } => {
             let schema = if xidl_parser::rest_hir::is_byte_sequence(ty) {
-                ObjectBuilder::new().schema_type(Type::String).into()
+                SchemaScope::binary_schema()
             } else {
                 scope.schema_for_type(ty)?
             };
@@ -133,9 +135,22 @@ pub(crate) fn render_http_operation(
         HttpRequestBodyShape::Object { fields } => {
             let mut object = ObjectBuilder::new().schema_type(Type::Object);
             for field in fields {
+                let field_schema = if is_multipart {
+                    let part_kind = field.resolved_multipart_kind();
+                    multipart_encodings.push((field.field_name.clone(), part_kind));
+                    match part_kind {
+                        HttpMultipartPartKind::Binary => SchemaScope::binary_schema(),
+                        HttpMultipartPartKind::BinaryList => scope.binary_list_schema(&field.ty),
+                        HttpMultipartPartKind::Text
+                        | HttpMultipartPartKind::TextList
+                        | HttpMultipartPartKind::Json => scope.schema_for_type(&field.ty)?,
+                    }
+                } else {
+                    scope.schema_for_type(&field.ty)?
+                };
                 object = object.property(
                     field.field_name.clone(),
-                    describe(&field.source_param, scope.schema_for_type(&field.ty)?)?,
+                    describe(&field.source_param, field_schema)?,
                 );
                 if !field.optional {
                     object = object.required(&field.field_name);
@@ -244,8 +259,13 @@ pub(crate) fn render_http_operation(
             .collect(),
         operation_id: operation_id(scope.module_path, interface_name, &op.meta.name),
         parameters,
-        request_body: final_request_schema
-            .map(|schema| request_body_schema(schema, &request_content_type)),
+        request_body: final_request_schema.map(|schema| {
+            if is_multipart {
+                SchemaScope::multipart_request_body(schema, &multipart_encodings)
+            } else {
+                request_body_schema(schema, &request_content_type)
+            }
+        }),
         request_stream_item_schema: matches!(op.meta.stream.kind, Some(HttpStreamKind::Client))
             .then_some(request_schema)
             .flatten(),
@@ -288,13 +308,7 @@ pub(crate) fn render_http_operation(
             .iter()
             .map(|repr| {
                 let schema = if repr.is_byte {
-                    RefOr::T(Schema::from(
-                        ObjectBuilder::new().schema_type(Type::String).format(Some(
-                            crate::openapi::schema::SchemaFormat::KnownFormat(
-                                crate::openapi::schema::KnownFormat::Binary,
-                            ),
-                        )),
-                    ))
+                    SchemaScope::binary_schema()
                 } else {
                     scope.schema_for_type(&repr.ty)?
                 };

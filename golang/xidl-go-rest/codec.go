@@ -23,6 +23,7 @@ type jsonCodec struct{}
 type formCodec struct{}
 type msgpackCodec struct{}
 type plainCodec struct{}
+type octetStreamCodec struct{}
 
 func MustCodecForMime(mime string) Codec {
 	switch strings.ToLower(strings.TrimSpace(mime)) {
@@ -34,6 +35,8 @@ func MustCodecForMime(mime string) Codec {
 		return msgpackCodec{}
 	case "text/plain":
 		return plainCodec{}
+	case "application/octet-stream":
+		return octetStreamCodec{}
 	default:
 		panic("unsupported mime type: " + mime)
 	}
@@ -119,6 +122,63 @@ func (plainCodec) Decode(r io.Reader, value any) error {
 		rv = rv.Field(0)
 	}
 	return assignScalar(rv, string(payload))
+}
+
+func (octetStreamCodec) ContentType() string { return "application/octet-stream" }
+func (octetStreamCodec) Encode(w io.Writer, value any) error {
+	data, ok, err := extractByteSlice(reflect.ValueOf(value))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	_, err = w.Write(data)
+	return err
+}
+func (octetStreamCodec) Decode(r io.Reader, value any) error {
+	payload, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	return assignByteSlice(value, payload)
+}
+
+func extractByteSlice(rv reflect.Value) ([]byte, bool, error) {
+	if !rv.IsValid() {
+		return nil, false, nil
+	}
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil, false, nil
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() != reflect.Slice || rv.Type().Elem().Kind() != reflect.Uint8 {
+		return nil, false, errors.New("octet-stream encoding requires a byte slice")
+	}
+	return rv.Bytes(), true, nil
+}
+
+func assignByteSlice(dst any, payload []byte) error {
+	rv := reflect.ValueOf(dst)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return errors.New("octet-stream decoding requires non-nil pointer")
+	}
+	target := rv.Elem()
+	for target.Kind() == reflect.Pointer {
+		if target.IsNil() {
+			target.Set(reflect.New(target.Type().Elem()))
+		}
+		target = target.Elem()
+	}
+	if target.Kind() != reflect.Slice || target.Type().Elem().Kind() != reflect.Uint8 {
+		return errors.New("octet-stream decoding requires pointer to byte slice")
+	}
+	copied := make([]byte, len(payload))
+	copy(copied, payload)
+	target.SetBytes(copied)
+	return nil
 }
 
 func structToValues(value any) (url.Values, error) {

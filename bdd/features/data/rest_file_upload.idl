@@ -1,0 +1,62 @@
+#pragma xidlc package Rest File Upload
+#pragma xidlc version v1
+
+enum Visibility {
+    PUBLIC,
+    PRIVATE
+};
+
+struct FileMetadata {
+    string author;
+    sequence<string> categories;
+};
+
+struct UploadSummary {
+    string bucket;
+    string title;
+    string visibility;
+    uint32 priority;
+    uint32 size;
+    uint32 content_checksum;
+    uint32 attachment_count;
+    uint32 attachment_bytes;
+    uint32 attachment_checksum;
+    string author;
+    uint32 category_count;
+    uint32 tag_count;
+};
+
+struct RawUploadSummary {
+    string media_type;
+    uint32 size;
+    uint32 first_byte;
+    uint32 checksum;
+};
+
+@no_security
+interface FileUploads {
+    @post(path = "/v1/files/{bucket}")
+    @request("multipart")
+    UploadSummary upload_bundle(
+        @path string bucket,
+        string title,
+        Visibility visibility,
+        @optional uint32 priority,
+        sequence<string> tags,
+        @rename("file") sequence<octet> content,
+        sequence<sequence<octet>> attachments,
+        @optional FileMetadata metadata
+    );
+
+    @post(path = "/v1/avatar")
+    @request("multipart")
+    RawUploadSummary upload_avatar(
+        @rename("avatar") sequence<octet> image
+    );
+
+    @post(path = "/v1/raw")
+    RawUploadSummary upload_raw(
+        @header @rename("Content-Type") @optional string media_type,
+        in sequence<octet> payload
+    );
+};

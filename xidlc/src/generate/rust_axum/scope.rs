@@ -1,4 +1,4 @@
-use super::transport::TypeRegistry;
+use super::transport::{TransportTypeDef, TypeRegistry};
 use crate::generate::rust::RustScopedNameResolver;
 use crate::generate::rust::util::{rust_ident, rust_scoped_name};
 use crate::generate::utils::scope::resolve_canonical;
@@ -49,6 +49,36 @@ impl<'a> TypeScope<'a> {
     /// Map keys retain their public scalar representation and ordering traits.
     pub(crate) fn public_type(self, ty: &hir::TypeSpec) -> crate::error::IdlcResult<String> {
         self.types.type_name_with_resolver(ty, &self)
+    }
+
+    /// Expands transparent typedef aliases without crossing fixed-array declarators.
+    pub(crate) fn resolve_alias(self, ty: &hir::TypeSpec) -> hir::TypeSpec {
+        let mut seen = Vec::new();
+        self.resolve_alias_inner(ty, &mut seen)
+    }
+
+    fn resolve_alias_inner(self, ty: &hir::TypeSpec, seen: &mut Vec<String>) -> hir::TypeSpec {
+        let hir::TypeSpec::ScopedName(name) = ty else {
+            return ty.clone();
+        };
+        let Some(key) = self.resolve(name) else {
+            return ty.clone();
+        };
+        if seen.contains(&key) {
+            return ty.clone();
+        }
+        let Some(TransportTypeDef::Typedef {
+            ty: hir::TypedefType::TypeSpec(inner),
+            declarator: hir::Declarator::SimpleDeclarator(_),
+        }) = self.registry.get(key.as_str())
+        else {
+            return ty.clone();
+        };
+        seen.push(key.clone());
+        let mut parent = key.split("::").map(str::to_string).collect::<Vec<_>>();
+        parent.pop();
+        self.in_declaration(&parent)
+            .resolve_alias_inner(inner, seen)
     }
 
     pub(crate) fn relative_path(output: &[String], canonical: &str) -> String {

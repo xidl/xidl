@@ -25,7 +25,14 @@ pub fn effective_media_type(
 ) -> Option<String> {
     annotation_value(method_annotations, target)
         .or_else(|| annotation_value(interface_annotations, target))
-        .and_then(|value| media_type_token_to_mime(&value).map(str::to_string))
+        .and_then(|value| {
+            let mime = if target.eq_ignore_ascii_case("request") {
+                request_media_type_token_to_mime(&value)
+            } else {
+                media_type_token_to_mime(&value)
+            };
+            mime.map(str::to_string)
+        })
 }
 
 pub(crate) fn annotation_value(annotations: &[hir::Annotation], target: &str) -> Option<String> {
@@ -44,9 +51,19 @@ pub(crate) fn annotation_value(annotations: &[hir::Annotation], target: &str) ->
     })
 }
 
-/// Translates a `@request`/`@response` format token into its canonical HTTP
-/// media type, or `None` when the token is not one of `json`, `urlencoded`,
-/// or `msgpack`.
+/// Translates a `@request` format token into its canonical HTTP media type,
+/// or `None` when the token is not one of `json`, `urlencoded`, `msgpack`,
+/// or `multipart`.
+pub(crate) fn request_media_type_token_to_mime(token: &str) -> Option<&'static str> {
+    if token.eq_ignore_ascii_case("multipart") {
+        Some(xidl_http::MIME_MULTIPART_FORM_DATA)
+    } else {
+        media_type_token_to_mime(token)
+    }
+}
+
+/// Translates a `@response` format token into its canonical HTTP media type,
+/// or `None` when the token is not one of `json`, `urlencoded`, or `msgpack`.
 pub(crate) fn media_type_token_to_mime(token: &str) -> Option<&'static str> {
     if token.eq_ignore_ascii_case("json") {
         Some(xidl_http::MIME_JSON)
