@@ -54,6 +54,7 @@ impl GenerateSpec {
             "go_rest" | "go-rest" => "go-rest",
             "openapi" => "openapi",
             "openrpc" | "open-rpc" => "openrpc",
+            "mcp" => "mcp",
             "version_map" | "version-map" => "version-map",
             custom => custom,
         }

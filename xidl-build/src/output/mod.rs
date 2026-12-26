@@ -11,8 +11,8 @@ use crate::Error;
 
 const MANIFEST_FILE_NAME: &str = "xidl.toml";
 
-/// Identifies the single primary JSON document produced by an `openapi` or
-/// `openrpc` generation run inside a private staging directory.
+/// Identifies the single primary JSON document produced by an `openapi`,
+/// `openrpc`, or `mcp` generation run inside a private staging directory.
 pub(crate) struct OutputDocument {
     prefix: &'static str,
     expected_name: Option<String>,
@@ -24,9 +24,10 @@ impl OutputDocument {
         let prefix = match canonical_lang {
             "openapi" => "openapi_",
             "openrpc" => "openrpc_",
+            "mcp" => "mcp_",
             _ => {
                 return Err(Error::Config(format!(
-                    "xidl-build: with_output_filename is only supported for openapi/openrpc \
+                    "xidl-build: with_output_filename is only supported for openapi/openrpc/mcp \
                      generators, got '{canonical_lang}'"
                 )));
             }

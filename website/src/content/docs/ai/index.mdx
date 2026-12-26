@@ -21,7 +21,12 @@ This section consolidates the most Agent-friendly context in the repository into
 xidlc gen --out-dir out rust api.idl
 xidlc gen --out-dir out rust-axum api.idl
 xidlc gen --out-dir out openapi api.idl
+xidlc gen --out-dir out mcp api.idl
 ```
+
+Use the built-in `mcp` target (`xidlc gen --out-dir out mcp api.idl`) to emit
+standalone MCP `2025-03-26` tool schemas (`mcp_<stem>.json`) with per-tool
+`$defs`, descriptions, and `ToolAnnotations` hints directly from XIDL contracts.
 
 ## Key Advice
 

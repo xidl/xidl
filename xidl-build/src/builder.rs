@@ -76,7 +76,7 @@ impl Builder {
     /// Selects the target generator language.
     ///
     /// Built-in target names and aliases match `xidlc`, such as `rust` (`rs`),
-    /// `rust-axum` (`axum`), `openapi`, and `openrpc` (`open-rpc`).
+    /// `rust-axum` (`axum`), `openapi`, `openrpc` (`open-rpc`), and `mcp`.
     pub fn with_lang(mut self, lang: impl Into<String>) -> Self {
         self.lang = lang.into();
         self
@@ -103,7 +103,8 @@ impl Builder {
     /// Publishes a generated single-file artifact under the requested name.
     ///
     /// Supported for generators that emit a single primary JSON document:
-    /// `openapi` (`openapi_{filename}.json`) and `openrpc` (`openrpc_{filename}.json`).
+    /// `openapi` (`openapi_{filename}.json`), `openrpc` (`openrpc_{filename}.json`),
+    /// and `mcp` (`mcp_{filename}.json`).
     /// Generation uses a private directory, so concurrent calls do not share
     /// intermediate files. Supporting documents are published beside the
     /// destination before the completed artifact replaces it.

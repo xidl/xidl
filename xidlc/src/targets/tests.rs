@@ -34,6 +34,7 @@ fn test_plugin_from_str() {
         ("openapi", Plugin::Openapi),
         ("openrpc", Plugin::Openrpc),
         ("open-rpc", Plugin::Openrpc),
+        ("mcp", Plugin::Mcp),
         ("version_map", Plugin::VersionMap),
         ("version-map", Plugin::VersionMap),
         (
@@ -84,6 +85,7 @@ fn canonical_names_and_defaults_cover_all_builtin_targets() {
         (Plugin::GoRest, "go-rest", (false, true)),
         (Plugin::Openapi, "openapi", (false, true)),
         (Plugin::Openrpc, "openrpc", (false, true)),
+        (Plugin::Mcp, "mcp", (false, true)),
         (Plugin::VersionMap, "version-map", (false, true)),
     ];
 

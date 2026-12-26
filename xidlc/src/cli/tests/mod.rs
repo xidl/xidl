@@ -1,5 +1,6 @@
 mod fmt_lint;
 mod manifest;
+mod mcp;
 
 use super::generate::GenPlan;
 use super::version::VersionCommand;

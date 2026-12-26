@@ -45,6 +45,8 @@ pub enum Plugin {
     Openapi,
     /// OpenRPC document.
     Openrpc,
+    /// MCP tool schema document.
+    Mcp,
     /// Version map document.
     VersionMap,
     /// External `xidl-<lang>` plugin.
@@ -68,6 +70,7 @@ impl Plugin {
             "go_rest" | "go-rest" => Self::GoRest,
             "openapi" => Self::Openapi,
             "openrpc" | "open-rpc" => Self::Openrpc,
+            "mcp" => Self::Mcp,
             "version_map" | "version-map" => Self::VersionMap,
             custom => Self::Custom(custom.to_owned()),
         }
@@ -89,6 +92,7 @@ impl Plugin {
             Self::GoRest => "go-rest",
             Self::Openapi => "openapi",
             Self::Openrpc => "openrpc",
+            Self::Mcp => "mcp",
             Self::VersionMap => "version-map",
             Self::Custom(lang) => lang,
         }

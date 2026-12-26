@@ -22,6 +22,7 @@ This page summarizes the targets currently supported built-in by `xidlc` and the
 | `go-rest` | `go_rest` | Go HTTP bindings | Go HTTP services |
 | `openapi` | None | `openapi_{filename}.json` | Documentation and downstream consumption |
 | `openrpc` | `open-rpc` | `openrpc_<stem>.json` | JSON-RPC documentation |
+| `mcp` | None | `mcp_<stem>.json` | MCP Tool Schema (`2025-03-26`) for AI agents |
 
 ## `--client` and `--server`
 
@@ -43,11 +44,14 @@ server-only output, or `--client --server` to generate both sides.
 - **JSON-RPC**: Choose `rust-jsonrpc`.
 - **Publishing HTTP contracts externally**: Choose `openapi`.
 - **Publishing JSON-RPC contracts externally**: Choose `openrpc`.
+- **Exposing tools to AI agents / MCP clients**: Choose `mcp`.
 - **Debugging internal representations**: Choose `hir`, `rest-hir`, or `typed-ast`.
 
 ## Schema File Output
 
-In addition to generating code, XIDL can also generate OpenAPI and OpenRPC files suitable for HTTP and JSON-RPC:
+In addition to generating code, XIDL can also generate OpenAPI, OpenRPC, and MCP
+tool schema files suitable for HTTP, JSON-RPC, and AI agent integration:
 
 - `openapi`
 - `openrpc`
+- `mcp`

@@ -302,3 +302,51 @@ fn bundle_backend_selects_and_renames_a_versioned_document() {
         document
     );
 }
+
+#[test]
+fn bundle_backend_generates_and_renames_mcp_artifact() {
+    let scratch = tempfile::tempdir().expect("create temp dir");
+    let out_dir = scratch.path().join("out");
+    fs::create_dir_all(&out_dir).expect("create output dir");
+    let input = scratch.path().join("hello_world.idl");
+    fs::write(&input, HELLO_WORLD_IDL).expect("write input idl");
+
+    xidl_build::Builder::new()
+        .with_lang("mcp")
+        .with_out_dir(&out_dir)
+        .with_output_filename("tools.json")
+        .compile(&[&input])
+        .expect("bundled mcp generation should succeed");
+
+    let entries: Vec<OsString> = fs::read_dir(&out_dir)
+        .expect("read out_dir")
+        .map(|entry| entry.expect("dir entry").file_name())
+        .collect();
+    assert_eq!(entries, vec![OsString::from("tools.json")]);
+
+    let raw = fs::read_to_string(out_dir.join("tools.json")).expect("read renamed mcp artifact");
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid mcp json");
+    assert_eq!(parsed["mcp_schema_version"], "2025-03-26");
+    assert_eq!(parsed["server"]["name"], "hello_world");
+    let tools = parsed["tools"].as_array().expect("tools array");
+    let names: Vec<&str> = tools
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("tool name"))
+        .collect();
+    assert_eq!(
+        names,
+        vec!["HelloWorld_getComplexStructs", "HelloWorld_sayHello"]
+    );
+    assert!(
+        tools[0]
+            .pointer("/outputSchema/$defs/ComplexStruct")
+            .is_some(),
+        "expected ComplexStruct in outputSchema.$defs: {parsed}"
+    );
+    assert!(
+        tools[0]
+            .pointer("/outputSchema/$defs/SimpleStruct")
+            .is_some(),
+        "expected transitive SimpleStruct in outputSchema.$defs: {parsed}"
+    );
+}

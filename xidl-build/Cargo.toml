@@ -23,6 +23,7 @@ bundle = [
   "gen-rust-axum",
   "gen-openapi",
   "gen-openrpc",
+  "gen-mcp",
   "gen-rust-jsonrpc",
 ]
 # Weak optional generator forwards: these only activate compiled-in xidlc
@@ -37,6 +38,7 @@ gen-go = ["xidlc?/gen-go"]
 gen-go-rest = ["gen-go", "xidlc?/gen-go-rest"]
 gen-openapi = ["xidlc?/gen-openapi"]
 gen-openrpc = ["xidlc?/gen-openrpc"]
+gen-mcp = ["xidlc?/gen-mcp"]
 
 [dependencies]
 tempfile.workspace = true

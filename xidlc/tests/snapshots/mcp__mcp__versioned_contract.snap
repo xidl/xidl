@@ -1,0 +1,209 @@
+---
+source: xidlc/tests/mcp.rs
+expression: output
+---
+===============
+mcp_versioned_calc.v1.json
+===============
+{
+  "mcp_schema_version": "2025-03-26",
+  "server": {
+    "name": "versioned_calc",
+    "version": "1.0"
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Add two 64-bit integers.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          },
+          "b": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "type": "object"
+      },
+      "name": "v1_Calc_add",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "v1.Calc.add"
+    },
+    {
+      "description": "Legacy single-operand operation.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "a"
+        ],
+        "type": "object"
+      },
+      "name": "v1_Calc_legacy",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "v1.Calc.legacy"
+    }
+  ]
+}
+===============
+mcp_versioned_calc.v2.json
+===============
+{
+  "mcp_schema_version": "2025-03-26",
+  "server": {
+    "name": "versioned_calc",
+    "version": "2.0"
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Add two 64-bit integers.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          },
+          "b": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "type": "object"
+      },
+      "name": "v2_Calc_add",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "format": "int64",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "v2.Calc.add"
+    },
+    {
+      "description": "Compute the sum of a sequence of numbers.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "values": {
+            "items": {
+              "format": "int64",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "type": "object"
+      },
+      "name": "v2_Calc_total",
+      "outputSchema": {
+        "$defs": {
+          "v2.Sum": {
+            "additionalProperties": false,
+            "properties": {
+              "total": {
+                "format": "int64",
+                "maximum": 9223372036854775807,
+                "minimum": -9223372036854775808,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "$ref": "#/$defs/v2.Sum"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "v2.Calc.total"
+    }
+  ]
+}
