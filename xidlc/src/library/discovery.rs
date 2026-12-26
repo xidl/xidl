@@ -48,6 +48,19 @@ impl LoadedManifest {
         }))
     }
 
+    /// Loads the `xidl.toml` manifest at `path`, failing when none exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::ManifestNotFound`] when `path` is neither a
+    /// `xidl.toml` file nor a directory containing one, and
+    /// [`LibraryError::Manifest`] when an existing manifest is invalid.
+    pub fn require(path: &Path) -> Result<Self, LibraryError> {
+        Self::discover(path)?.ok_or_else(|| LibraryError::ManifestNotFound {
+            path: path.to_path_buf(),
+        })
+    }
+
     /// Path of the `xidl.toml` that was loaded.
     pub fn path(&self) -> &Path {
         &self.path

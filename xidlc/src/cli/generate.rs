@@ -1,5 +1,5 @@
 use crate::cli::Cli;
-use crate::driver::ArgsGenerate;
+use crate::driver::{ArgsGenerate, ManifestGenerate};
 use crate::error::{IdlcError, IdlcResult};
 #[cfg(feature = "gen-openapi")]
 use crate::targets::OPENAPI_VERSION_PROPERTY;
@@ -10,8 +10,9 @@ use std::path::PathBuf;
 
 #[derive(Debug, Args)]
 pub(super) struct ArgsGen {
-    #[arg(long = "out-dir", short = 'o', default_value = ".", global = true)]
-    pub(super) out_dir: String,
+    /// Output directory (or base directory override for `xidl.toml` relative `out_dir`s).
+    #[arg(long = "out-dir", short = 'o', global = true)]
+    pub(super) out_dir: Option<String>,
     #[arg(long = "dry-run", default_value_t = false, global = true)]
     pub(super) dry_run: bool,
     /// Generate only this API version (version enum member name or value).
@@ -25,8 +26,14 @@ pub(super) struct ArgsGen {
     /// Generate these API versions, comma separated, or `*` for every version.
     #[arg(long = "api-versions", value_name = "VERSIONS", global = true)]
     pub(super) api_versions: Option<String>,
+    /// Path to `xidl.toml` or its directory when running `[[generate]]` targets.
+    #[arg(long = "manifest", short = 'm', value_name = "PATH")]
+    pub(super) manifest: Option<PathBuf>,
+    /// Only run matching `[[generate]]` targets from `xidl.toml` (repeatable).
+    #[arg(long = "target", value_name = "TARGET")]
+    pub(super) targets: Vec<String>,
     #[command(subcommand)]
-    pub(super) lang: GenLang,
+    pub(super) lang: Option<GenLang>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -155,15 +162,54 @@ pub(super) struct SharedGenArgs {
     api_versions: Option<String>,
 }
 
+#[derive(Debug)]
+pub(super) enum GenPlan {
+    Single {
+        args: ArgsGenerate,
+        help_command: Box<clap::Command>,
+    },
+    Manifest(ManifestGenerate),
+}
+
 impl ArgsGen {
-    pub(super) fn into_driver_args(self) -> IdlcResult<ArgsGenerate> {
-        let shared = SharedGenArgs {
-            out_dir: self.out_dir,
-            dry_run: self.dry_run,
-            api_version: self.api_version,
-            api_versions: self.api_versions,
-        };
-        self.lang.into_driver_args(shared)
+    pub(super) fn into_plan(self) -> IdlcResult<GenPlan> {
+        match self.lang {
+            Some(lang) => {
+                if self.manifest.is_some() {
+                    return Err(IdlcError::fmt(
+                        "cli gen: `--manifest` cannot be combined with a `<lang>` subcommand; \
+                         pass the manifest path as a positional input instead",
+                    ));
+                }
+                if !self.targets.is_empty() {
+                    return Err(IdlcError::fmt(
+                        "cli gen: `--target` can only be used in manifest mode without a \
+                         `<lang>` subcommand",
+                    ));
+                }
+                let help_command = lang.help_command();
+                let shared = SharedGenArgs {
+                    out_dir: self.out_dir.unwrap_or_else(|| ".".to_string()),
+                    dry_run: self.dry_run,
+                    api_version: self.api_version,
+                    api_versions: self.api_versions,
+                };
+                Ok(GenPlan::Single {
+                    args: lang.into_driver_args(shared)?,
+                    help_command: Box::new(help_command),
+                })
+            }
+            None => {
+                let manifest = self.manifest.unwrap_or_else(|| PathBuf::from("."));
+                let request = ManifestGenerate::new(manifest)
+                    .with_out_dir(self.out_dir.map(PathBuf::from))
+                    .with_dry_run(self.dry_run)
+                    .with_targets(self.targets)
+                    .with_api_version(self.api_version)
+                    .with_api_versions(self.api_versions);
+                Ok(GenPlan::Manifest(request))
+            }
+        }
     }
 }
 

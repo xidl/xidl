@@ -1,4 +1,4 @@
-use super::manifest::ManifestError;
+use super::manifest::{MANIFEST_FILE_NAME, ManifestError};
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
@@ -8,6 +8,11 @@ use std::path::PathBuf;
 pub enum LibraryError {
     /// A manifest could not be read or validated.
     Manifest(ManifestError),
+    /// No `xidl.toml` manifest was found at the requested path.
+    ManifestNotFound {
+        /// Path that was searched for a manifest.
+        path: PathBuf,
+    },
     /// A file or directory could not be read or written.
     Io {
         /// Path the operation targeted.
@@ -85,6 +90,11 @@ impl fmt::Display for LibraryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Manifest(err) => write!(f, "{err}"),
+            Self::ManifestNotFound { path } => write!(
+                f,
+                "no `{MANIFEST_FILE_NAME}` manifest found at {}",
+                path.display()
+            ),
             Self::Io { path, source } => write!(f, "failed to access {}: {source}", path.display()),
             Self::Source { name, src, reason } => {
                 write!(
@@ -139,7 +149,8 @@ impl Error for LibraryError {
         match self {
             Self::Manifest(err) => Some(err),
             Self::Io { source, .. } => Some(source),
-            Self::Source { .. }
+            Self::ManifestNotFound { .. }
+            | Self::Source { .. }
             | Self::Fetch { .. }
             | Self::PathDependency { .. }
             | Self::Command { .. }

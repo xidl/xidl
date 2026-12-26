@@ -6,22 +6,35 @@ impl Cli {
     pub fn run(self) -> CliResult<()> {
         match self.command {
             Command::Lint(args) => args.execute(),
-            Command::Gen(args) => {
-                let help_command = args.lang.help_command();
-                let args = args.into_driver_args()?;
-                if args.files.is_empty() {
-                    help_command.clone().print_help()?;
-                    println!();
-                    return Ok(());
+            Command::Gen(args) => match args.into_plan()? {
+                generate::GenPlan::Single {
+                    args,
+                    mut help_command,
+                } => {
+                    if args.files.is_empty() {
+                        help_command.print_help()?;
+                        println!();
+                        return Ok(());
+                    }
+                    let manifests = crate::library::LibraryLoader::new().discover(&args.files)?;
+                    if switch_toolchain(&manifests)? == ToolchainAction::Delegated {
+                        return Ok(());
+                    }
+                    let resolved = crate::library::LibraryLoader::new().resolve(&args.files)?;
+                    driver::Driver::run_resolved(args, resolved)?;
+                    Ok(())
                 }
-                let manifests = crate::library::LibraryLoader::new().discover(&args.files)?;
-                if switch_toolchain(&manifests)? == ToolchainAction::Delegated {
-                    return Ok(());
+                generate::GenPlan::Manifest(request) => {
+                    let loaded = crate::library::LoadedManifest::require(&request.manifest)?;
+                    if switch_toolchain(std::slice::from_ref(&loaded))?
+                        == ToolchainAction::Delegated
+                    {
+                        return Ok(());
+                    }
+                    driver::Driver::run_manifest_loaded(request, loaded)?;
+                    Ok(())
                 }
-                let resolved = crate::library::LibraryLoader::new().resolve(&args.files)?;
-                driver::Driver::run_resolved(args, resolved)?;
-                Ok(())
-            }
+            },
             Command::Version(args) => args.execute(),
             Command::Fmt(args) => args.execute(),
             Command::Import(args) => {

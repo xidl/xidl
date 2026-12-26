@@ -29,7 +29,52 @@ fn discovery_accepts_a_manifest_path_and_its_directory() {
     assert_eq!(by_dir.dir(), dir.as_path());
     assert_eq!(by_dir.path(), dir.join("xidl.toml").as_path());
     assert_eq!(by_file.manifest(), &manifest);
+    assert_eq!(LoadedManifest::require(&dir).unwrap().manifest(), &manifest);
+    assert_eq!(
+        LoadedManifest::require(&dir.join("xidl.toml"))
+            .unwrap()
+            .manifest(),
+        &manifest
+    );
     cleanup(dir);
+}
+
+#[test]
+fn require_reports_missing_and_invalid_manifests() {
+    use std::error::Error;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let explicit_missing = dir.path().join("xidl.toml");
+    let plain_idl = dir.path().join("api.idl");
+    write(&plain_idl, "struct A { int32 v; };\n");
+
+    for candidate in [dir.path(), explicit_missing.as_path(), plain_idl.as_path()] {
+        let err = LoadedManifest::require(candidate).unwrap_err();
+        assert!(
+            matches!(&err, LibraryError::ManifestNotFound { path } if path == candidate),
+            "{err:?}"
+        );
+        assert!(
+            err.to_string().contains("no `xidl.toml` manifest found"),
+            "{err}"
+        );
+        assert!(err.source().is_none());
+    }
+
+    // An existing malformed manifest must propagate ManifestError, not ManifestNotFound.
+    write(
+        &explicit_missing,
+        "name = \"broken\"\nversion = \"not-semver\"\n",
+    );
+    let invalid = LoadedManifest::require(dir.path()).unwrap_err();
+    assert!(
+        matches!(
+            &invalid,
+            LibraryError::Manifest(ManifestError::InvalidField { field, .. })
+                if field == "version"
+        ),
+        "{invalid:?}"
+    );
 }
 
 #[test]

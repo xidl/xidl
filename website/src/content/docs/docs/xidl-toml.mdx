@@ -1,6 +1,6 @@
 ---
 title: "Library Manifests"
-description: "`xidl.toml`: library identity, inputs, compiler range, dependencies, and plugins."
+description: "`xidl.toml`: library identity, inputs, compiler range, dependencies, plugins, and generate targets."
 sidebar:
   order: 5
 ---
@@ -42,6 +42,7 @@ compiler = ">=0.100"
 | `compiler` | Compiler version range, optional. |
 | `[dependencies]` | Other libraries this one uses, optional. |
 | `[plugins]` | External generators and linters, optional. |
+| `[[generate]]` | Declarative multi-target code generation entries, optional. |
 
 Unknown keys are rejected, so a typo fails with the file name, the key, and the
 offending value instead of being ignored.
@@ -140,6 +141,60 @@ Downloaded archives are checked against the release `.sha256` file and cached
 at `~/.xidl/plugins/<host>/<owner>/<repo>/<tag>/<bin>`. `XIDL_HOME` overrides
 that home. When the requested key is not declared, `xidlc` still looks for
 `xidl-<name>` on `PATH`.
+
+## Generate Targets
+
+`[[generate]]` declares one or more code generation targets so a single
+`xidlc gen` command can emit every binding and specification a library needs:
+
+```toml
+[[generate]]
+target = "rust-axum"
+out_dir = "gen/rust"
+server = true
+client = true
+mock = false
+
+[[generate]]
+target = "ts-rest"
+out_dir = "gen/ts"
+api_version = "v1"
+
+[[generate]]
+target = "openapi"
+out_dir = "gen/openapi"
+api_versions = "*"
+options = { openapi_version = "3.1" }
+```
+
+| Key | Meaning |
+| --- | --- |
+| `target` | Required. Built-in target name or alias (such as `rust-axum`, `ts-rest`, `openapi`), or an external `[plugins]` key. |
+| `out_dir` | Required. Output directory for the target. Relative paths resolve against the manifest directory (or `--out-dir` when overridden on the CLI); absolute paths are used as-is. |
+| `client` | Optional boolean enabling client code generation. |
+| `server` | Optional boolean enabling server code generation. |
+| `mock` | Optional boolean enabling mock generation; defaults to `false`. |
+| `api_version` | Optional single API version selector. Conflicts with `api_versions`. |
+| `api_versions` | Optional comma-separated version list or `"*"` for all versions. Conflicts with `api_version`. |
+| `options` | Optional table of string key-value generator options (for example `{ openapi_version = "3.1" }`). |
+
+When both `client` and `server` are omitted, `xidlc` uses the target's default
+roles (for example client-only for `typescript-rest` and server-only for
+`rust-axum`). Setting either key disables the omitted one unless both are set.
+
+Run all declared targets from the library directory:
+
+```bash
+xidlc gen
+```
+
+Point at another manifest, override the base output directory for relative
+`out_dir` entries, or run a subset of targets (matching either raw or canonical
+target names):
+
+```bash
+xidlc gen --manifest path/to/xidl.toml --out-dir build --target rust-axum --target openapi
+```
 
 ## Compiler Range
 
