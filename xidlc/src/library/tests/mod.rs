@@ -3,7 +3,7 @@
 mod inputs;
 mod loader;
 mod package;
-mod plugin;
+pub(super) mod plugin;
 mod source;
 mod support;
 mod toolchain;

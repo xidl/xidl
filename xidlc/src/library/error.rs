@@ -84,6 +84,13 @@ pub enum LibraryError {
         /// Why resolution failed.
         reason: String,
     },
+    /// A lockfile could not be read, written, or matched against `xidl.toml`.
+    Lockfile {
+        /// Lockfile path.
+        path: PathBuf,
+        /// Why the lockfile operation or check failed.
+        reason: String,
+    },
 }
 
 impl fmt::Display for LibraryError {
@@ -133,6 +140,9 @@ impl fmt::Display for LibraryError {
             Self::Plugin { name, reason } => {
                 write!(f, "failed to resolve plugin `{name}`: {reason}")
             }
+            Self::Lockfile { path, reason } => {
+                write!(f, "lockfile {}: {reason}", path.display())
+            }
             Self::NoInputs { dir, patterns } => write!(
                 f,
                 "no IDL inputs found in {} for patterns [{}]",
@@ -158,7 +168,8 @@ impl Error for LibraryError {
             | Self::CacheRoot
             | Self::NoInputs { .. }
             | Self::Mount { .. }
-            | Self::Plugin { .. } => None,
+            | Self::Plugin { .. }
+            | Self::Lockfile { .. } => None,
         }
     }
 }
@@ -176,6 +187,14 @@ impl LibraryError {
     pub(crate) fn plugin(name: &str, reason: impl Into<String>) -> Self {
         Self::Plugin {
             name: name.to_string(),
+            reason: reason.into(),
+        }
+    }
+
+    /// Lockfile failure that names `path`.
+    pub(crate) fn lockfile(path: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
+        Self::Lockfile {
+            path: path.into(),
             reason: reason.into(),
         }
     }

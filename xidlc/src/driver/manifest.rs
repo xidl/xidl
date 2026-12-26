@@ -13,6 +13,8 @@ pub struct ManifestGenerate {
     pub out_dir: Option<PathBuf>,
     /// Run generation without writing output files.
     pub dry_run: bool,
+    /// Require an up-to-date `xidl.lock` for remote dependencies and plugins.
+    pub locked: bool,
     /// Optional filter restricting execution to matching `[[generate]]` entries.
     pub targets: Vec<String>,
     /// Optional single API version override applied to every selected target.
@@ -28,6 +30,7 @@ impl ManifestGenerate {
             manifest: manifest.into(),
             out_dir: None,
             dry_run: false,
+            locked: false,
             targets: Vec::new(),
             api_version: None,
             api_versions: None,
@@ -43,6 +46,12 @@ impl ManifestGenerate {
     /// Sets whether generation should skip writing output files.
     pub fn with_dry_run(mut self, dry_run: bool) -> Self {
         self.dry_run = dry_run;
+        self
+    }
+
+    /// Requires an up-to-date `xidl.lock` for remote dependencies and plugins.
+    pub fn with_locked(mut self, locked: bool) -> Self {
+        self.locked = locked;
         self
     }
 
@@ -86,7 +95,9 @@ impl ManifestGenerator {
     pub(super) fn run_loaded(self, loaded: LoadedManifest) -> IdlcResult<()> {
         self.validate_version_overrides()?;
         let selected = self.select_targets(&loaded)?;
-        let resolved = LibraryLoader::new().resolve(&[loaded.path().to_path_buf()])?;
+        let resolved = LibraryLoader::new()
+            .with_locked(self.request.locked)
+            .resolve(&[loaded.path().to_path_buf()])?;
         self.execute(&loaded, &selected, resolved)
     }
 

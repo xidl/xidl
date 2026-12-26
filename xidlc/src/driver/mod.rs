@@ -236,7 +236,8 @@ impl Driver {
 
         resolved.check_compiler()?;
 
-        let plugins = PluginSession::from_manifests(resolved.manifests());
+        let plugins =
+            PluginSession::from_manifests_locked(resolved.manifests(), resolved.is_locked());
         let mut generator = generate::Generator::with_plugins(self.args.lang.clone(), plugins);
         let mut props = self.args.generator_props();
         if !resolved.mounts().is_empty() {

@@ -196,6 +196,45 @@ target names):
 xidlc gen --manifest path/to/xidl.toml --out-dir build --target rust-axum --target openapi
 ```
 
+## Lockfile (`xidl.lock`)
+
+`xidl.lock` sits beside `xidl.toml` and pins every remote Git dependency to its
+exact commit SHA and every remote plugin to its resolved release tag and
+per-platform archive SHA-256 checksums:
+
+```toml
+version = 1
+
+[[dependencies]]
+name = "timestamp"
+src = "github.com/xidl/timestamp"
+reference = "v1.2.3"
+commit = "0123456789abcdef0123456789abcdef01234567"
+
+[[plugins]]
+name = "docs"
+repo = "github.com/xidl/xidl-community"
+bin = "xidl-http-docs"
+tag = "v0.3.0"
+
+[plugins.checksums]
+aarch64-apple-darwin = "<64-hex-sha256>"
+x86_64-unknown-linux-musl = "<64-hex-sha256>"
+```
+
+Local `path` dependencies and `path` plugins remain editable references and are
+not recorded in `xidl.lock`.
+
+| Command | Meaning |
+| --- | --- |
+| `xidlc lock [PATH]` | Resolves remote `[dependencies]` and `[plugins]`, merges existing platform checksums, and writes `xidl.lock` atomically. |
+| `xidlc lock --check [PATH]` | Verifies `xidl.lock` exists, parses cleanly, and matches every remote dependency and plugin in `xidl.toml` (exits `1` on drift). |
+| `xidlc lock --update [PATH]` | Re-resolves tags and semantic version ranges to the newest matching releases and rewrites `xidl.lock`. |
+| `xidlc gen --locked ...` | Requires an up-to-date `xidl.lock` (and matching host checksum for any requested remote plugin) before generating code, in both single-target and manifest `[[generate]]` modes. |
+
+When a sibling `xidl.lock` exists next to `xidl.toml`, `xidlc` automatically
+checks out locked Git commits and installs locked plugin tags while verifying
+the recorded archive SHA-256.
 ## Compiler Range
 
 `compiler` is a semantic version requirement. When the running `xidlc` already

@@ -19,6 +19,35 @@ pub trait PackageFetcher {
 
     /// Reports whether `destination` already holds `dependency`'s revision.
     fn is_current(&self, dependency: &Dependency, destination: &Path) -> bool;
+
+    /// Resolves the exact Git commit SHA materialized in `destination`.
+    fn resolve_commit(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+        destination: &Path,
+    ) -> Result<String, LibraryError> {
+        let _ = dependency;
+        let commit_file = destination.join(COMMIT_MARKER);
+        let commit =
+            std::fs::read_to_string(&commit_file).map_err(|source| LibraryError::Fetch {
+                name: name.to_string(),
+                src: destination.display().to_string(),
+                reason: format!(
+                    "cannot read commit marker {}: {source}",
+                    commit_file.display()
+                ),
+            })?;
+        let commit = commit.trim().to_string();
+        if commit.is_empty() {
+            return Err(LibraryError::Fetch {
+                name: name.to_string(),
+                src: destination.display().to_string(),
+                reason: format!("empty commit marker at {}", commit_file.display()),
+            });
+        }
+        Ok(commit)
+    }
 }
 
 /// Cache of fetched dependency packages, rooted at `~/.xidl/pkg`.
@@ -86,6 +115,73 @@ impl PackageStore {
     /// Returns [`LibraryError::Fetch`] when the repository cannot be cloned, and
     /// names the dependency and its source in the message.
     pub fn ensure(&self, name: &str, dependency: &Dependency) -> Result<PathBuf, LibraryError> {
+        let (cache_dir, source) = self.materialize(name, dependency, false)?;
+        Ok(match source.subdir() {
+            Some(subdir) => cache_dir.join(subdir),
+            None => cache_dir,
+        })
+    }
+
+    /// Directory to mount for `name` pinned to an exact locked `commit` SHA.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::Source`] for path dependencies and
+    /// [`LibraryError::Fetch`] when the locked commit cannot be checked out.
+    pub fn ensure_locked(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+        commit: &str,
+    ) -> Result<PathBuf, LibraryError> {
+        let Some((src, _)) = dependency.git() else {
+            return Err(LibraryError::Source {
+                name: name.to_string(),
+                src: dependency.path().unwrap_or("<unknown path>").to_string(),
+                reason: "path dependencies are mounted directly and are not fetched".to_string(),
+            });
+        };
+        let pinned = Dependency::new(src, Revision::Rev(commit.to_string()));
+        self.ensure(name, &pinned)
+    }
+
+    /// Materializes `dependency` and returns its resolved Git commit SHA.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::Fetch`] when the repository cannot be fetched or
+    /// its commit SHA cannot be determined.
+    pub fn resolve_commit(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+    ) -> Result<String, LibraryError> {
+        let (cache_dir, _) = self.materialize(name, dependency, false)?;
+        self.fetcher.resolve_commit(name, dependency, &cache_dir)
+    }
+
+    /// Re-fetches `dependency` from its remote and returns the resolved commit SHA.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::Fetch`] when the repository cannot be refreshed
+    /// or its commit SHA cannot be determined.
+    pub fn refresh_commit(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+    ) -> Result<String, LibraryError> {
+        let (cache_dir, _) = self.materialize(name, dependency, true)?;
+        self.fetcher.resolve_commit(name, dependency, &cache_dir)
+    }
+
+    /// Ensures the cache directory holds `dependency`, optionally forcing a fresh fetch.
+    fn materialize(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+        force: bool,
+    ) -> Result<(PathBuf, PackageSource), LibraryError> {
         let Some((src, revision)) = dependency.git() else {
             return Err(LibraryError::Source {
                 name: name.to_string(),
@@ -93,8 +189,9 @@ impl PackageStore {
                 reason: "path dependencies are mounted directly and are not fetched".to_string(),
             });
         };
+        let source = PackageSource::parse(name, src)?;
         let cache_dir = self.git_cache_dir(name, src, revision)?;
-        if !self.fetcher.is_current(dependency, &cache_dir) {
+        if force || !self.fetcher.is_current(dependency, &cache_dir) {
             if cache_dir.exists() {
                 std::fs::remove_dir_all(&cache_dir).map_err(|source| LibraryError::Io {
                     path: cache_dir.clone(),
@@ -115,12 +212,7 @@ impl PackageStore {
                     reason: err.to_string(),
                 })?;
         }
-
-        let source = PackageSource::parse(name, src)?;
-        Ok(match source.subdir() {
-            Some(subdir) => cache_dir.join(subdir),
-            None => cache_dir,
-        })
+        Ok((cache_dir, source))
     }
 
     /// Root of the package cache.
@@ -149,6 +241,9 @@ fn version_segment(revision: &str) -> String {
 /// File inside a cached package recording the revision it was fetched at.
 const REVISION_MARKER: &str = ".xidl-revision";
 
+/// File inside a cached package recording the resolved Git commit SHA.
+const COMMIT_MARKER: &str = ".xidl-commit";
+
 /// Fetches dependencies with `git`, preferring a sparse checkout.
 pub struct GitPackageFetcher;
 
@@ -158,6 +253,17 @@ impl GitPackageFetcher {
         let mut full = vec!["-c".to_string(), "advice.detachedHead=false".to_string()];
         full.extend(args);
         CommandRunner::output("git", &full)
+    }
+
+    /// Reads the checked-out commit SHA at `dest`.
+    fn head_commit(dest: &str) -> Result<String, LibraryError> {
+        let output = Self::git(vec![
+            "-C".to_string(),
+            dest.to_string(),
+            "rev-parse".to_string(),
+            "HEAD".to_string(),
+        ])?;
+        Ok(output.trim().to_string())
     }
 
     /// Fetches `revision`, returning the ref the checkout should use.
@@ -180,6 +286,7 @@ impl GitPackageFetcher {
             "-C".to_string(),
             dest.to_string(),
             "fetch".to_string(),
+            "--tags".to_string(),
             "origin".to_string(),
         ])?;
         Ok(revision.to_string())
@@ -246,6 +353,13 @@ impl PackageFetcher for GitPackageFetcher {
             target,
         ])?;
 
+        let commit = Self::head_commit(&dest)?;
+        std::fs::write(destination.join(COMMIT_MARKER), &commit).map_err(|source| {
+            LibraryError::Io {
+                path: destination.join(COMMIT_MARKER),
+                source,
+            }
+        })?;
         std::fs::write(destination.join(REVISION_MARKER), revision).map_err(|source| {
             LibraryError::Io {
                 path: destination.join(REVISION_MARKER),
@@ -261,5 +375,25 @@ impl PackageFetcher for GitPackageFetcher {
         };
         std::fs::read_to_string(destination.join(REVISION_MARKER))
             .is_ok_and(|current| current.trim() == revision.as_str())
+    }
+
+    fn resolve_commit(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+        destination: &Path,
+    ) -> Result<String, LibraryError> {
+        if let Ok(commit) = std::fs::read_to_string(destination.join(COMMIT_MARKER)) {
+            let trimmed = commit.trim();
+            if !trimmed.is_empty() {
+                return Ok(trimmed.to_string());
+            }
+        }
+        let dest = argument(destination);
+        Self::head_commit(&dest).map_err(|err| LibraryError::Fetch {
+            name: name.to_string(),
+            src: dependency.src().unwrap_or("<unknown source>").to_string(),
+            reason: err.to_string(),
+        })
     }
 }

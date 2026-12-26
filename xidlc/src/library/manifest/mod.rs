@@ -107,6 +107,17 @@ impl Manifest {
         &self.generate
     }
 
+    /// Reports whether this manifest declares any remote Git dependency.
+    pub fn has_remote_dependencies(&self) -> bool {
+        self.dependencies.values().any(|dep| dep.git().is_some())
+    }
+
+    /// Reports whether this manifest declares any remote plugin.
+    pub fn has_remote_plugins(&self) -> bool {
+        self.plugins
+            .values()
+            .any(|spec| !matches!(spec, PluginSpec::Path { .. }))
+    }
     /// Reports whether `version` satisfies this manifest's compiler range.
     ///
     /// A manifest without a `compiler` key accepts every compiler version.

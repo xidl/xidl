@@ -1,6 +1,7 @@
 mod fmt;
 mod generate;
 mod lint;
+mod lock;
 mod run;
 mod version;
 
@@ -94,6 +95,8 @@ enum Command {
     /// Check annotation names, placement and arguments without generating files.
     Lint(lint::ArgsLint),
     Gen(ArgsGen),
+    /// Resolve, update, or verify `xidl.lock` for a `xidl.toml` library.
+    Lock(lock::ArgsLock),
     Version(version::ArgsVersion),
     #[command(alias = "format")]
     Fmt(fmt::ArgsFormat),
