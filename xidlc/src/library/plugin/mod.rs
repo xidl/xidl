@@ -12,13 +12,14 @@ mod source;
 #[cfg(test)]
 pub(crate) use bindings::PluginBindings;
 pub(crate) use bindings::PluginSession;
-#[cfg(test)]
 pub(crate) use checksum::Checksum;
 pub use source::{GithubPluginSource, PluginArchive, PluginDownload, PluginSource};
 
 use crate::library::error::LibraryError;
 use crate::library::home::CacheHome;
+use crate::library::lock::LockedPlugin;
 use crate::library::manifest::{PluginPin, PluginRepo, PluginSpec};
+use crate::library::toolchain::target_triple;
 use install::{Download, PluginInstaller};
 use semver::{Version, VersionReq};
 use std::path::{Path, PathBuf};
@@ -105,9 +106,106 @@ impl PluginCache {
                 self.community(Release::new(request.key, &repo, bin), pin)
             }
             PluginSpec::Github { repo, tag, bin } => {
-                self.pinned(Release::new(request.key, repo, bin), tag)
+                self.pinned(Release::new(request.key, repo, bin), tag, None)
             }
         }
+    }
+
+    /// Resolves `request` using an exact `locked` plugin entry without listing releases.
+    ///
+    /// Verifies that `locked` matches `request.spec` and checks the downloaded
+    /// archive against `locked.checksums` for the current target triple when present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::Plugin`] when `locked` disagrees with `request`,
+    /// checksum verification fails, or extraction fails.
+    pub fn ensure_locked(
+        &self,
+        request: &PluginRequest<'_>,
+        locked: &LockedPlugin,
+    ) -> Result<PathBuf, LibraryError> {
+        locked
+            .check_spec(request.key, request.spec)
+            .map_err(|reason| LibraryError::plugin(request.key, reason))?;
+        let triple =
+            target_triple().map_err(|err| LibraryError::plugin(request.key, err.to_string()))?;
+        let expected_checksum = locked.checksum_for(triple);
+        match request.spec {
+            PluginSpec::Path { .. } => Err(LibraryError::plugin(
+                request.key,
+                "local path plugins do not use lockfile entries",
+            )),
+            PluginSpec::Community { bin, .. } => {
+                let repo = PluginRepo::community();
+                self.pinned(
+                    Release::new(request.key, &repo, bin),
+                    locked.tag(),
+                    expected_checksum,
+                )
+            }
+            PluginSpec::Github { repo, bin, .. } => self.pinned(
+                Release::new(request.key, repo, bin),
+                locked.tag(),
+                expected_checksum,
+            ),
+        }
+    }
+
+    /// Resolves `spec` into a [`LockedPlugin`] entry with this platform's archive SHA-256.
+    ///
+    /// Returns `Ok(None)` for local `path` plugins. When `existing` still matches
+    /// `spec`, its pinned tag and other platform checksums are preserved.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError::Plugin`] when release tags or archive checksums
+    /// cannot be fetched or verified.
+    pub fn resolve_lock_entry(
+        &self,
+        name: &str,
+        spec: &PluginSpec,
+        existing: Option<&LockedPlugin>,
+    ) -> Result<Option<LockedPlugin>, LibraryError> {
+        let reusable = existing.filter(|prev| prev.check_spec(name, spec).is_ok());
+        let (repo, bin, resolved_tag) = match spec {
+            PluginSpec::Path { .. } => return Ok(None),
+            PluginSpec::Community { bin, pin } => {
+                let repo = PluginRepo::community();
+                let tag = match (reusable, pin) {
+                    (Some(prev), _) => prev.tag().to_string(),
+                    (None, PluginPin::Exact(version)) => format!("v{version}"),
+                    (None, PluginPin::Requirement(requirement)) => {
+                        self.newest_tag(name, &repo, requirement)?
+                    }
+                };
+                (repo, bin.as_str(), tag)
+            }
+            PluginSpec::Github { repo, tag, bin } => (repo.clone(), bin.as_str(), tag.clone()),
+        };
+
+        let reusable = reusable.filter(|prev| prev.tag() == resolved_tag);
+        let triple = target_triple().map_err(|err| LibraryError::plugin(name, err.to_string()))?;
+        if let Some(prev) = reusable
+            && prev.checksum_for(triple).is_some()
+        {
+            return Ok(Some(prev.clone()));
+        }
+
+        let download = Download {
+            plugin: name,
+            repo: &repo,
+            tag: &resolved_tag,
+            bin,
+            expected_checksum: None,
+        };
+        let (resolved_triple, digest) = PluginInstaller::new(self).resolve_checksum(&download)?;
+        let mut entry = match reusable {
+            Some(prev) => prev.clone(),
+            None => LockedPlugin::new(name, repo.canonical(), bin, resolved_tag),
+        };
+        entry.insert_checksum(resolved_triple, digest);
+        Ok(Some(entry))
     }
 
     /// Cache root, when the process has a home directory.
@@ -160,7 +258,7 @@ impl PluginCache {
     /// Resolves a community shorthand to a cached or downloaded binary.
     fn community(&self, release: Release<'_>, pin: &PluginPin) -> Result<PathBuf, LibraryError> {
         match pin {
-            PluginPin::Exact(version) => self.pinned(release, &format!("v{version}")),
+            PluginPin::Exact(version) => self.pinned(release, &format!("v{version}"), None),
             PluginPin::Requirement(requirement) => {
                 if let Some(cached) =
                     self.cached_requirement(release.repo, requirement, release.bin)
@@ -168,14 +266,21 @@ impl PluginCache {
                     return Ok(cached);
                 }
                 let tag = self.newest_tag(release.plugin, release.repo, requirement)?;
-                self.pinned(release, &tag)
+                self.pinned(release, &tag, None)
             }
         }
     }
 
     /// Returns the cached tag or installs that exact release.
-    fn pinned(&self, release: Release<'_>, tag: &str) -> Result<PathBuf, LibraryError> {
-        if let Some(cached) = self.cached_tag(release.repo, tag, release.bin) {
+    fn pinned(
+        &self,
+        release: Release<'_>,
+        tag: &str,
+        expected_checksum: Option<&str>,
+    ) -> Result<PathBuf, LibraryError> {
+        if expected_checksum.is_none()
+            && let Some(cached) = self.cached_tag(release.repo, tag, release.bin)
+        {
             return Ok(cached);
         }
         PluginInstaller::new(self).download(Download {
@@ -183,6 +288,7 @@ impl PluginCache {
             repo: release.repo,
             tag,
             bin: release.bin,
+            expected_checksum,
         })
     }
 
@@ -254,7 +360,7 @@ impl PluginCache {
     }
 
     /// Parses one leading `v`, so `v0.3.0` is `0.3.0` and `vv0.3.0` is not.
-    fn version_of(tag: &str) -> Option<Version> {
+    pub(crate) fn version_of(tag: &str) -> Option<Version> {
         Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()
     }
 

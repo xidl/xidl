@@ -12,6 +12,7 @@ mod error;
 mod github;
 mod home;
 mod inputs;
+mod lock;
 mod manifest;
 mod package;
 mod plugin;
@@ -27,13 +28,18 @@ use std::path::PathBuf;
 pub use discovery::LoadedManifest;
 pub use error::LibraryError;
 pub use inputs::LibraryInputs;
+pub use lock::{
+    LOCK_FILE_NAME, LOCK_SCHEMA_VERSION, LockResolver, LockedDependency, LockedPlugin, Lockfile,
+};
 pub use manifest::{
     COMMUNITY_REPOSITORY, Dependency, DependencySource, GenerateTarget, MANIFEST_FILE_NAME,
     Manifest, ManifestError, PluginPin, PluginRepo, PluginSpec, Revision,
 };
 pub use package::{GitPackageFetcher, PackageFetcher, PackageStore};
 pub(crate) use plugin::PluginSession;
-pub use plugin::{GithubPluginSource, PluginArchive, PluginCache, PluginDownload, PluginSource};
+pub use plugin::{
+    GithubPluginSource, PluginArchive, PluginCache, PluginDownload, PluginRequest, PluginSource,
+};
 pub use source::{LOCAL_HOST, PackageSource};
 pub use toolchain::{Toolchain, ToolchainSource};
 
@@ -82,6 +88,7 @@ pub struct ResolvedInputs {
     // Only files selected by a manifest belong to it. Plain CLI inputs can
     // live beside those files, including in the same invocation.
     manifest_sources: BTreeMap<PathBuf, usize>,
+    locked: bool,
 }
 
 impl ResolvedInputs {
@@ -98,6 +105,11 @@ impl ResolvedInputs {
     /// Manifests that contributed inputs.
     pub fn manifests(&self) -> &[LoadedManifest] {
         &self.manifests
+    }
+
+    /// Reports whether resolution ran with `--locked` enforcement enabled.
+    pub fn is_locked(&self) -> bool {
+        self.locked
     }
 
     pub(crate) fn manifest_for(&self, file: &std::path::Path) -> Option<&LoadedManifest> {
@@ -151,6 +163,7 @@ impl ResolvedInputs {
 /// Expands command line inputs and fetches the dependencies they declare.
 pub struct LibraryLoader {
     packages: PackageStore,
+    locked: bool,
 }
 
 impl LibraryLoader {
@@ -158,12 +171,22 @@ impl LibraryLoader {
     pub fn new() -> Self {
         Self {
             packages: PackageStore::new(),
+            locked: false,
         }
     }
 
     /// Creates a loader that fetches dependencies with `packages`.
     pub fn with_packages(packages: PackageStore) -> Self {
-        Self { packages }
+        Self {
+            packages,
+            locked: false,
+        }
+    }
+
+    /// Configures whether missing or incomplete lockfiles are rejected.
+    pub fn with_locked(mut self, locked: bool) -> Self {
+        self.locked = locked;
+        self
     }
 
     /// Manifests declared by `paths`, without fetching anything.
@@ -189,7 +212,9 @@ impl LibraryLoader {
     /// # Errors
     ///
     /// Returns [`LibraryError::NoInputs`] when a library matches no IDL files,
-    /// and [`LibraryError::Fetch`] when a dependency cannot be materialized.
+    /// [`LibraryError::Lockfile`] when `xidl.lock` is invalid, drifted, or
+    /// missing in `--locked` mode, and [`LibraryError::Fetch`] when a
+    /// dependency cannot be materialized.
     pub fn resolve(&self, paths: &[PathBuf]) -> Result<ResolvedInputs, LibraryError> {
         let mut files = Vec::new();
         let mut seen = BTreeSet::new();
@@ -205,6 +230,7 @@ impl LibraryLoader {
                 continue;
             };
 
+            let lockfile = self.load_lockfile(&loaded)?;
             for file in loaded.inputs()? {
                 manifest_sources
                     .entry(file.clone())
@@ -219,7 +245,13 @@ impl LibraryLoader {
                 }
                 let mount = match dependency.path() {
                     Some(path) => loaded.resolve_path_dependency(name, path)?,
-                    None => self.packages.ensure(name, dependency)?,
+                    None => match lockfile.as_ref().and_then(|lock| lock.dependency(name)) {
+                        Some(locked) => {
+                            self.packages
+                                .ensure_locked(name, dependency, locked.commit())?
+                        }
+                        None => self.packages.ensure(name, dependency)?,
+                    },
                 };
                 mounts.insert(name.clone(), mount);
             }
@@ -231,7 +263,31 @@ impl LibraryLoader {
             mounts,
             manifests,
             manifest_sources,
+            locked: self.locked,
         })
+    }
+
+    /// Loads and validates a manifest's sibling `xidl.lock` when present or required.
+    fn load_lockfile(&self, loaded: &LoadedManifest) -> Result<Option<Lockfile>, LibraryError> {
+        let lock_path = loaded.lock_path();
+        if lock_path.is_file() {
+            let lockfile = Lockfile::load(&lock_path)?;
+            lockfile.validate_dependencies(&lock_path, loaded.manifest())?;
+            if self.locked {
+                lockfile.validate_plugins(&lock_path, loaded.manifest())?;
+            }
+            return Ok(Some(lockfile));
+        }
+        if self.locked
+            && (loaded.manifest().has_remote_dependencies()
+                || loaded.manifest().has_remote_plugins())
+        {
+            return Err(LibraryError::lockfile(
+                &lock_path,
+                "lockfile is missing in `--locked` mode; run `xidlc lock` to generate it",
+            ));
+        }
+        Ok(None)
     }
 }
 

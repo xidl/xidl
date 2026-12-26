@@ -10,6 +10,7 @@ impl Cli {
                 generate::GenPlan::Single {
                     args,
                     mut help_command,
+                    locked,
                 } => {
                     if args.files.is_empty() {
                         help_command.print_help()?;
@@ -20,7 +21,9 @@ impl Cli {
                     if switch_toolchain(&manifests)? == ToolchainAction::Delegated {
                         return Ok(());
                     }
-                    let resolved = crate::library::LibraryLoader::new().resolve(&args.files)?;
+                    let resolved = crate::library::LibraryLoader::new()
+                        .with_locked(locked)
+                        .resolve(&args.files)?;
                     driver::Driver::run_resolved(args, resolved)?;
                     Ok(())
                 }
@@ -35,6 +38,7 @@ impl Cli {
                     Ok(())
                 }
             },
+            Command::Lock(args) => args.execute(),
             Command::Version(args) => args.execute(),
             Command::Fmt(args) => args.execute(),
             Command::Import(args) => {

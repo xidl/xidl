@@ -321,7 +321,8 @@ impl<R: LintReporter> LintRun<'_, R> {
         let compilation =
             CompilationBuilder::new("lint", resolved.files())?.build(graph, &properties)?;
         let params = LintParams { compilation };
-        let plugins = PluginSession::from_manifests(resolved.manifests());
+        let plugins =
+            PluginSession::from_manifests_locked(resolved.manifests(), resolved.is_locked());
         for name in &self.options.plugins {
             for diagnostic in LinterSession::spawn(name, &plugins)?.lint(&params)? {
                 let (filename, source) = match sources.get(diagnostic.unit_id.as_str()) {

@@ -52,6 +52,11 @@ impl PluginRepo {
     pub fn slug(&self) -> String {
         format!("{}/{}", self.owner, self.repo)
     }
+
+    /// Canonical `host/owner/repo` coordinate recorded in `xidl.lock`.
+    pub fn canonical(&self) -> String {
+        format!("{}/{}/{}", self.host, self.owner, self.repo)
+    }
 }
 
 /// One `[plugins]` entry after validation.
@@ -136,7 +141,7 @@ impl PluginSpec {
     }
 
     /// Reports whether `name` is empty, blank, or a path segment.
-    pub(super) fn unsafe_name(name: &str) -> bool {
+    pub(crate) fn unsafe_name(name: &str) -> bool {
         name.trim().is_empty()
             || name != name.trim()
             || name.contains('/')

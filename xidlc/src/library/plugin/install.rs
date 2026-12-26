@@ -16,6 +16,7 @@ pub(super) struct Download<'a> {
     pub(super) repo: &'a PluginRepo,
     pub(super) tag: &'a str,
     pub(super) bin: &'a str,
+    pub(super) expected_checksum: Option<&'a str>,
 }
 
 /// Extracts a verified plugin archive into the cache.
@@ -33,7 +34,7 @@ impl<'a> PluginInstaller<'a> {
     pub(super) fn download(&self, request: Download<'_>) -> Result<PathBuf, LibraryError> {
         let directory = self.directory(request.repo, request.tag)?;
         let destination = directory.join(PluginCache::executable_name(request.bin));
-        if destination.is_file() {
+        if self.is_cached(&destination, request.expected_checksum) {
             return Ok(destination);
         }
         let archive_name = self.archive_name(request.plugin, request.bin)?;
@@ -49,16 +50,103 @@ impl<'a> PluginInstaller<'a> {
         let archive_path = staging.path.join(&archive_name);
         std::fs::write(&archive_path, asset.bytes())
             .map_err(|source| LibraryError::io(&archive_path, source))?;
-        Checksum::verify(
+        let digest = Checksum::verify(
             request.plugin,
             &archive_path,
             asset.checksum(),
             &archive_name,
         )?;
+        if let Some(expected) = request.expected_checksum {
+            let expected_lower = expected.to_ascii_lowercase();
+            if digest != expected_lower {
+                return Err(LibraryError::plugin(
+                    request.plugin,
+                    format!(
+                        "lockfile checksum mismatch for `{archive_name}`: \
+                         expected {expected_lower}, got {digest}"
+                    ),
+                ));
+            }
+        }
         self.extract(request.plugin, &archive_path, &staging.path)?;
         let binary = self.find_binary(request.plugin, &staging.path, request.bin)?;
         self.place(request.plugin, &binary, &destination)?;
+        self.write_checksum_marker(&destination, &digest)?;
         Ok(destination)
+    }
+
+    /// Downloads and sidecar-verifies `request`, returning `(target_triple, sha256)`.
+    pub(super) fn resolve_checksum(
+        &self,
+        request: &Download<'_>,
+    ) -> Result<(String, String), LibraryError> {
+        let triple =
+            target_triple().map_err(|err| LibraryError::plugin(request.plugin, err.to_string()))?;
+        let archive_name = self.archive_name(request.plugin, request.bin)?;
+        let asset = self.fetch(request, &archive_name)?;
+        let staging_root = match self.cache.root() {
+            Some(root) => {
+                std::fs::create_dir_all(root).map_err(|source| LibraryError::io(root, source))?;
+                root.to_path_buf()
+            }
+            None => std::env::temp_dir(),
+        };
+        let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let staging = Staging::create(staging_root.join(format!(
+            ".lock-staging-{}-{}-{seq}",
+            request.bin,
+            std::process::id()
+        )))?;
+        let archive_path = staging.path.join(&archive_name);
+        std::fs::write(&archive_path, asset.bytes())
+            .map_err(|source| LibraryError::io(&archive_path, source))?;
+        let digest = Checksum::verify(
+            request.plugin,
+            &archive_path,
+            asset.checksum(),
+            &archive_name,
+        )?;
+        Ok((triple.to_string(), digest))
+    }
+
+    /// Reports whether `destination` is installed and satisfies `expected_checksum`.
+    fn is_cached(&self, destination: &Path, expected_checksum: Option<&str>) -> bool {
+        if !destination.is_file() {
+            return false;
+        }
+        let Some(expected) = expected_checksum else {
+            return true;
+        };
+        let marker = Self::checksum_marker(destination);
+        std::fs::read_to_string(marker)
+            .is_ok_and(|stored| stored.trim().eq_ignore_ascii_case(expected))
+    }
+
+    /// Path to the sibling marker storing the verified archive SHA-256.
+    fn checksum_marker(destination: &Path) -> PathBuf {
+        let file_name = destination
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("plugin");
+        destination.with_file_name(format!(".{file_name}.sha256"))
+    }
+
+    /// Atomically records the verified archive SHA-256 beside `destination`.
+    fn write_checksum_marker(&self, destination: &Path, digest: &str) -> Result<(), LibraryError> {
+        let marker = Self::checksum_marker(destination);
+        let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temporary =
+            destination.with_file_name(format!(".sha256.{}.{seq}.partial", std::process::id()));
+        let cleanup = PartialFile::new(temporary.clone());
+        std::fs::write(&temporary, digest)
+            .map_err(|source| LibraryError::io(&temporary, source))?;
+        #[cfg(windows)]
+        if marker.exists() {
+            std::fs::remove_file(&marker).map_err(|source| LibraryError::io(&marker, source))?;
+        }
+        std::fs::rename(&temporary, &marker).map_err(|source| LibraryError::io(&marker, source))?;
+        cleanup.commit();
+        Ok(())
     }
 
     /// Cache directory `<root>/<host>/<owner>/<repo>/<tag>`.

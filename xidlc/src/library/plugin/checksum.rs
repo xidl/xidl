@@ -6,7 +6,7 @@ use std::path::Path;
 pub(crate) struct Checksum;
 
 impl Checksum {
-    /// Checks `archive` against a `.sha256` sidecar.
+    /// Checks `archive` against a `.sha256` sidecar and returns its digest.
     ///
     /// The sidecar may be `<hex>` or `<hex>  <filename>`.
     pub(crate) fn verify(
@@ -14,7 +14,7 @@ impl Checksum {
         archive: &Path,
         sidecar: &str,
         label: &str,
-    ) -> Result<(), LibraryError> {
+    ) -> Result<String, LibraryError> {
         let expected = Self::parse_sidecar(sidecar, label).ok_or_else(|| {
             LibraryError::plugin(
                 plugin,
@@ -23,13 +23,18 @@ impl Checksum {
         })?;
         let actual = Self::of_file(plugin, archive)?;
         if actual == expected {
-            Ok(())
+            Ok(actual)
         } else {
             Err(LibraryError::plugin(
                 plugin,
                 format!("checksum mismatch for `{label}`: expected {expected}, got {actual}"),
             ))
         }
+    }
+
+    /// Reports whether `token` is a 64-character hexadecimal SHA-256 digest.
+    pub(crate) fn is_valid_digest(token: &str) -> bool {
+        Self::is_digest(token)
     }
 
     /// SHA-256 digest in `sidecar` matching `label`, or a bare digest when the

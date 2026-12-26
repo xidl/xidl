@@ -71,6 +71,11 @@ impl LoadedManifest {
         &self.dir
     }
 
+    /// Sibling `xidl.lock` path beside this manifest.
+    pub fn lock_path(&self) -> PathBuf {
+        self.dir.join(super::lock::LOCK_FILE_NAME)
+    }
+
     /// Parsed manifest contents.
     pub fn manifest(&self) -> &Manifest {
         &self.manifest

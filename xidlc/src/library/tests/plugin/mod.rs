@@ -1,7 +1,7 @@
 //! Plugin cache tests. The fake source never touches the network.
 
 mod edge_cases;
-mod support;
+pub(in crate::library) mod support;
 
 use super::support::write;
 use crate::library::plugin::{PluginBindings, PluginRequest};

@@ -15,6 +15,9 @@ pub(super) struct ArgsGen {
     pub(super) out_dir: Option<String>,
     #[arg(long = "dry-run", default_value_t = false, global = true)]
     pub(super) dry_run: bool,
+    /// Require an up-to-date `xidl.lock` for remote dependencies and plugins.
+    #[arg(long = "locked", default_value_t = false, global = true)]
+    pub(super) locked: bool,
     /// Generate only this API version (version enum member name or value).
     #[arg(
         long = "api-version",
@@ -167,6 +170,7 @@ pub(super) enum GenPlan {
     Single {
         args: ArgsGenerate,
         help_command: Box<clap::Command>,
+        locked: bool,
     },
     Manifest(ManifestGenerate),
 }
@@ -197,6 +201,7 @@ impl ArgsGen {
                 Ok(GenPlan::Single {
                     args: lang.into_driver_args(shared)?,
                     help_command: Box::new(help_command),
+                    locked: self.locked,
                 })
             }
             None => {
@@ -204,6 +209,7 @@ impl ArgsGen {
                 let request = ManifestGenerate::new(manifest)
                     .with_out_dir(self.out_dir.map(PathBuf::from))
                     .with_dry_run(self.dry_run)
+                    .with_locked(self.locked)
                     .with_targets(self.targets)
                     .with_api_version(self.api_version)
                     .with_api_versions(self.api_versions);
