@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.119.0](https://github.com/xidl/xidl/compare/v0.118.0...v0.119.0) (2026-12-26)
+
+
+### Features
+
+* **rest:** support multipart and raw binary file uploads ([b0714e7](https://github.com/xidl/xidl/commit/b0714e75fe7e03b5ebf58667e9f29d5d156f555c))
+
 ## [0.118.0](https://github.com/xidl/xidl/compare/v0.117.0...v0.118.0) (2026-12-26)
 
 
