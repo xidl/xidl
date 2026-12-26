@@ -2,6 +2,9 @@
 mod colors;
 #[cfg(feature = "cli")]
 mod miette_report;
+mod report;
+mod sarif;
+mod span;
 #[cfg(feature = "cli")]
 mod theme;
 
@@ -11,6 +14,12 @@ mod highlight;
 pub use highlight::TreeSitterMietteHighlighter;
 #[cfg(feature = "cli")]
 pub use miette_report::MietteDiagnostic;
+pub use report::{
+    DIAGNOSTIC_REPORT_SCHEMA_VERSION, DiagnosticRecord, DiagnosticReport, FILE_ERROR_CODE,
+};
+pub use sarif::{SARIF_SCHEMA_URI, SARIF_VERSION, SarifLog};
+
+use self::span::SourcePosition;
 
 use crate::error::{DiagnosticError, IdlcError, IdlcResult};
 use crate::units::ImportError;
@@ -160,13 +169,11 @@ impl std::fmt::Display for DiagnosticDisplay<'_> {
             Severity::Warning => "warning",
         };
         write!(f, "{}", self.filename)?;
-        if let Some(prefix) = self.offset.and_then(|offset| self.source.get(..offset)) {
-            let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
-            let column = prefix
-                .rsplit('\n')
-                .next()
-                .map_or(1, |line| line.chars().count() + 1);
-            write!(f, ":{line}:{column}")?;
+        if let Some(position) = self
+            .offset
+            .and_then(|offset| SourcePosition::from_offset(self.source, offset))
+        {
+            write!(f, ":{}:{}", position.line, position.column)?;
         } else if let Some(location) = self.location.filter(|loc| !loc.is_empty()) {
             write!(f, " ({location})")?;
         }

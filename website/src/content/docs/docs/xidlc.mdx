@@ -103,7 +103,8 @@ xidlc gen -o generated openrpc api.idl
 
 ## Formatting
 
-The CLI also provides a formatting subcommand:
+The CLI also provides a formatting subcommand (supporting `--lang idl` and
+`--lang rust`):
 
 ```bash
 xidlc fmt path/to/file.idl
@@ -114,3 +115,33 @@ In-place formatting:
 ```bash
 xidlc fmt --inplace path/to/file.idl
 ```
+
+CI check mode (verifies formatting in memory without modifying files, reports
+every unformatted file to stderr, and exits with status `1` if any file needs
+reformatting; conflicts with `--inplace`):
+
+```bash
+xidlc fmt --check path/to/file.idl
+```
+
+## Linting
+
+Validate annotations, syntax, semantics, protocol rules, or external linter
+plugins without generating code:
+
+```bash
+xidlc lint path/to/file.idl
+```
+
+Use `--format <text|json|sarif>` to choose the diagnostic output format:
+
+- `text` (default): human-readable diagnostics written to stderr.
+- `json`: deterministic `schema_version: 1` JSON report written to stdout.
+- `sarif`: SARIF 2.1.0 report written to stdout for code-scanning and CI tools.
+
+```bash
+xidlc lint --full --protocol http --deny warnings --format sarif path/to/file.idl
+```
+
+For `json` and `sarif`, the complete report is always written to stdout (even
+when there are zero findings or when the command exits with status `1`).

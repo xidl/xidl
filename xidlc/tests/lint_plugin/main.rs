@@ -171,3 +171,127 @@ fn built_in_errors_skip_plugins_and_bad_handshakes_skip_lint() -> TestResult<()>
     assert!(String::from_utf8(output.stderr)?.contains("cannot find plugin: missing-xidl-fixture"));
     Ok(())
 }
+
+#[test]
+fn external_linters_render_json_and_sarif_reports() -> TestResult<()> {
+    let fixture = Fixture::new()?;
+    let findings = json!([
+        {"unit_id":"app","code":"sample","severity":"warning","message":"detail",
+            "span":{"start":20,"end":29},"suggestion":"fix it"},
+        {"unit_id":"types","code":"symbol","severity":"warning","message":"check",
+            "location":"Item::name"},
+        {"unit_id":"unknown","code":"missing","severity":"error","message":"unmapped"}
+    ]);
+
+    let json_output = fixture.run(
+        &[
+            "--plugin",
+            "first",
+            "--protocol",
+            "http",
+            "--format",
+            "json",
+            "app.idl",
+        ],
+        findings.clone(),
+    )?;
+    assert_eq!(json_output.status.code(), Some(1));
+    assert!(json_output.stderr.is_empty());
+    let json_doc: Value = serde_json::from_slice(&json_output.stdout)?;
+    assert_eq!(json_doc["schema_version"], 1);
+    let diags = json_doc["diagnostics"]
+        .as_array()
+        .ok_or("missing diagnostics")?;
+    assert_eq!(diags.len(), 3);
+    assert_eq!(diags[0]["file"], "app.idl");
+    assert_eq!(diags[0]["code"], "sample");
+    assert_eq!(diags[0]["severity"], "warning");
+    assert_eq!(diags[0]["message"], "detail");
+    assert_eq!(diags[0]["line"], 2);
+    assert_eq!(diags[0]["column"], 1);
+    assert_eq!(diags[0]["end_line"], 2);
+    assert_eq!(diags[0]["end_column"], 10);
+    assert_eq!(diags[0]["suggestion"], "fix it");
+    assert_eq!(diags[1]["file"], "types.idl");
+    assert_eq!(diags[1]["location"], "Item::name");
+    assert!(diags[1].get("line").is_none());
+    assert_eq!(diags[2]["file"], "unknown");
+    assert_eq!(diags[2]["severity"], "error");
+    assert_eq!(diags[2]["code"], "missing");
+
+    let sarif_output = fixture.run(
+        &[
+            "--plugin",
+            "first",
+            "--plugin",
+            "second",
+            "--protocol",
+            "http",
+            "--format",
+            "sarif",
+            "app.idl",
+        ],
+        findings,
+    )?;
+    assert_eq!(sarif_output.status.code(), Some(1));
+    assert!(sarif_output.stderr.is_empty());
+    let sarif_doc: Value = serde_json::from_slice(&sarif_output.stdout)?;
+    assert_eq!(sarif_doc["version"], "2.1.0");
+    assert_eq!(
+        sarif_doc["runs"][0]["tool"]["driver"]["rules"],
+        json!([{"id": "sample"}, {"id": "symbol"}, {"id": "missing"}])
+    );
+    let results = sarif_doc["runs"][0]["results"]
+        .as_array()
+        .ok_or("missing sarif results")?;
+    assert_eq!(results.len(), 6);
+    assert_eq!(&results[0..3], &results[3..6]);
+    assert_eq!(results[0]["message"]["text"], "detail");
+    assert_eq!(results[0]["properties"]["suggestion"], "fix it");
+    assert_eq!(
+        results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "app.idl"
+    );
+    assert_eq!(
+        results[0]["locations"][0]["physicalLocation"]["region"],
+        json!({"startLine": 2, "startColumn": 1, "endLine": 2, "endColumn": 10})
+    );
+    assert!(results[1].get("properties").is_none());
+    assert_eq!(
+        results[1]["locations"][0]["logicalLocations"][0],
+        json!({"name": "name", "fullyQualifiedName": "Item::name"})
+    );
+    assert_eq!(results[2]["level"], "error");
+    assert!(results[2].get("properties").is_none());
+    assert!(
+        results[2]["locations"][0]["physicalLocation"]
+            .get("region")
+            .is_none()
+    );
+
+    let warn_only = json!([
+        {"unit_id":"app","code":"advisory","severity":"warning","message":"note"}
+    ]);
+    let warn_ok = fixture.run(
+        &["--plugin", "first", "--format", "json", "app.idl"],
+        warn_only.clone(),
+    )?;
+    assert_eq!(warn_ok.status.code(), Some(0));
+    assert!(warn_ok.stderr.is_empty());
+    let warn_ok_doc: Value = serde_json::from_slice(&warn_ok.stdout)?;
+    assert_eq!(warn_ok_doc["diagnostics"][0]["code"], "advisory");
+
+    let warn_denied = fixture.run(
+        &[
+            "--plugin", "first", "--deny", "warnings", "--format", "json", "app.idl",
+        ],
+        warn_only,
+    )?;
+    assert_eq!(warn_denied.status.code(), Some(1));
+    assert!(warn_denied.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&warn_denied.stdout)?,
+        warn_ok_doc
+    );
+    Ok(())
+}
