@@ -11,7 +11,8 @@ pub mod filter;
     feature = "gen-rust-axum",
     feature = "gen-typescript-rest",
     feature = "gen-go",
-    feature = "gen-openapi"
+    feature = "gen-openapi",
+    feature = "gen-mcp"
 ))]
 pub mod scope;
 #[cfg(any(
@@ -33,7 +34,8 @@ pub(crate) mod templates;
     feature = "gen-rust",
     feature = "gen-typescript",
     feature = "gen-go",
-    feature = "gen-openapi"
+    feature = "gen-openapi",
+    feature = "gen-mcp"
 ))]
 pub(crate) mod union_wire;
 
@@ -57,7 +59,8 @@ pub(crate) use spec::strip_interfaces;
     feature = "gen-typescript",
     feature = "gen-go",
     feature = "gen-openapi",
-    feature = "gen-openrpc"
+    feature = "gen-openrpc",
+    feature = "gen-mcp"
 ))]
 pub(crate) fn declarator_name(decl: &xidl_parser::hir::Declarator) -> &str {
     decl.name()
@@ -72,7 +75,7 @@ pub(crate) fn positive_bound(bound: Option<&xidl_parser::hir::PositiveIntConst>)
 }
 
 /// Joins `module_path` and `ident` with `.` for document-schema naming.
-#[cfg(any(feature = "gen-openapi", feature = "gen-openrpc"))]
+#[cfg(any(feature = "gen-openapi", feature = "gen-openrpc", feature = "gen-mcp"))]
 pub(crate) fn dotted_scoped_name(module_path: &[String], ident: &str) -> String {
     if module_path.is_empty() {
         ident.to_string()
@@ -116,7 +119,12 @@ pub fn imported_units(properties: &xidl_parser::hir::ParserProperties) -> Vec<St
 }
 
 /// Whether any annotation carries the given name (e.g. `http`, `header`).
-#[cfg(any(feature = "gen-rust", feature = "gen-openapi", feature = "gen-go"))]
+#[cfg(any(
+    feature = "gen-rust",
+    feature = "gen-openapi",
+    feature = "gen-go",
+    feature = "gen-mcp"
+))]
 pub use xidl_parser::hir::has_annotation;
 
 #[cfg(feature = "gen-go")]

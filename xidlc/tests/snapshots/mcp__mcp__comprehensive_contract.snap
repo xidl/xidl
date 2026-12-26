@@ -1,0 +1,525 @@
+---
+source: xidlc/tests/mcp.rs
+expression: output
+---
+===============
+mcp_task_hub.json
+===============
+{
+  "mcp_schema_version": "2025-03-26",
+  "server": {
+    "name": "task_hub",
+    "version": "1.4.0"
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Permanently delete a task.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "tasks_TaskService_delete_task",
+      "x-xidl-method": "tasks.TaskService.delete_task"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "tasks_TaskService_get_attribute_service_name",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "tasks.TaskService.get_attribute_service_name"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Retrieve one task by identifier.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Task identifier to fetch.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "tasks_TaskService_get_task",
+      "outputSchema": {
+        "$defs": {
+          "tasks.Priority": {
+            "description": "Priority levels for queued tasks.",
+            "enum": [
+              "low",
+              "high",
+              "p0_critical"
+            ],
+            "type": "string"
+          },
+          "tasks.Task": {
+            "additionalProperties": false,
+            "description": "Represents a unit of work.",
+            "properties": {
+              "id": {
+                "description": "Stable record identifier.",
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "parentTask": {
+                "$ref": "#/$defs/tasks.Task"
+              },
+              "priority": {
+                "$ref": "#/$defs/tasks.Priority"
+              },
+              "retries": {
+                "default": 3,
+                "format": "int32",
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "title": {
+                "maxLength": 120,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "priority",
+              "retries"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "$ref": "#/$defs/tasks.Task"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "tasks.TaskService.get_task"
+    },
+    {
+      "description": "Legacy listing endpoint.\n\nDeprecated. Since 2026-01-01T00:00:00Z.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "tasks_TaskService_list_legacy",
+      "outputSchema": {
+        "$defs": {
+          "tasks.Priority": {
+            "description": "Priority levels for queued tasks.",
+            "enum": [
+              "low",
+              "high",
+              "p0_critical"
+            ],
+            "type": "string"
+          },
+          "tasks.Task": {
+            "additionalProperties": false,
+            "description": "Represents a unit of work.",
+            "properties": {
+              "id": {
+                "description": "Stable record identifier.",
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "parentTask": {
+                "$ref": "#/$defs/tasks.Task"
+              },
+              "priority": {
+                "$ref": "#/$defs/tasks.Priority"
+              },
+              "retries": {
+                "default": 3,
+                "format": "int32",
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "title": {
+                "maxLength": 120,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "priority",
+              "retries"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "items": {
+              "$ref": "#/$defs/tasks.Task"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-deprecated": true,
+      "x-xidl-deprecated-note": "Deprecated. Since 2026-01-01T00:00:00Z.",
+      "x-xidl-method": "tasks.TaskService.list_legacy"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Replace a task and attach an optional note.",
+      "inputSchema": {
+        "$defs": {
+          "tasks.AccessFlags": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tasks.Attachment": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "text"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "body"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "link"
+                    ],
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "url"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "tasks.Priority": {
+            "description": "Priority levels for queued tasks.",
+            "enum": [
+              "low",
+              "high",
+              "p0_critical"
+            ],
+            "type": "string"
+          },
+          "tasks.Task": {
+            "additionalProperties": false,
+            "description": "Represents a unit of work.",
+            "properties": {
+              "id": {
+                "description": "Stable record identifier.",
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "parentTask": {
+                "$ref": "#/$defs/tasks.Task"
+              },
+              "priority": {
+                "$ref": "#/$defs/tasks.Priority"
+              },
+              "retries": {
+                "default": 3,
+                "format": "int32",
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "title": {
+                "maxLength": 120,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "priority",
+              "retries"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "attachment": {
+            "$ref": "#/$defs/tasks.Attachment"
+          },
+          "flags": {
+            "$ref": "#/$defs/tasks.AccessFlags"
+          },
+          "id": {
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/$defs/tasks.Task"
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "name": "tasks_TaskService_upsert_task",
+      "outputSchema": {
+        "$defs": {
+          "tasks.Priority": {
+            "description": "Priority levels for queued tasks.",
+            "enum": [
+              "low",
+              "high",
+              "p0_critical"
+            ],
+            "type": "string"
+          },
+          "tasks.Task": {
+            "additionalProperties": false,
+            "description": "Represents a unit of work.",
+            "properties": {
+              "id": {
+                "description": "Stable record identifier.",
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "parentTask": {
+                "$ref": "#/$defs/tasks.Task"
+              },
+              "priority": {
+                "$ref": "#/$defs/tasks.Priority"
+              },
+              "retries": {
+                "default": 3,
+                "format": "int32",
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "title": {
+                "maxLength": 120,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "priority",
+              "retries"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "return": {
+            "$ref": "#/$defs/tasks.Task"
+          }
+        },
+        "required": [
+          "return"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "tasks.TaskService.upsert_task"
+    },
+    {
+      "description": "Watch task updates as a server stream.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "queue": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue"
+        ],
+        "type": "object"
+      },
+      "name": "tasks_TaskService_watch_tasks",
+      "outputSchema": {
+        "$defs": {
+          "tasks.Priority": {
+            "description": "Priority levels for queued tasks.",
+            "enum": [
+              "low",
+              "high",
+              "p0_critical"
+            ],
+            "type": "string"
+          },
+          "tasks.Task": {
+            "additionalProperties": false,
+            "description": "Represents a unit of work.",
+            "properties": {
+              "id": {
+                "description": "Stable record identifier.",
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "parentTask": {
+                "$ref": "#/$defs/tasks.Task"
+              },
+              "priority": {
+                "$ref": "#/$defs/tasks.Priority"
+              },
+              "retries": {
+                "default": 3,
+                "format": "int32",
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "title": {
+                "maxLength": 120,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "priority",
+              "retries"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "update": {
+            "$ref": "#/$defs/tasks.Task"
+          }
+        },
+        "required": [
+          "update"
+        ],
+        "type": "object"
+      },
+      "x-xidl-method": "tasks.TaskService.watch_tasks",
+      "x-xidl-stream": {
+        "codec": "json",
+        "delivery": "direct",
+        "mode": "server"
+      }
+    }
+  ]
+}

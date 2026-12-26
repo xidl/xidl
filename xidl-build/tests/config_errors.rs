@@ -37,7 +37,7 @@ fn rejects_client_and_server_disabled() {
 fn rejects_mock_for_plain_generator() {
     let scratch = tempfile::tempdir().expect("create temp dir");
     let out_dir = scratch.path().join("out");
-    for lang in ["openapi", "open-rpc"] {
+    for lang in ["openapi", "open-rpc", "mcp"] {
         assert_config_err(
             xidl_build::Builder::new()
                 .with_lang(lang)
@@ -74,14 +74,16 @@ fn rejects_api_version_conflict_empty_inputs_and_unsupported_options() {
         "at least one input",
     );
 
-    assert_config_err(
-        xidl_build::Builder::new()
-            .with_lang("axum")
-            .with_openapi_version("3.1")
-            .with_out_dir(&out_dir)
-            .compile(&["api/city.idl"]),
-        "--version",
-    );
+    for lang in ["axum", "mcp"] {
+        assert_config_err(
+            xidl_build::Builder::new()
+                .with_lang(lang)
+                .with_openapi_version("3.1")
+                .with_out_dir(&out_dir)
+                .compile(&["api/city.idl"]),
+            "--version",
+        );
+    }
 
     for lang in ["rust", "rs"] {
         assert_config_err(
@@ -90,7 +92,7 @@ fn rejects_api_version_conflict_empty_inputs_and_unsupported_options() {
                 .with_output_filename("api.json")
                 .with_out_dir(&out_dir)
                 .compile(&["api/city.idl"]),
-            "openapi/openrpc",
+            "openapi/openrpc/mcp",
         );
     }
 

@@ -5,6 +5,8 @@ pub mod go;
 pub mod go_rest;
 #[cfg(any(feature = "gen-go", feature = "gen-rust"))]
 mod integer_expr;
+#[cfg(feature = "gen-mcp")]
+pub mod mcp;
 #[cfg(feature = "gen-openapi")]
 pub mod openapi;
 #[cfg(feature = "gen-openrpc")]
@@ -68,6 +70,8 @@ impl BuiltinRegistry {
             Plugin::Openapi => Some(Box::new(openapi::OpenApiCodegen)),
             #[cfg(feature = "gen-openrpc")]
             Plugin::Openrpc => Some(Box::new(openrpc::OpenRpcCodegen)),
+            #[cfg(feature = "gen-mcp")]
+            Plugin::Mcp => Some(Box::new(mcp::McpCodegen)),
             #[cfg(feature = "gen-typescript")]
             Plugin::Typescript => Some(Box::new(typescript::TypescriptCodegen)),
             #[cfg(feature = "gen-typescript-rest")]

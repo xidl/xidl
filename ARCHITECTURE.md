@@ -175,8 +175,8 @@ as well as external community plugins under `xidl/xidl-community` (including
 `xidl-http-docs`).
 
 JSON-RPC follows the same pattern through `xidl-parser/src/jsonrpc_hir/`:
-`rust-jsonrpc` and `openrpc` consume the shared `JsonRpcHirDocument` projection
-rather than interpreting JSON-RPC semantics independently.
+`rust-jsonrpc`, `openrpc`, and `mcp` consume the shared `JsonRpcHirDocument`
+projection rather than interpreting JSON-RPC semantics independently.
 
 ## Generator Targets
 
@@ -185,7 +185,7 @@ The built-in target set is:
 - Rust: `rust`, `rust-jsonrpc`, `rust-axum`
 - TypeScript: `typescript`, `typescript-rest`
 - Go: `go`, `go-rest`
-- Specifications: `openapi`, `openrpc`
+- Specifications: `openapi`, `openrpc`, `mcp`
 
 The compiler frontend (`xidlc/src/driver/frontend/`) also exposes the internal
 IR and inspection stages `hir`, `rest-hir`, `jsonrpc-hir`, `typed-ast`, and
@@ -253,10 +253,11 @@ Consequences:
   render it with the module support they already have.
 - The merged layout keeps every version module in one specification, so code
   targets emit a single file holding one module per version.
-- OpenAPI and OpenRPC declare the `per_version` layout; the HIR stage parses
-  once and emits one artifact per version, so the targets produce
-  `openapi_<stem>.<version>.json` (or `openrpc_<stem>.<version>.json`) with
-  `info.version` set to the version value.
+- OpenAPI, OpenRPC, and MCP declare the `per_version` layout; the HIR stage
+  parses once and emits one artifact per version, so the targets produce
+  `openapi_<stem>.<version>.json`, `openrpc_<stem>.<version>.json`, or
+  `mcp_<stem>.<version>.json` with the version value embedded in document
+  metadata.
 - Unversioned contracts take the identity path, which keeps the existing
   snapshot corpus byte-identical.
 
@@ -613,8 +614,8 @@ disagree on the meaning of the contract.
 - templates are responsible for presentation, file layout, and simple branching
 - semantic interpretation stays in Rust, not in templates
 
-OpenAPI and OpenRPC are the exception: they assemble typed JSON values with
-`serde_json` rather than rendering a template.
+OpenAPI, OpenRPC, and MCP are the exception: they assemble typed JSON values
+with `serde_json` rather than rendering a template.
 
 This is an important architectural boundary. The repository does not treat
 templates as a second implementation language for core semantics.

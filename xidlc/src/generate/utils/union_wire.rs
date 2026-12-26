@@ -10,7 +10,8 @@ impl UnionWire {
     #[cfg(any(
         feature = "gen-typescript",
         feature = "gen-go",
-        feature = "gen-openapi"
+        feature = "gen-openapi",
+        feature = "gen-mcp"
     ))]
     pub(crate) fn tags(case: &hir::Case) -> Vec<String> {
         case.label

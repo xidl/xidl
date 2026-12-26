@@ -171,7 +171,7 @@ fn rejects_client_and_server_disabled_for_canonical_and_alias_targets() {
 
 #[test]
 fn rejects_mock_for_plain_generator_and_aliases() {
-    for lang in ["openapi", "openrpc", "open-rpc", "typed_ast"] {
+    for lang in ["openapi", "openrpc", "open-rpc", "mcp", "typed_ast"] {
         assert_config_error(
             CliBackend::build_command(&spec(lang, true, true, true)),
             "--mock",

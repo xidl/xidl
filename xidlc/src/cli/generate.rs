@@ -92,6 +92,9 @@ pub(super) enum GenLang {
     #[cfg(feature = "gen-openrpc")]
     #[command(name = "openrpc", alias = "open-rpc")]
     Openrpc(FilesArgs),
+    #[cfg(feature = "gen-mcp")]
+    #[command(name = "mcp")]
+    Mcp(FilesArgs),
     #[command(name = "version-map", alias = "version_map", hide = true)]
     VersionMap(FilesArgs),
     #[command(external_subcommand)]
@@ -252,6 +255,8 @@ impl GenLang {
             }
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(args) => Ok(shared.into_plain(Plugin::Openrpc, args.files)),
+            #[cfg(feature = "gen-mcp")]
+            Self::Mcp(args) => Ok(shared.into_plain(Plugin::Mcp, args.files)),
             Self::VersionMap(args) => Ok(shared.into_plain(Plugin::VersionMap, args.files)),
             Self::External(values) => shared.into_external(values),
         }
@@ -286,6 +291,8 @@ impl GenLang {
             Self::Openapi(_) => gen_cmd.find_subcommand_mut("openapi"),
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(_) => gen_cmd.find_subcommand_mut("openrpc"),
+            #[cfg(feature = "gen-mcp")]
+            Self::Mcp(_) => gen_cmd.find_subcommand_mut("mcp"),
             Self::VersionMap(_) => gen_cmd.find_subcommand_mut("version-map"),
             Self::External(_) => None,
         };
@@ -320,6 +327,8 @@ impl GenLang {
             Self::Openapi(_) => "xidlc gen openapi [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-openrpc")]
             Self::Openrpc(_) => "xidlc gen openrpc [FILES]...",
+            #[cfg(feature = "gen-mcp")]
+            Self::Mcp(_) => "xidlc gen mcp [FILES]...",
             Self::VersionMap(_) => "xidlc gen version-map [FILES]...",
             Self::External(_) => "xidlc gen <lang> [FILES]...",
         }

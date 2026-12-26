@@ -11,8 +11,69 @@ fn rejects_unsupported_languages_for_output_filename() {
         .err()
         .expect("rust must not support with_output_filename");
     assert!(
-        matches!(err, Error::Config(ref message) if message.contains("openapi/openrpc")),
+        matches!(err, Error::Config(ref message) if message.contains("openapi/openrpc/mcp")),
         "unexpected error: {err:?}"
+    );
+}
+
+#[test]
+fn resolves_mcp_exact_and_versioned_documents() {
+    let root = tempfile::tempdir().expect("create temp root");
+    let library = root.path().join("mcp_lib");
+    fs::create_dir_all(&library).expect("create library dir");
+    let staging = tempfile::tempdir().expect("create staging dir");
+    fs::write(staging.path().join("openapi_city.json"), "{}").expect("write decoy prefix");
+
+    let exact = staging.path().join("mcp_city.json");
+    let v1 = staging.path().join("mcp_city.v1.json");
+    fs::write(&exact, "{}").expect("write exact mcp document");
+    fs::write(&v1, "{}").expect("write v1 mcp document");
+
+    let doc = OutputDocument::for_inputs("mcp", &[PathBuf::from("api/city.idl")])
+        .expect("plain mcp selector");
+    assert_eq!(doc.resolve(staging.path()).expect("resolve exact"), exact);
+    fs::remove_file(&exact).expect("remove exact");
+    assert_eq!(doc.resolve(staging.path()).expect("resolve v1"), v1);
+
+    let lib_selector =
+        OutputDocument::for_inputs("mcp", std::slice::from_ref(&library)).expect("mcp library");
+    assert_eq!(
+        lib_selector
+            .resolve(staging.path())
+            .expect("resolve library v1"),
+        v1
+    );
+
+    let v2 = staging.path().join("mcp_city.v2.json");
+    fs::write(&v2, "{}").expect("write v2 mcp document");
+    let multi = doc
+        .resolve(staging.path())
+        .expect_err("multiple mcp versions must fail");
+    assert!(
+        matches!(
+            multi,
+            Error::Compile(ref message)
+                if message.contains("one document per API version")
+                    && message.contains("mcp_city.v1.json, mcp_city.v2.json")
+        ),
+        "unexpected error: {multi:?}"
+    );
+
+    fs::remove_file(&v1).expect("remove v1");
+    fs::remove_file(&v2).expect("remove v2");
+    let missing = doc
+        .resolve(staging.path())
+        .expect_err("missing mcp document must fail");
+    assert!(
+        matches!(missing, Error::Compile(ref message) if message.contains("mcp_city.json")),
+        "unexpected error: {missing:?}"
+    );
+    let lib_missing = lib_selector
+        .resolve(staging.path())
+        .expect_err("empty mcp library staging must fail");
+    assert!(
+        matches!(lib_missing, Error::Compile(ref message) if message.contains("mcp_*.json")),
+        "unexpected error: {lib_missing:?}"
     );
 }
 

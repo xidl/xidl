@@ -65,6 +65,7 @@ fn canonicalize_lang_resolves_all_builtin_aliases() {
         ("openapi", "openapi"),
         ("openrpc", "openrpc"),
         ("open-rpc", "openrpc"),
+        ("mcp", "mcp"),
         ("version_map", "version-map"),
         ("version-map", "version-map"),
         ("http-docs", "http-docs"),
@@ -113,6 +114,7 @@ fn canonicalize_lang_matches_xidlc_plugin_for_every_builtin_target_and_alias() {
         "openapi",
         "openrpc",
         "open-rpc",
+        "mcp",
         "version_map",
         "version-map",
         "rust-axum-adapters",
@@ -140,6 +142,7 @@ fn canonicalize_lang_matches_xidlc_plugin_for_every_builtin_target_and_alias() {
             | Plugin::GoRest
             | Plugin::Openapi
             | Plugin::Openrpc
+            | Plugin::Mcp
             | Plugin::VersionMap
             | Plugin::Custom(_) => plugin.canonical_name(),
         };
@@ -185,7 +188,14 @@ fn client_server_aliases_enforce_sides_and_allow_mock() {
 
 #[test]
 fn plain_aliases_ignore_sides_and_reject_mock_with_backend_neutral_message() {
-    for alias in ["openapi", "open-rpc", "typed_ast", "version_map", "custom"] {
+    for alias in [
+        "openapi",
+        "open-rpc",
+        "mcp",
+        "typed_ast",
+        "version_map",
+        "custom",
+    ] {
         let mut no_sides = spec(alias);
         no_sides.client = false;
         no_sides.server = false;
