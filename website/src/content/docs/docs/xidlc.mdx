@@ -25,8 +25,15 @@ xidlc gen --out-dir out rust path/to/file.idl
 ```
 
 Instead of listing files, you can pass a directory that holds a `xidl.toml`
-manifest; every input the manifest declares is compiled. See
-[Library Manifests](../xidl-toml/).
+manifest; every input the manifest declares is compiled. When the manifest
+declares `[[generate]]` targets, omit `<lang>` to generate every target in one
+command:
+
+```bash
+xidlc gen
+```
+
+See [Library Manifests](../xidl-toml/).
 
 Short version:
 
@@ -36,13 +43,28 @@ xidlc gen -o out rust path/to/file.idl
 
 ## Common Parameters
 
-- `--out-dir`, `-o`: Specify the output directory.
-- `<lang>`: Select the target generator subcommand under `xidlc gen`.
+- `--out-dir`, `-o`: Specify the output directory (or override the base directory for relative `out_dir` entries in `xidl.toml` manifest mode).
+- `--manifest`, `-m`: Path to `xidl.toml` or its directory when running `xidlc gen` in manifest mode (defaults to `.`).
+- `--target`: Restrict manifest mode to matching `[[generate]]` entries (repeatable; matches raw or canonical target names).
+- `<lang>`: Select a single target generator subcommand under `xidlc gen`.
 - `--client`: Generate additional client-related artifacts for targets that support this parameter.
 - `--server`: Generate server-related artifacts for targets that support this parameter.
 - `--dry-run`: Execute the parsing and generation process without writing files to disk.
+- `--api-version` / `--api-versions`: Select one or multiple API versions (also overrides per-target version settings in manifest mode).
 
 ## Typical Workflows
+
+### Generate All Targets from `xidl.toml`
+
+```bash
+xidlc gen
+```
+
+Generate a subset of targets from another manifest into a custom base directory:
+
+```bash
+xidlc gen -m path/to/xidl.toml -o build --target rust-axum --target openapi
+```
 
 ### Generate Rust Types
 

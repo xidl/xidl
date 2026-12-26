@@ -2,13 +2,15 @@
 //!
 //! A manifest gives a directory of IDL files an identity (a package `name` and
 //! `version`), the inputs that make up the library (`files` / `exclude`), the
-//! `compiler` version range it needs, and the other libraries it declares under
-//! `[dependencies]`, and the external generators it declares under `[plugins]`.
+//! `compiler` version range it needs, the other libraries it declares under
+//! `[dependencies]`, the external generators it declares under `[plugins]`,
+//! and the code generation targets it declares under `[[generate]]`.
 
 mod dependency;
 mod error;
 mod parse;
 mod plugin;
+mod target;
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +22,7 @@ pub use dependency::{Dependency, DependencySource, Revision};
 pub use error::ManifestError;
 pub use plugin::{COMMUNITY_REPOSITORY, PluginPin, PluginRepo, PluginSpec};
 use semver::{Version, VersionReq};
+pub use target::GenerateTarget;
 
 /// File name of the library manifest.
 pub const MANIFEST_FILE_NAME: &str = "xidl.toml";
@@ -34,6 +37,7 @@ pub struct Manifest {
     compiler: Option<VersionReq>,
     dependencies: BTreeMap<String, Dependency>,
     plugins: BTreeMap<String, PluginSpec>,
+    generate: Vec<GenerateTarget>,
 }
 
 impl Manifest {
@@ -96,6 +100,11 @@ impl Manifest {
     /// External plugins this library declares, keyed by target name.
     pub fn plugins(&self) -> &BTreeMap<String, PluginSpec> {
         &self.plugins
+    }
+
+    /// Declarative `[[generate]]` targets configured in this manifest.
+    pub fn generate(&self) -> &[GenerateTarget] {
+        &self.generate
     }
 
     /// Reports whether `version` satisfies this manifest's compiler range.

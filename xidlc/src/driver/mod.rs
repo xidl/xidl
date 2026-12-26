@@ -9,6 +9,7 @@ mod generate_session;
 mod lint;
 #[cfg(feature = "cli")]
 mod linter_session;
+mod manifest;
 mod out_file;
 mod properties;
 mod session_pool;
@@ -16,6 +17,7 @@ mod utils;
 
 #[cfg(feature = "cli")]
 pub use lint::{LintDriver, LintFinding, LintOptions, LintOutcome, LintReporter};
+pub use manifest::ManifestGenerate;
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +27,9 @@ use crate::driver::out_file::OutputTargetTrait;
 use crate::error::IdlcResult;
 use crate::fmt::WhitespaceFormatter;
 use crate::jsonrpc::ArtifactFile;
-use crate::library::{LibraryLoader, MOUNT_PROPERTY, PluginSession, ResolvedInputs};
+use crate::library::{
+    LibraryLoader, LoadedManifest, MOUNT_PROPERTY, PluginSession, ResolvedInputs,
+};
 use crate::targets::{
     ENABLE_CLIENT_PROPERTY, ENABLE_SERVER_PROPERTY, GENERATION_SCOPE_PROPERTY, MOCK_PROPERTY,
 };
@@ -192,6 +196,28 @@ impl Driver {
     /// Runs generation with library inputs already expanded by the CLI.
     pub fn run_resolved(args: ArgsGenerate, resolved: ResolvedInputs) -> IdlcResult<()> {
         Self::run_resolved_with_props(args, resolved, HashMap::new())
+    }
+
+    /// Discovers `request.manifest` and runs its declared `[[generate]]` targets.
+    pub fn run_manifest(request: ManifestGenerate) -> IdlcResult<()> {
+        manifest::ManifestGenerator::new(request).run()
+    }
+
+    /// Resolves inputs once for `loaded` and runs its declared `[[generate]]` targets.
+    pub fn run_manifest_loaded(
+        request: ManifestGenerate,
+        loaded: LoadedManifest,
+    ) -> IdlcResult<()> {
+        manifest::ManifestGenerator::new(request).run_loaded(loaded)
+    }
+
+    /// Runs `loaded`'s declared `[[generate]]` targets using pre-resolved inputs.
+    pub fn run_manifest_resolved(
+        request: ManifestGenerate,
+        loaded: LoadedManifest,
+        resolved: ResolvedInputs,
+    ) -> IdlcResult<()> {
+        manifest::ManifestGenerator::new(request).run_resolved(loaded, resolved)
     }
 
     fn run_resolved_with_props(

@@ -1,5 +1,6 @@
 use super::plugin::RawPlugin;
-use super::{Dependency, Manifest, ManifestError, PluginSpec, Revision};
+use super::target::RawGenerateTarget;
+use super::{Dependency, GenerateTarget, Manifest, ManifestError, PluginSpec, Revision};
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -21,6 +22,8 @@ struct RawManifest {
     dependencies: BTreeMap<String, RawDependency>,
     #[serde(default)]
     plugins: BTreeMap<String, RawPlugin>,
+    #[serde(default)]
+    generate: Vec<RawGenerateTarget>,
 }
 
 /// One `[dependencies]` entry as it appears on disk, before validation.
@@ -151,6 +154,11 @@ pub(super) fn from_str(path: &Path, text: &str) -> Result<Manifest, ManifestErro
         plugins.insert(name.clone(), PluginSpec::parse(path, &name, raw_plugin)?);
     }
 
+    let mut generate = Vec::with_capacity(raw.generate.len());
+    for (index, raw_target) in raw.generate.into_iter().enumerate() {
+        generate.push(GenerateTarget::parse(path, index, raw_target)?);
+    }
+
     Ok(Manifest {
         name: raw.name,
         version,
@@ -159,5 +167,6 @@ pub(super) fn from_str(path: &Path, text: &str) -> Result<Manifest, ManifestErro
         compiler,
         dependencies,
         plugins,
+        generate,
     })
 }

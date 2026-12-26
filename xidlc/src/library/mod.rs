@@ -28,8 +28,8 @@ pub use discovery::LoadedManifest;
 pub use error::LibraryError;
 pub use inputs::LibraryInputs;
 pub use manifest::{
-    COMMUNITY_REPOSITORY, Dependency, DependencySource, MANIFEST_FILE_NAME, Manifest,
-    ManifestError, PluginPin, PluginRepo, PluginSpec, Revision,
+    COMMUNITY_REPOSITORY, Dependency, DependencySource, GenerateTarget, MANIFEST_FILE_NAME,
+    Manifest, ManifestError, PluginPin, PluginRepo, PluginSpec, Revision,
 };
 pub use package::{GitPackageFetcher, PackageFetcher, PackageStore};
 pub(crate) use plugin::PluginSession;

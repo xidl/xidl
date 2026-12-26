@@ -1,7 +1,23 @@
 mod fmt_lint;
+mod manifest;
 
+use super::generate::GenPlan;
 use super::version::VersionCommand;
 use super::*;
+
+pub(super) fn into_single(args: ArgsGen) -> crate::driver::ArgsGenerate {
+    match args.into_plan().expect("args should convert") {
+        GenPlan::Single { args, .. } => args,
+        GenPlan::Manifest(request) => panic!("expected single-target plan, got {request:?}"),
+    }
+}
+
+pub(super) fn into_manifest(args: ArgsGen) -> crate::driver::ManifestGenerate {
+    match args.into_plan().expect("args should convert") {
+        GenPlan::Manifest(request) => request,
+        GenPlan::Single { args, .. } => panic!("expected manifest plan, got {args:?}"),
+    }
+}
 
 #[test]
 fn version_diff_uses_three_positional_arguments_and_rejects_legacy_options() {
@@ -153,7 +169,7 @@ fn parses_gen_subcommand_with_lang_enum_and_files() {
     let cli = Cli::try_parse_from(["xidlc", "gen", "rust", "demo.idl"]).expect("parse cli");
     match cli.command {
         Command::Gen(args) => match args.lang {
-            GenLang::Rust(lang) => {
+            Some(GenLang::Rust(lang)) => {
                 assert_eq!(lang.files, vec![PathBuf::from("demo.idl")]);
                 assert!(!lang.client);
                 assert!(!lang.server);
@@ -173,8 +189,9 @@ fn keeps_rust_defaulting_to_server_only() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("args should convert");
+    let args = into_single(args);
 
+    assert_eq!(args.out_dir, ".");
     assert!(!args.client);
     assert!(args.server);
 }
@@ -196,7 +213,7 @@ fn parses_typescript_rest_client_server_flags() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("build driver args");
+    let args = into_single(args);
 
     assert_eq!(args.lang, "typescript-rest");
     assert_eq!(args.out_dir, "out");
@@ -212,7 +229,7 @@ fn defaults_typescript_rest_to_client_only() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("args should convert");
+    let args = into_single(args);
 
     assert!(args.client);
     assert!(!args.server);
@@ -225,7 +242,7 @@ fn supports_typescript_rest_server_only() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("args should convert");
+    let args = into_single(args);
 
     assert!(!args.client);
     assert!(args.server);
@@ -238,7 +255,7 @@ fn parses_single_api_version_selection() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("args should convert");
+    let args = into_single(args);
 
     assert_eq!(args.api_version.as_deref(), Some("v2"));
     assert!(args.api_versions.is_none());
@@ -258,7 +275,7 @@ fn parses_multiple_api_version_selection() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("args should convert");
+    let args = into_single(args);
 
     assert_eq!(args.api_versions.as_deref(), Some("v1,v3"));
     assert!(args.api_version.is_none());
@@ -288,7 +305,7 @@ fn parses_openapi_version_selection() {
     let Command::Gen(args) = cli.command else {
         panic!("expected gen command");
     };
-    let args = args.into_driver_args().expect("args should convert");
+    let args = into_single(args);
 
     assert_eq!(args.lang, "openapi");
     assert_eq!(args.files, vec![PathBuf::from("demo.idl")]);
@@ -310,7 +327,7 @@ fn openapi_defaults_to_auto_version() {
         let Command::Gen(args) = cli.command else {
             panic!("expected gen command");
         };
-        let args = args.into_driver_args().expect("args should convert");
+        let args = into_single(args);
 
         assert_eq!(args.lang, "openapi");
         assert_eq!(args.files, vec![PathBuf::from("demo.idl")]);

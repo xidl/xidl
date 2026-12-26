@@ -1,4 +1,5 @@
 mod plugins;
+mod targets;
 
 use super::{DependencySource, Manifest, ManifestError, Revision};
 use semver::{Version, VersionReq};
@@ -82,6 +83,7 @@ fn parses_minimal_manifest() {
     assert!(manifest.compiler().is_none());
     assert!(manifest.dependencies().is_empty());
     assert!(manifest.plugins().is_empty());
+    assert!(manifest.generate().is_empty());
 }
 
 #[test]
