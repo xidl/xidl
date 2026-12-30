@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.119.1](https://github.com/xidl/xidl/compare/v0.119.0...v0.119.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **parser:** preserve alphanumeric tokens under rename_all ([0c0f49b](https://github.com/xidl/xidl/commit/0c0f49b0947edb9fe768eb58dec9a1b39ad274a3)), refs [#622](https://github.com/xidl/xidl/issues/622)
+
 ## [0.119.0](https://github.com/xidl/xidl/compare/v0.118.0...v0.119.0) (2026-12-27)
 
 
