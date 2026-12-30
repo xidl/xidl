@@ -16,8 +16,6 @@ pub use location::{ParameterLocation, VersionParameter};
 pub use query::{find_annotation, has_annotation, has_optional_annotation};
 pub use stream::{StreamAnnotationError, StreamKind};
 
-#[cfg(test)]
-use convert::apply_rename_rule;
 pub use convert::{
     annotation_id_value, annotation_name, annotation_params, effective_wire_name,
     expand_annotations, field_rename, is_skipped, normalize_annotation_params, rename_all,

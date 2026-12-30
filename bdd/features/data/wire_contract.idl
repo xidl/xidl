@@ -8,6 +8,19 @@ enum Color {
     @rename("blue") color_blue,
 };
 
+@rename_all("snake_case")
+enum Tier {
+    L0,
+    L3Decision,
+};
+
+@rename_all("snake_case")
+struct Digest {
+    string sha256;
+    long calls_30d;
+    Tier tier;
+};
+
 @rename_all("camelCase")
 struct Item {
     @rename("item_id") string id;
@@ -16,6 +29,7 @@ struct Item {
     Color color;
     // Stock in two shelf rows, each with three bins; position is part of the contract.
     @optional long stock_grid[2][3];
+    @optional Digest digest;
 };
 
 interface Store {
