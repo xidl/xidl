@@ -2,7 +2,7 @@ use super::super::*;
 use super::params::{parse_raw_annotation_params, trim_annotation_quotes};
 use super::{Annotation, AnnotationParam, AnnotationParams, RenameRule};
 use crate::annotations::{AnnotationDefinition, AnnotationKind};
-use convert_case::{Case, Casing};
+use convert_case::{Boundary, Case, Converter};
 use std::collections::HashMap;
 
 pub fn annotation_name(annotation: &Annotation) -> Option<&str> {
@@ -105,7 +105,7 @@ pub fn effective_wire_name(
 ) -> String {
     field_rename(annotations).unwrap_or_else(|| {
         if let Some(rule) = rename_all(container_annotations) {
-            apply_rename_rule(raw_name, rule)
+            rule.apply(raw_name)
         } else {
             raw_name.to_string()
         }
@@ -262,16 +262,34 @@ impl From<crate::typed_ast::AnnotationParams> for AnnotationParams {
     }
 }
 
-pub(super) fn apply_rename_rule(raw_name: &str, rule: RenameRule) -> String {
-    match rule {
-        RenameRule::None => raw_name.to_string(),
-        RenameRule::LowerCase => raw_name.to_case(Case::Flat),
-        RenameRule::UpperCase => raw_name.to_case(Case::UpperFlat),
-        RenameRule::PascalCase => raw_name.to_case(Case::Pascal),
-        RenameRule::CamelCase => raw_name.to_case(Case::Camel),
-        RenameRule::SnakeCase => raw_name.to_case(Case::Snake),
-        RenameRule::ScreamingSnakeCase => raw_name.to_case(Case::UpperSnake),
-        RenameRule::KebabCase => raw_name.to_case(Case::Kebab),
-        RenameRule::ScreamingKebabCase => raw_name.to_case(Case::Cobol),
+const WIRE_NAME_BOUNDARIES: &[Boundary] = &[
+    Boundary::Underscore,
+    Boundary::Hyphen,
+    Boundary::Space,
+    Boundary::LowerUpper,
+    Boundary::DigitUpper,
+    Boundary::Acronym,
+];
+
+impl RenameRule {
+    pub(super) fn apply(&self, raw_name: &str) -> String {
+        let target_case = match self {
+            Self::None => return raw_name.to_string(),
+            Self::LowerCase => Case::Flat,
+            Self::UpperCase => Case::UpperFlat,
+            Self::PascalCase => Case::Pascal,
+            Self::CamelCase => Case::Camel,
+            Self::SnakeCase => Case::Snake,
+            Self::ScreamingSnakeCase => Case::UpperSnake,
+            Self::KebabCase => Case::Kebab,
+            Self::ScreamingKebabCase => Case::Cobol,
+        };
+
+        // Keep digits attached to adjacent words (e.g. `sha256`, `30d`, `L0`) while
+        // still splitting before an uppercase word start after a digit (`L3Decision`).
+        Converter::new()
+            .set_boundaries(WIRE_NAME_BOUNDARIES)
+            .to_case(target_case)
+            .convert(raw_name)
     }
 }

@@ -80,26 +80,39 @@ fn normalize_annotation_params_covers_raw_named_and_expr_forms() {
             .map(String::as_str),
         Some("1, 2")
     );
+
+    let const_expr = AnnotationParams::ConstExpr(ConstExpr::Literal(Literal::StringLiteral(
+        "\"expr_value\"".to_string(),
+    )));
+    assert_eq!(
+        normalize_annotation_params(&const_expr)
+            .get("value")
+            .map(String::as_str),
+        Some("expr_value")
+    );
+
+    assert!(normalize_annotation_params(&AnnotationParams::Raw("   ".to_string())).is_empty());
 }
 
 #[test]
 fn rename_rules_cover_supported_case_conversions() {
+    use RenameRule::*;
     let cases = [
-        (RenameRule::None, "User ID", "User ID", "None"),
-        (RenameRule::LowerCase, "User ID", "userid", "lowercase"),
-        (RenameRule::UpperCase, "User ID", "USERID", "UPPERCASE"),
-        (RenameRule::PascalCase, "user_id", "UserId", "PascalCase"),
-        (RenameRule::CamelCase, "user_id", "userId", "camelCase"),
-        (RenameRule::SnakeCase, "User ID", "user_id", "snake_case"),
+        (None, "User ID", "User ID", "None"),
+        (LowerCase, "User ID", "userid", "lowercase"),
+        (UpperCase, "User ID", "USERID", "UPPERCASE"),
+        (PascalCase, "user_id", "UserId", "PascalCase"),
+        (CamelCase, "user_id", "userId", "camelCase"),
+        (SnakeCase, "User ID", "user_id", "snake_case"),
         (
-            RenameRule::ScreamingSnakeCase,
+            ScreamingSnakeCase,
             "User ID",
             "USER_ID",
             "SCREAMING_SNAKE_CASE",
         ),
-        (RenameRule::KebabCase, "User ID", "user-id", "kebab-case"),
+        (KebabCase, "User ID", "user-id", "kebab-case"),
         (
-            RenameRule::ScreamingKebabCase,
+            ScreamingKebabCase,
             "User ID",
             "USER-ID",
             "SCREAMING-KEBAB-CASE",
@@ -107,20 +120,110 @@ fn rename_rules_cover_supported_case_conversions() {
     ];
 
     for (rule, raw, expected, rendered) in cases {
-        assert_eq!(apply_rename_rule(raw, rule.clone()), expected);
+        assert_eq!(rule.apply(raw), expected, "rule={rule:?} raw={raw}");
         assert_eq!(rule.as_str(), rendered);
-        assert_eq!(rendered.parse::<RenameRule>().expect("rename rule"), rule);
+        assert_eq!(rendered.parse::<RenameRule>(), Ok(rule));
     }
 
+    let boundary_cases = [
+        (SnakeCase, "user-id", "user_id"),
+        (CamelCase, "user-id", "userId"),
+        (PascalCase, "sha256-hash", "Sha256Hash"),
+        (SnakeCase, "HTTPClient", "http_client"),
+        (SnakeCase, "XMLHttpRequest", "xml_http_request"),
+        (CamelCase, "HTTPClient", "httpClient"),
+        (KebabCase, "HTTPClient", "http-client"),
+        (SnakeCase, "userId", "user_id"),
+        (KebabCase, "UserName", "user-name"),
+        (ScreamingSnakeCase, "userId", "USER_ID"),
+        (None, "", ""),
+        (SnakeCase, "", ""),
+        (CamelCase, "", ""),
+        (PascalCase, "", ""),
+        (SnakeCase, "123", "123"),
+        (PascalCase, "123", "123"),
+    ];
+    for (rule, raw, expected) in boundary_cases {
+        assert_eq!(rule.apply(raw), expected, "rule={rule:?} raw={raw}");
+    }
+
+    for fallback in ["", "unknown", " snake_case ", "Snake_Case"] {
+        assert_eq!(fallback.parse::<RenameRule>(), Ok(None));
+    }
     assert_eq!(
-        "unknown".parse::<RenameRule>().expect("unknown rule"),
-        RenameRule::None
+        "SCREAMINGSNAKECASE".parse::<RenameRule>(),
+        Ok(ScreamingSnakeCase)
+    );
+}
+
+#[test]
+fn rename_rules_preserve_alphanumeric_tokens() {
+    use RenameRule::*;
+    let cases = [
+        (None, "L3Decision", "L3Decision"),
+        (SnakeCase, "sha256", "sha256"),
+        (SnakeCase, "manifest_sha256", "manifest_sha256"),
+        (SnakeCase, "settled_calls_30d", "settled_calls_30d"),
+        (SnakeCase, "revenue_30d_credits", "revenue_30d_credits"),
+        (SnakeCase, "is_utf8_text", "is_utf8_text"),
+        (SnakeCase, "L0", "l0"),
+        (SnakeCase, "L3Decision", "l3_decision"),
+        (SnakeCase, "StaleP0", "stale_p0"),
+        (SnakeCase, "base64Data", "base64_data"),
+        (SnakeCase, "SHA256Hash", "sha256_hash"),
+        (SnakeCase, "HTTP2Client", "http2_client"),
+        (SnakeCase, "JSON2XML", "json2_xml"),
+        (SnakeCase, "30dRevenue", "30d_revenue"),
+        (SnakeCase, "30Days", "30_days"),
+        (SnakeCase, "l3-decision", "l3_decision"),
+        (ScreamingSnakeCase, "sha256", "SHA256"),
+        (ScreamingSnakeCase, "L3", "L3"),
+        (ScreamingSnakeCase, "L3Decision", "L3_DECISION"),
+        (ScreamingSnakeCase, "settled_calls_30d", "SETTLED_CALLS_30D"),
+        (KebabCase, "sha256", "sha256"),
+        (KebabCase, "manifest_sha256", "manifest-sha256"),
+        (KebabCase, "L3Decision", "l3-decision"),
+        (KebabCase, "30Days", "30-days"),
+        (ScreamingKebabCase, "sha256", "SHA256"),
+        (ScreamingKebabCase, "L3Decision", "L3-DECISION"),
+        (CamelCase, "manifest_sha256", "manifestSha256"),
+        (CamelCase, "settled_calls_30d", "settledCalls30d"),
+        (CamelCase, "30d_revenue", "30dRevenue"),
+        (CamelCase, "L3Decision", "l3Decision"),
+        (CamelCase, "JSON2XML", "json2Xml"),
+        (PascalCase, "manifest_sha256", "ManifestSha256"),
+        (PascalCase, "settled_calls_30d", "SettledCalls30d"),
+        (PascalCase, "30d_revenue", "30dRevenue"),
+        (PascalCase, "l3_decision", "L3Decision"),
+        (PascalCase, "l3-decision", "L3Decision"),
+        (LowerCase, "SHA256_Hash", "sha256hash"),
+        (UpperCase, "sha256_hash", "SHA256HASH"),
+    ];
+
+    for (rule, raw, expected) in cases {
+        assert_eq!(rule.apply(raw), expected, "rule={rule:?} raw={raw}");
+    }
+
+    let container = vec![Annotation::RenameAll { rule: SnakeCase }];
+    assert_eq!(effective_wire_name("sha256", &[], &container), "sha256");
+    assert_eq!(
+        effective_wire_name("settled_calls_30d", &[], &container),
+        "settled_calls_30d"
     );
     assert_eq!(
-        "SCREAMINGSNAKECASE"
-            .parse::<RenameRule>()
-            .expect("legacy screaming snake"),
-        RenameRule::ScreamingSnakeCase
+        effective_wire_name("L3Decision", &[], &container),
+        "l3_decision"
+    );
+    assert_eq!(
+        effective_wire_name("HTTP2Client", &[], &container),
+        "http2_client"
+    );
+    let explicit = vec![Annotation::Rename {
+        name: "custom_l3".to_string(),
+    }];
+    assert_eq!(
+        effective_wire_name("L3Decision", &explicit, &container),
+        "custom_l3"
     );
 }
 
@@ -219,6 +322,11 @@ fn annotation_from_typed_ast_recognizes_builtin_aliases_and_extras() {
         extra: vec![raw_builtin("skip", "")],
     }]);
     assert_eq!(expanded.len(), 2);
+    assert!(matches!(
+        &expanded[0],
+        Annotation::Builtin { name, params: None } if name == "outer"
+    ));
+    assert!(matches!(&expanded[1], Annotation::Skip));
     assert!(is_skipped(&expanded));
 }
 
@@ -229,7 +337,10 @@ fn annotation_metadata_helpers_cover_builtin_scoped_and_other_variants() {
         params: Some(AnnotationParams::Raw(r#""application/json""#.to_string())),
     };
     assert_eq!(annotation_name(&builtin), Some("produce"));
-    assert!(annotation_params(&builtin).is_some());
+    assert!(matches!(
+        annotation_params(&builtin),
+        Some(AnnotationParams::Raw(raw)) if raw == r#""application/json""#
+    ));
 
     let scoped = Annotation::ScopedName {
         name: ScopedName {
@@ -239,16 +350,39 @@ fn annotation_metadata_helpers_cover_builtin_scoped_and_other_variants() {
         params: Some(AnnotationParams::Raw("enabled=true".to_string())),
     };
     assert_eq!(annotation_name(&scoped), Some("custom"));
-    assert!(annotation_params(&scoped).is_some());
+    assert!(matches!(
+        annotation_params(&scoped),
+        Some(AnnotationParams::Raw(raw)) if raw == "enabled=true"
+    ));
 
     assert_eq!(annotation_name(&Annotation::Skip), None);
     assert!(annotation_params(&Annotation::Skip).is_none());
     assert_eq!(
         annotation_id_value(&[Annotation::Id {
-            value: "bad".to_string()
+            value: "42".to_string()
         }]),
-        None
+        Some(42)
     );
+    assert_eq!(
+        annotation_id_value(&[
+            Annotation::Id {
+                value: "bad".to_string()
+            },
+            Annotation::Id {
+                value: "7".to_string()
+            },
+        ]),
+        Some(7)
+    );
+    for invalid in ["bad", "-1", "4294967296"] {
+        assert_eq!(
+            annotation_id_value(&[Annotation::Id {
+                value: invalid.to_string()
+            }]),
+            None,
+            "invalid id={invalid}"
+        );
+    }
     assert_eq!(
         effective_wire_name("raw_name", &[], &[]),
         "raw_name".to_string()
