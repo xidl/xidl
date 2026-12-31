@@ -1,7 +1,7 @@
 use super::super::model::{
     MethodModel, PathParamContext, RequestPayloadEntry, TsRaisesContext, TsRepresentationContext,
 };
-use super::super::types::{ParamDeclContext, RestNames, RestTsType, RestZodSchema};
+use super::super::types::{ParamDeclContext, RestNames, RestTsType, RestZodScope};
 use super::helpers::{
     build_client_params, build_response_body_mode, build_response_fields,
     build_response_value_params, build_server_stream_ty, build_value_params, only_direct_return,
@@ -75,11 +75,12 @@ impl MethodModel {
                 schema: multipart_fields
                     .field_zod_schema(&p.name, &p.ty, byte_body_param, (text_aliases, module_path))
                     .unwrap_or_else(|| {
+                        let scope = RestZodScope::new(module_path, "models");
                         if let Some(ty) = text_inputs.get(p.name.as_str()) {
                             let ty = text_aliases.expand(ty, module_path);
-                            RestZodSchema::coerced(&ty, module_path, "models")
+                            scope.coerced(&ty, p.constraints.as_deref())
                         } else {
-                            RestZodSchema::strict(&p.ty, module_path, "models")
+                            scope.strict(&p.ty, p.constraints.as_deref())
                         }
                     }),
                 optional: p.is_optional,

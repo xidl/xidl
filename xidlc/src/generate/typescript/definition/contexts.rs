@@ -4,6 +4,8 @@ use serde::Serialize;
 
 use crate::generate::typescript::TypescriptRenderer;
 
+use super::numeric_bounds::{ZodNumericBound, ZodNumericBounds};
+
 /// Shared render state threaded through the TypeScript generator.
 ///
 /// `recursive` holds the canonical HIR paths of every schema that
@@ -72,11 +74,17 @@ pub(crate) enum ZodSchema {
     },
     /// One Unicode scalar value, including a non-BMP code point.
     Character,
-    /// IDL width limits, rendered as decimal literals without host precision loss.
+    /// IDL width limits intersected with declared numeric constraints.
     Integer {
-        minimum: String,
-        maximum: String,
-        maximum_exclusive: bool,
+        minimum: ZodNumericBound,
+        maximum: ZodNumericBound,
+    },
+    /// Floating-point number with optional declared numeric constraints.
+    Number(ZodNumericBounds),
+    /// Named numeric schema narrowed with additional declared bounds.
+    Bounded {
+        schema: Box<ZodSchema>,
+        bounds: ZodNumericBounds,
     },
     ScopedName(String),
     Array {

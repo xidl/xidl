@@ -232,3 +232,51 @@ fn float_constraints_use_the_constant_declaration_scope() -> ParserResult<()> {
     );
     Ok(())
 }
+
+#[test]
+fn exception_member_constraints_reach_rest_hir() -> ParserResult<()> {
+    let source = r#"
+        @http(429)
+        exception RateLimited {
+            @header("Retry-After") @range(min = 1, max = 3600) uint32 retry_after;
+            @cookie("x_bucket") @min(0) @max(10) uint8 bucket;
+            @range(min = 100, max = 999) uint32 code;
+            string reason;
+        };
+        interface Items {
+            @get(path = "/items")
+            void list() raises (RateLimited);
+        };
+    "#;
+    let typed = crate::parser::parser_text(source)?;
+    let spec = Pipeline::lower_spec_default(typed)?;
+    let document = crate::rest_hir::project(&spec)?;
+    let exception = &document.document.exceptions[0];
+    let serialized =
+        serde_json::to_value(exception).map_err(|err| ParseError::Message(err.to_string()))?;
+    assert_eq!(
+        serialized["headers"][0]["constraints"],
+        json!({"minimum": 1, "maximum": 3600})
+    );
+    assert_eq!(
+        serialized["cookies"][0]["constraints"],
+        json!({"minimum": 0, "maximum": 10})
+    );
+    assert_eq!(
+        serialized["body"][0]["constraints"],
+        json!({"minimum": 100, "maximum": 999})
+    );
+    assert!(serialized["body"][1].get("constraints").is_none());
+    let restored: crate::rest_hir::HttpException =
+        serde_json::from_value(serialized).map_err(|err| ParseError::Message(err.to_string()))?;
+    assert!(restored.body[1].constraints.is_none());
+    assert_eq!(
+        restored.headers[0]
+            .constraints
+            .as_deref()
+            .and_then(|value| value.maximum.as_ref())
+            .and_then(serde_json::Number::as_u64),
+        Some(3600)
+    );
+    Ok(())
+}

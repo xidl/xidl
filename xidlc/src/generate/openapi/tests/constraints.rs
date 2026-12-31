@@ -72,3 +72,33 @@ fn scalar_constraints_reach_components_and_rest_parameters() -> IdlcResult<()> {
     assert_eq!(params[2]["schema"]["default"], true);
     Ok(())
 }
+
+#[test]
+fn scalar_constraints_reach_exception_headers_and_body() -> IdlcResult<()> {
+    let source = r#"
+        @http(429)
+        exception RateLimited {
+            @header("Retry-After") @range(min = 1, max = 3600) uint32 retry_after;
+            @min(100) uint32 code;
+        };
+        interface Items {
+            @get(path = "/items")
+            void list() raises (RateLimited);
+        };
+    "#;
+    let files = crate::generate_from_source("openapi", source, Default::default())?;
+    let doc: Value = serde_json::from_str(files[0].content())?;
+    let header = &doc["paths"]["/items"]["get"]["responses"]["429"]["headers"]["Retry-After"];
+    assert_eq!(header["schema"]["minimum"], 1);
+    assert_eq!(header["schema"]["maximum"], 3600);
+    assert_eq!(
+        doc["paths"]["/items"]["get"]["responses"]["429"]["content"]["application/json"]["schema"]
+            ["$ref"],
+        "#/components/schemas/RateLimited"
+    );
+    let body_props = &doc["components"]["schemas"]["RateLimited"]["properties"];
+    assert!(body_props.get("retry_after").is_none());
+    assert_eq!(body_props["code"]["minimum"], 100);
+    assert_eq!(body_props["code"]["maximum"], u32::MAX);
+    Ok(())
+}

@@ -1,0 +1,71 @@
+const uint32 MAX_PAGE = 50;
+typedef uint32 Count;
+typedef double Ratio;
+
+struct BudgetConfig {
+    @range(min = 0, max = 100000)
+    uint32 daily_budget;
+    @min(5)
+    @max(500)
+    int32 limit;
+    @max(100)
+    uint32 capped;
+    @range(min = 0.0, max = 1.0)
+    double ratio;
+    @min(1)
+    @max(100)
+    Count alias_count;
+    @optional
+    @min(1)
+    Count optional_count;
+    @max(0.5)
+    Ratio alias_ratio;
+    @min(-9223372036854775807)
+    @max(9007199254740991)
+    int64 bounded_i64;
+    @max(18446744073709551614)
+    uint64 bounded_u64;
+};
+
+union Payload switch (long) {
+    case 0:
+        @range(min = 1, max = 10)
+        uint32 small;
+    case 1:
+        @range(min = 0.0, max = 1.0)
+        double fraction;
+    case 2:
+        @max(20)
+        Count aliased;
+};
+
+@http(429)
+exception RateLimited {
+    @header("Retry-After")
+    @range(min = 1, max = 3600)
+    uint32 retry_after;
+    @cookie("x_bucket")
+    @max(10)
+    uint8 bucket;
+    @min(100)
+    Count code;
+};
+
+interface Items {
+    @get(path = "/items/{id}")
+    BudgetConfig list(
+        @path @min(1) uint32 id,
+        @query @range(min = 1, max = MAX_PAGE * 2) uint32 page_size,
+        @query @min(-10) @max(10) int32 offset,
+        @query @range(min = 0.0, max = 1.0) double ratio,
+        @header("X-Limit") @max(50) Count header_limit,
+        @cookie("x_tier") @optional @max(5) uint8 tier
+    ) raises (RateLimited);
+
+    @post(path = "/items")
+    void update(
+        @range(min = 1, max = 500) Count count,
+        @range(min = 0.0, max = 1.0) double weight,
+        @range(min = 1, max = 10) out uint32 applied
+    );
+};

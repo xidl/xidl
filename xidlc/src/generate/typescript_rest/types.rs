@@ -1,5 +1,6 @@
 use crate::generate::typescript::definition::contexts::{TsType, ZodSchema};
 use crate::generate::typescript::definition::names::ts_ident;
+use crate::generate::typescript::definition::numeric_bounds::{ZodNumericBound, ZodNumericBounds};
 use convert_case::{Case, Casing};
 use serde::Serialize;
 use xidl_parser::hir;
@@ -136,15 +137,15 @@ pub(crate) enum RestZodSchemaExt {
         maximum: i64,
     },
     CoercedInteger {
-        minimum: String,
-        maximum: String,
-        maximum_exclusive: bool,
+        minimum: ZodNumericBound,
+        maximum: ZodNumericBound,
         unsigned: bool,
     },
     CoercedBoolean,
     CoercedNumber {
         integer: bool,
         unsigned: bool,
+        bounds: ZodNumericBounds,
     },
     ByteBuffer {
         maximum: Option<i64>,
@@ -162,39 +163,66 @@ pub(crate) enum RestZodSchemaExt {
     },
 }
 
-impl RestZodSchema {
+/// Module path and import prefix used when resolving cross-file REST Zod schemas.
+#[derive(Clone, Copy)]
+pub(crate) struct RestZodScope<'a> {
+    module_path: &'a [String],
+    prefix: &'a str,
+}
+
+impl<'a> RestZodScope<'a> {
+    /// Creates a REST Zod resolution scope for `module_path` and model import `prefix`.
+    pub(crate) fn new(module_path: &'a [String], prefix: &'a str) -> Self {
+        Self {
+            module_path,
+            prefix,
+        }
+    }
+
     /// Builds a strict Zod schema referencing another generated model file via `prefix`.
-    pub(crate) fn strict(ty: &hir::TypeSpec, module_path: &[String], prefix: &str) -> Self {
-        Self::Base(ZodSchema::from_type_spec_with_scoped(ty, &|name| {
-            RestNames::prefixed_zod_ref(name, module_path, prefix)
-        }))
+    pub(crate) fn strict(
+        self,
+        ty: &hir::TypeSpec,
+        constraints: Option<&hir::FieldConstraints>,
+    ) -> RestZodSchema {
+        RestZodSchema::Base(ZodSchema::from_type_spec_constrained(
+            ty,
+            constraints,
+            &|name| RestNames::prefixed_zod_ref(name, self.module_path, self.prefix),
+        ))
     }
 
     /// Builds a text-coercing Zod schema for scalar HTTP transport positions.
-    pub(crate) fn coerced(ty: &hir::TypeSpec, module_path: &[String], prefix: &str) -> Self {
+    pub(crate) fn coerced(
+        self,
+        ty: &hir::TypeSpec,
+        constraints: Option<&hir::FieldConstraints>,
+    ) -> RestZodSchema {
         match ty {
             hir::TypeSpec::IntegerType(value) => {
                 let kind = hir::IntegerKind::from_hir(value);
-                let (minimum, maximum) = kind.bounds();
-                Self::Ext(RestZodSchemaExt::CoercedInteger {
-                    minimum: minimum.to_string(),
-                    maximum: (maximum + i128::from(kind.bits() == 64)).to_string(),
-                    maximum_exclusive: kind.bits() == 64,
+                let (minimum, maximum) = ZodNumericBounds::for_integer(kind, constraints);
+                RestZodSchema::Ext(RestZodSchemaExt::CoercedInteger {
+                    minimum,
+                    maximum,
                     unsigned: !kind.is_signed(),
                 })
             }
-            hir::TypeSpec::FloatingPtType => Self::Ext(RestZodSchemaExt::CoercedNumber {
+            hir::TypeSpec::FloatingPtType => RestZodSchema::Ext(RestZodSchemaExt::CoercedNumber {
                 integer: false,
                 unsigned: false,
+                bounds: ZodNumericBounds::for_float(constraints),
             }),
-            hir::TypeSpec::Boolean => Self::Ext(RestZodSchemaExt::CoercedBoolean),
-            hir::TypeSpec::StringType(value) => Self::coerced_string(value.bound.as_ref()),
-            hir::TypeSpec::WideStringType(value) => Self::coerced_string(value.bound.as_ref()),
-            hir::TypeSpec::FixedPtType(_) => {
-                Self::Base(ZodSchema::Primitive("coerce.number()".to_string()))
+            hir::TypeSpec::Boolean => RestZodSchema::Ext(RestZodSchemaExt::CoercedBoolean),
+            hir::TypeSpec::StringType(value) => RestZodSchema::coerced_string(value.bound.as_ref()),
+            hir::TypeSpec::WideStringType(value) => {
+                RestZodSchema::coerced_string(value.bound.as_ref())
             }
-            hir::TypeSpec::SequenceType(seq) => Self::Ext(RestZodSchemaExt::RestArray {
-                element: Box::new(Self::coerced(&seq.ty, module_path, prefix)),
+            hir::TypeSpec::FixedPtType(_) => {
+                RestZodSchema::Base(ZodSchema::Primitive("coerce.number()".to_string()))
+            }
+            hir::TypeSpec::SequenceType(seq) => RestZodSchema::Ext(RestZodSchemaExt::RestArray {
+                element: Box::new(self.coerced(&seq.ty, None)),
                 length: None,
                 maximum: seq
                     .len
@@ -209,21 +237,22 @@ impl RestZodSchema {
                     map.key.as_ref(),
                     hir::TypeSpec::WideStringType(v) if v.bound.is_some()
                 );
-                let key =
-                    bounded_key.then(|| Box::new(Self::coerced(&map.key, module_path, prefix)));
-                Self::Ext(RestZodSchemaExt::RestRecord {
+                let key = bounded_key.then(|| Box::new(self.coerced(&map.key, None)));
+                RestZodSchema::Ext(RestZodSchemaExt::RestRecord {
                     key,
-                    value: Box::new(Self::coerced(&map.value, module_path, prefix)),
+                    value: Box::new(self.coerced(&map.value, None)),
                     maximum: map
                         .len
                         .as_ref()
                         .and_then(|bound| hir::const_expr_to_i64(&bound.0)),
                 })
             }
-            other => Self::strict(other, module_path, prefix),
+            other => self.strict(other, constraints),
         }
     }
+}
 
+impl RestZodSchema {
     /// Builds a `Uint8Array` Zod schema with an optional byte length ceiling.
     pub(crate) fn byte_buffer(maximum: Option<i64>) -> Self {
         Self::Ext(RestZodSchemaExt::ByteBuffer { maximum })

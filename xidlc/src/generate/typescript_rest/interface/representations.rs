@@ -1,5 +1,5 @@
 use super::super::model::TsRepresentationContext;
-use super::super::types::{ParamDeclContext, RestNames, RestZodSchema};
+use super::super::types::{ParamDeclContext, RestNames, RestZodSchema, RestZodScope};
 use crate::generate::typescript::definition::contexts::{FieldTypeContext, TsType};
 use crate::generate::typescript::definition::names::ts_prop_name;
 use xidl_parser::rest_hir::HttpOperation;
@@ -23,7 +23,7 @@ impl TsRepresentationContext {
                         _ => None,
                     })
                 } else {
-                    RestZodSchema::strict(&repr.ty, module_path, "ifaceSchemas.models")
+                    RestZodScope::new(module_path, "ifaceSchemas.models").strict(&repr.ty, None)
                 },
                 is_byte: repr.is_byte,
             })

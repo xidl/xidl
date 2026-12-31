@@ -3,7 +3,7 @@
 use super::contexts::{FieldTypeContext, FieldZodContext, TaggedCase, TsType, ZodSchema};
 use super::names::ts_prop_name;
 use super::struct_fields::FieldDecl;
-use super::type_expr::{ts_type_for_element, zod_schema_for_element};
+use super::type_expr::ts_type_for_element;
 use crate::generate::utils::declarator_name;
 use crate::generate::utils::union_wire::UnionWire;
 use xidl_parser::hir;
@@ -63,8 +63,13 @@ impl TsUnion<'_> {
 
     pub(super) fn schema(&self) -> ZodSchema {
         let discriminator = self.definition.discriminator();
-        let payload =
-            |case: &hir::Case| zod_schema_for_element(&case.element.ty, &case.element.value);
+        let payload = |case: &hir::Case| {
+            ZodSchema::for_element(
+                &case.element.ty,
+                &case.element.value,
+                case.element.constraints.as_deref(),
+            )
+        };
         if let Some(member) = &discriminator {
             let cases = self
                 .definition

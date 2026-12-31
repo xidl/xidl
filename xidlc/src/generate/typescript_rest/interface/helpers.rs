@@ -1,6 +1,6 @@
 use super::super::model::{SecurityContext, ValueParamContext};
 use super::super::types::{
-    ClientParamContext, ParamDeclContext, RestNames, RestTsType, RestZodSchema,
+    ClientParamContext, ParamDeclContext, RestNames, RestTsType, RestZodScope,
 };
 use crate::error::IdlcResult;
 use crate::generate::typescript::definition::contexts::TsType;
@@ -59,6 +59,7 @@ pub(super) fn build_response_fields(
     op: &HttpOperation,
     module_path: &[String],
 ) -> Vec<ParamDeclContext> {
+    let scope = RestZodScope::new(module_path, "models");
     let mut fields = Vec::new();
     if let Some(ty) = &op.signature.return_type {
         fields.push(ParamDeclContext {
@@ -66,7 +67,7 @@ pub(super) fn build_response_fields(
             // The iface file is separate from the model file, so model types are
             // referenced through the `types` namespace import.
             ty: RestNames::client_ts_type(ty, module_path),
-            schema: RestZodSchema::strict(ty, module_path, "models"),
+            schema: scope.strict(ty, None),
             optional: false,
             doc: Vec::new(),
         });
@@ -80,7 +81,7 @@ pub(super) fn build_response_fields(
             fields.push(ParamDeclContext {
                 prop: ts_prop_name(&param.name),
                 ty: RestNames::client_ts_type(&param.ty, module_path),
-                schema: RestZodSchema::strict(&param.ty, module_path, "models"),
+                schema: scope.strict(&param.ty, param.constraints.as_deref()),
                 optional: param.is_optional,
                 doc: crate::generate::utils::doc::js_doc_lines(param.doc.as_deref()),
             });
