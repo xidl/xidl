@@ -116,6 +116,16 @@ pub fn binary_file_name() -> &'static str {
     if cfg!(windows) { "xidlc.exe" } else { "xidlc" }
 }
 
+/// Supported target triples published by xidl release workflows.
+pub const KNOWN_TARGET_TRIPLES: &[&str] = &[
+    "aarch64-apple-darwin",
+    "aarch64-pc-windows-msvc",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-musl",
+];
+
 /// Rust target triple of the release asset for this platform.
 ///
 /// # Errors

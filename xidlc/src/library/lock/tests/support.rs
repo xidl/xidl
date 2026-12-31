@@ -6,7 +6,7 @@ use crate::library::package::PackageFetcher;
 use crate::library::plugin::{PluginArchive, PluginDownload, PluginSource};
 use crate::library::source::PackageSource;
 use crate::library::tests::plugin::support::digest as sha256_hex;
-use crate::library::toolchain::target_triple;
+use crate::library::toolchain::{KNOWN_TARGET_TRIPLES, target_triple};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -20,6 +20,8 @@ pub(super) const COMMIT_C: &str = "cccccccccccccccccccccccccccccccccccccccc";
 
 pub(super) type ArchiveMap = BTreeMap<(String, String), (Vec<u8>, String)>;
 pub(super) type FetchRecord = (String, String, String);
+pub(super) type AssetListCall = (String, String);
+pub(super) type AssetTextCall = (String, String, String);
 
 pub(super) struct FakeDepState {
     pub(super) commits: Mutex<BTreeMap<(String, String), String>>,
@@ -107,8 +109,13 @@ impl PackageFetcher for FakeLockFetcher {
 pub(super) struct FakePluginState {
     pub(super) tags: Mutex<Vec<String>>,
     pub(super) archives: Mutex<ArchiveMap>,
+    pub(super) release_assets: Mutex<BTreeMap<String, Vec<String>>>,
+    pub(super) text_assets: Mutex<BTreeMap<(String, String), String>>,
+    pub(super) asset_list_error: Mutex<Option<String>>,
     pub(super) tag_calls: Mutex<Vec<String>>,
     pub(super) fetches: Mutex<Vec<FetchRecord>>,
+    pub(super) asset_list_calls: Mutex<Vec<AssetListCall>>,
+    pub(super) asset_text_calls: Mutex<Vec<AssetTextCall>>,
 }
 
 impl FakePluginState {
@@ -124,10 +131,62 @@ impl FakePluginState {
         sha
     }
 
+    pub(super) fn register_asset_name(&self, tag: &str, asset: &str) {
+        let mut assets = self.release_assets.lock().expect("release assets");
+        let list = assets.entry(tag.to_string()).or_default();
+        if !list.iter().any(|existing| existing == asset) {
+            list.push(asset.to_string());
+        }
+    }
+
+    pub(super) fn register_sidecar_asset(&self, tag: &str, asset: &str, body: &str) {
+        self.register_asset_name(tag, asset);
+        {
+            self.text_assets
+                .lock()
+                .expect("text assets")
+                .insert((tag.to_string(), asset.to_string()), body.to_string());
+        }
+    }
+
+    pub(super) fn register_all_target_checksums(
+        &self,
+        tag: &str,
+        bin: &str,
+        body: &str,
+    ) -> BTreeMap<String, String> {
+        let host_triple = target_triple().expect("supported test platform");
+        let host_sha = self.register_archive(tag, bin, body);
+        let mut expected = BTreeMap::new();
+        for &triple in KNOWN_TARGET_TRIPLES {
+            let archive = Self::archive_name_for(bin, triple);
+            let sidecar_asset = format!("{bin}-{triple}.sha256");
+            self.register_asset_name(tag, &archive);
+            let sha = if triple == host_triple {
+                host_sha.clone()
+            } else {
+                sha256_hex(format!("{body}-{triple}").as_bytes())
+            };
+            let prefix = if triple.contains("windows") { "*" } else { " " };
+            let sidecar_body = format!("{sha} {prefix}{archive}\n");
+            self.register_sidecar_asset(tag, &sidecar_asset, &sidecar_body);
+            expected.insert(triple.to_string(), sha);
+        }
+        expected
+    }
+
+    pub(super) fn archive_name_for(bin: &str, triple: &str) -> String {
+        let ext = if triple.contains("windows") {
+            "zip"
+        } else {
+            "tar.gz"
+        };
+        format!("{bin}-{triple}.{ext}")
+    }
+
     fn archive_name(bin: &str) -> String {
         let triple = target_triple().expect("supported test platform");
-        let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-        format!("{bin}-{triple}.{ext}")
+        Self::archive_name_for(bin, triple)
     }
 
     fn pack_archive(bin: &str, body: &str) -> (Vec<u8>, String) {
@@ -165,8 +224,13 @@ impl FakeLockPluginSource {
         let state = Arc::new(FakePluginState {
             tags: Mutex::new(tags.iter().map(|tag| (*tag).to_string()).collect()),
             archives: Mutex::new(BTreeMap::new()),
+            release_assets: Mutex::new(BTreeMap::new()),
+            text_assets: Mutex::new(BTreeMap::new()),
+            asset_list_error: Mutex::new(None),
             tag_calls: Mutex::new(Vec::new()),
             fetches: Mutex::new(Vec::new()),
+            asset_list_calls: Mutex::new(Vec::new()),
+            asset_text_calls: Mutex::new(Vec::new()),
         });
         (Self(Arc::clone(&state)), state)
     }
@@ -204,6 +268,60 @@ impl PluginSource for FakeLockPluginSource {
             )
         })?;
         Ok(PluginArchive::new(bytes, checksum))
+    }
+
+    fn release_assets(&self, repo: &PluginRepo, tag: &str) -> Result<Vec<String>, LibraryError> {
+        {
+            self.0
+                .asset_list_calls
+                .lock()
+                .expect("asset list calls")
+                .push((repo.canonical(), tag.to_string()));
+        }
+        let injected_error = self
+            .0
+            .asset_list_error
+            .lock()
+            .expect("asset list error")
+            .clone();
+        if let Some(reason) = injected_error {
+            return Err(LibraryError::plugin(&repo.slug(), reason));
+        }
+        let assets = self
+            .0
+            .release_assets
+            .lock()
+            .expect("release assets")
+            .get(tag)
+            .cloned()
+            .unwrap_or_default();
+        Ok(assets)
+    }
+
+    fn fetch_asset_text(
+        &self,
+        repo: &PluginRepo,
+        tag: &str,
+        asset: &str,
+    ) -> Result<String, LibraryError> {
+        {
+            self.0
+                .asset_text_calls
+                .lock()
+                .expect("asset text calls")
+                .push((repo.canonical(), tag.to_string(), asset.to_string()));
+        }
+        let key = (tag.to_string(), asset.to_string());
+        let text = {
+            let texts = self.0.text_assets.lock().expect("text assets");
+            texts.get(&key).cloned()
+        };
+        text.ok_or_else(|| {
+            LibraryError::plugin(
+                &repo.slug(),
+                format!("missing fake asset text for {} {}", key.0, key.1),
+            )
+        })
     }
 }
 

@@ -19,7 +19,7 @@ use crate::library::error::LibraryError;
 use crate::library::home::CacheHome;
 use crate::library::lock::LockedPlugin;
 use crate::library::manifest::{PluginPin, PluginRepo, PluginSpec};
-use crate::library::toolchain::target_triple;
+use crate::library::toolchain::{KNOWN_TARGET_TRIPLES, target_triple};
 use install::{Download, PluginInstaller};
 use semver::{Version, VersionReq};
 use std::path::{Path, PathBuf};
@@ -152,15 +152,15 @@ impl PluginCache {
         }
     }
 
-    /// Resolves `spec` into a [`LockedPlugin`] entry with this platform's archive SHA-256.
+    /// Resolves `spec` into a [`LockedPlugin`] entry with checksums for published targets.
     ///
     /// Returns `Ok(None)` for local `path` plugins. When `existing` still matches
-    /// `spec`, its pinned tag and other platform checksums are preserved.
+    /// `spec`, its pinned tag and existing platform checksums are preserved.
     ///
     /// # Errors
     ///
-    /// Returns [`LibraryError::Plugin`] when release tags or archive checksums
-    /// cannot be fetched or verified.
+    /// Returns [`LibraryError::Plugin`] when release tags, release assets, or
+    /// archive checksums cannot be fetched or verified.
     pub fn resolve_lock_entry(
         &self,
         name: &str,
@@ -185,13 +185,20 @@ impl PluginCache {
         };
 
         let reusable = reusable.filter(|prev| prev.tag() == resolved_tag);
-        let triple = target_triple().map_err(|err| LibraryError::plugin(name, err.to_string()))?;
+        let host_triple =
+            target_triple().map_err(|err| LibraryError::plugin(name, err.to_string()))?;
         if let Some(prev) = reusable
-            && prev.checksum_for(triple).is_some()
+            && KNOWN_TARGET_TRIPLES
+                .iter()
+                .all(|triple| prev.checksum_for(triple).is_some())
         {
             return Ok(Some(prev.clone()));
         }
 
+        let mut entry = match reusable {
+            Some(prev) => prev.clone(),
+            None => LockedPlugin::new(name, repo.canonical(), bin, resolved_tag.as_str()),
+        };
         let download = Download {
             plugin: name,
             repo: &repo,
@@ -199,12 +206,15 @@ impl PluginCache {
             bin,
             expected_checksum: None,
         };
-        let (resolved_triple, digest) = PluginInstaller::new(self).resolve_checksum(&download)?;
-        let mut entry = match reusable {
-            Some(prev) => prev.clone(),
-            None => LockedPlugin::new(name, repo.canonical(), bin, resolved_tag),
-        };
-        entry.insert_checksum(resolved_triple, digest);
+        let installer = PluginInstaller::new(self);
+        if entry.checksum_for(host_triple).is_none() {
+            let digest = installer.resolve_host_checksum(&download, host_triple)?;
+            entry.insert_checksum(host_triple, digest);
+        }
+        let published = installer.resolve_published_checksums(&download, entry.checksums())?;
+        for (triple, digest) in published {
+            entry.insert_checksum(triple, digest);
+        }
         Ok(Some(entry))
     }
 

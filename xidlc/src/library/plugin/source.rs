@@ -78,6 +78,28 @@ pub trait PluginSource: Send + Sync {
 
     /// Archive and `.sha256` sidecar for `request`.
     fn fetch(&self, request: &PluginDownload) -> Result<PluginArchive, LibraryError>;
+
+    /// Asset file names published on `repo` at release `tag`.
+    ///
+    /// Sources that cannot list release assets return an empty list.
+    fn release_assets(&self, _repo: &PluginRepo, _tag: &str) -> Result<Vec<String>, LibraryError> {
+        Ok(Vec::new())
+    }
+
+    /// Downloads UTF-8 text for one named release asset, such as a `.sha256` sidecar.
+    fn fetch_asset_text(
+        &self,
+        repo: &PluginRepo,
+        tag: &str,
+        asset: &str,
+    ) -> Result<String, LibraryError> {
+        Err(LibraryError::plugin(
+            &repo.slug(),
+            format!(
+                "plugin source does not support downloading release asset `{asset}` for `{tag}`"
+            ),
+        ))
+    }
 }
 
 /// Reads plugin release assets from GitHub.
@@ -172,5 +194,28 @@ impl PluginSource for GithubPluginSource {
             None => format!("no checksum URL available for `{url}`"),
         };
         Err(LibraryError::plugin(request.plugin(), reason))
+    }
+
+    fn release_assets(&self, repo: &PluginRepo, tag: &str) -> Result<Vec<String>, LibraryError> {
+        self.releases
+            .release_assets(&Self::repo_path(repo), tag)
+            .map_err(|err| {
+                LibraryError::plugin(
+                    &repo.slug(),
+                    format!("cannot list release assets for `{tag}`: {err}"),
+                )
+            })
+    }
+
+    fn fetch_asset_text(
+        &self,
+        repo: &PluginRepo,
+        tag: &str,
+        asset: &str,
+    ) -> Result<String, LibraryError> {
+        let url = self.releases.asset_url(&Self::repo_path(repo), tag, asset);
+        self.releases.download_text(&url).map_err(|err| {
+            LibraryError::plugin(&repo.slug(), format!("cannot download `{url}`: {err}"))
+        })
     }
 }

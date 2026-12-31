@@ -4,7 +4,8 @@ use super::source::{PluginArchive, PluginDownload};
 use crate::library::command::{CommandRunner, argument};
 use crate::library::error::LibraryError;
 use crate::library::manifest::PluginRepo;
-use crate::library::toolchain::target_triple;
+use crate::library::toolchain::{KNOWN_TARGET_TRIPLES, target_triple};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -75,14 +76,13 @@ impl<'a> PluginInstaller<'a> {
         Ok(destination)
     }
 
-    /// Downloads and sidecar-verifies `request`, returning `(target_triple, sha256)`.
-    pub(super) fn resolve_checksum(
+    /// Downloads and sidecar-verifies `request` for `host_triple`, returning its SHA-256.
+    pub(super) fn resolve_host_checksum(
         &self,
         request: &Download<'_>,
-    ) -> Result<(String, String), LibraryError> {
-        let triple =
-            target_triple().map_err(|err| LibraryError::plugin(request.plugin, err.to_string()))?;
-        let archive_name = self.archive_name(request.plugin, request.bin)?;
+        host_triple: &str,
+    ) -> Result<String, LibraryError> {
+        let archive_name = Self::archive_name_for_triple(request.bin, host_triple);
         let asset = self.fetch(request, &archive_name)?;
         let staging_root = match self.cache.root() {
             Some(root) => {
@@ -100,13 +100,52 @@ impl<'a> PluginInstaller<'a> {
         let archive_path = staging.path.join(&archive_name);
         std::fs::write(&archive_path, asset.bytes())
             .map_err(|source| LibraryError::io(&archive_path, source))?;
-        let digest = Checksum::verify(
+        Checksum::verify(
             request.plugin,
             &archive_path,
             asset.checksum(),
             &archive_name,
-        )?;
-        Ok((triple.to_string(), digest))
+        )
+    }
+
+    /// Inspects the release asset list once and downloads every published `.sha256`
+    /// sidecar for known target triples not already present in `existing`.
+    pub(super) fn resolve_published_checksums(
+        &self,
+        request: &Download<'_>,
+        existing: &BTreeMap<String, String>,
+    ) -> Result<BTreeMap<String, String>, LibraryError> {
+        let assets = self
+            .cache
+            .source()
+            .release_assets(request.repo, request.tag)
+            .map_err(|err| PluginCache::annotate(request.plugin, err))?;
+        if assets.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let asset_names: BTreeSet<&str> = assets.iter().map(String::as_str).collect();
+        let mut resolved = BTreeMap::new();
+        for &triple in KNOWN_TARGET_TRIPLES {
+            if existing.contains_key(triple) {
+                continue;
+            }
+            let candidates = Self::sidecar_candidates(request.bin, triple);
+            let Some(sidecar_asset) = candidates
+                .iter()
+                .find(|candidate| asset_names.contains(candidate.as_str()))
+            else {
+                continue;
+            };
+            let sidecar = self
+                .cache
+                .source()
+                .fetch_asset_text(request.repo, request.tag, sidecar_asset)
+                .map_err(|err| PluginCache::annotate(request.plugin, err))?;
+            let archive_name = Self::archive_name_for_triple(request.bin, triple);
+            let digest = Checksum::parse_sidecar_digest(request.plugin, &sidecar, &archive_name)?;
+            resolved.insert(triple.to_string(), digest);
+        }
+        Ok(resolved)
     }
 
     /// Reports whether `destination` is installed and satisfies `expected_checksum`.
@@ -163,8 +202,26 @@ impl<'a> PluginInstaller<'a> {
     fn archive_name(&self, plugin: &str, bin: &str) -> Result<String, LibraryError> {
         let triple =
             target_triple().map_err(|err| LibraryError::plugin(plugin, err.to_string()))?;
-        let extension = if cfg!(windows) { "zip" } else { "tar.gz" };
-        Ok(format!("{bin}-{triple}.{extension}"))
+        Ok(Self::archive_name_for_triple(bin, triple))
+    }
+
+    /// Archive file name for `bin` on target `triple`.
+    fn archive_name_for_triple(bin: &str, triple: &str) -> String {
+        let extension = if triple.contains("windows") {
+            "zip"
+        } else {
+            "tar.gz"
+        };
+        format!("{bin}-{triple}.{extension}")
+    }
+
+    /// Candidate `.sha256` sidecar file names for `bin` on `triple`, preferred first.
+    fn sidecar_candidates(bin: &str, triple: &str) -> [String; 2] {
+        let archive = Self::archive_name_for_triple(bin, triple);
+        [
+            format!("{bin}-{triple}.sha256"),
+            format!("{archive}.sha256"),
+        ]
     }
 
     /// Fetches the archive named by the release convention.
