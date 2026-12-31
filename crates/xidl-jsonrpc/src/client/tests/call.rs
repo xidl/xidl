@@ -211,3 +211,61 @@ async fn call_rejects_response_with_result_and_error() {
     ));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn call_surfaces_null_id_error_and_rejects_explicit_null_error_field() {
+    let (client_side, server_side) = duplex(512);
+    let (_server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        server_write
+            .write_all(
+                br#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse failed"}}
+"#,
+            )
+            .await
+            .unwrap();
+    });
+    let mut client = Client::new(client_side);
+    assert!(matches!(
+        client.call::<_, serde_json::Value>("sum", json!({})).await,
+        Err(Error::Rpc {
+            code: crate::ErrorCode::ParseError,
+            message,
+            ..
+        }) if message == "parse failed"
+    ));
+    server.await.unwrap();
+
+    let (client_side, server_side) = duplex(512);
+    let (_server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        server_write
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1,\"error\":null}\n")
+            .await
+            .unwrap();
+    });
+    let mut client = Client::new(client_side);
+    assert!(matches!(
+        client.call::<_, serde_json::Value>("sum", json!({})).await,
+        Err(Error::Json(_))
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn client_notify_writes_notification_frame() {
+    let (client_side, mut server_side) = duplex(512);
+    let server = tokio::spawn(async move {
+        let mut buf = String::new();
+        server_side.read_to_string(&mut buf).await.unwrap();
+        let value: serde_json::Value = serde_json::from_str(buf.trim()).unwrap();
+        assert_eq!(value["jsonrpc"], "2.0");
+        assert!(value.get("id").is_none());
+        assert_eq!(value["method"], "ping");
+        assert_eq!(value["params"], json!({"ok": true}));
+    });
+    let mut client = Client::new(client_side);
+    client.notify("ping", json!({"ok": true})).await.unwrap();
+    drop(client);
+    server.await.unwrap();
+}

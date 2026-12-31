@@ -4,7 +4,7 @@ mod test;
 use serde_json::Value;
 
 /// Standard and custom JSON-RPC error codes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     /// Invalid JSON was received by the server.
     ParseError,
@@ -161,5 +161,26 @@ impl Error {
                 ..
             }
         )
+    }
+
+    #[cfg(feature = "tokio")]
+    pub(crate) fn clone_for_broadcast(&self) -> Self {
+        match self {
+            Self::Io(err) => Self::Io(std::io::Error::new(err.kind(), err.to_string())),
+            Self::Json(err) => Self::Json(serde::de::Error::custom(err.to_string())),
+            Self::Msgpack(message) => Self::Msgpack(message.clone()),
+            Self::FrameTooLarge { max, framing } => Self::FrameTooLarge { max: *max, framing },
+            Self::Rpc {
+                code,
+                message,
+                data,
+            } => Self::Rpc {
+                code: *code,
+                message: message.clone(),
+                data: data.clone(),
+            },
+            Self::RequestTimeout => Self::RequestTimeout,
+            Self::Protocol(message) => Self::Protocol(message),
+        }
     }
 }

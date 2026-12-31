@@ -10,6 +10,9 @@ use super::{Listener, Stream, loopback_peer_addr};
 
 type InprocStream = tokio::io::DuplexStream;
 
+/// Maximum queued pre-bind connections retained per unbound inproc endpoint.
+const MAX_PENDING_CONNECTIONS: usize = 1024;
+
 struct BoundSlot {
     listener_id: u64,
     tx: UnboundedSender<InprocStream>,
@@ -87,23 +90,22 @@ impl InprocListener {
 
 impl Drop for InprocListener {
     fn drop(&mut self) {
-        if let Some(state) = REGISTRY.get(&self.endpoint).map(|entry| entry.clone()) {
-            let mut should_remove = false;
-            if let Ok(mut entry) = state.lock() {
-                if entry
-                    .bound
-                    .as_ref()
-                    .map(|slot| slot.listener_id == self.listener_id)
-                    .unwrap_or(false)
-                {
-                    entry.bound = None;
-                }
-                should_remove = entry.bound.is_none() && entry.pending.is_empty();
+        // Hold the DashMap shard lock while checking emptiness under the state
+        // mutex so a concurrent bind/connect cannot be orphaned by removal.
+        REGISTRY.remove_if(&self.endpoint, |_, state| {
+            let Ok(mut entry) = state.lock() else {
+                return false;
+            };
+            if entry
+                .bound
+                .as_ref()
+                .map(|slot| slot.listener_id == self.listener_id)
+                .unwrap_or(false)
+            {
+                entry.bound = None;
             }
-            if should_remove {
-                REGISTRY.remove(&self.endpoint);
-            }
-        }
+            entry.bound.is_none() && entry.pending.is_empty()
+        });
     }
 }
 
@@ -121,9 +123,21 @@ pub fn connect_inproc(endpoint: &str) -> std::io::Result<InprocStream> {
         if let Err(err) = bound.tx.send(server) {
             let failed = err.0;
             entry.bound = None;
+            if entry.pending.len() >= MAX_PENDING_CONNECTIONS {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionRefused,
+                    format!("inproc endpoint pending queue full: {endpoint}"),
+                ));
+            }
             entry.pending.push_back(failed);
         }
     } else {
+        if entry.pending.len() >= MAX_PENDING_CONNECTIONS {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                format!("inproc endpoint pending queue full: {endpoint}"),
+            ));
+        }
         entry.pending.push_back(server);
     }
     Ok(client)

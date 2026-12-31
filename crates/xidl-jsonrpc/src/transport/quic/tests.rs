@@ -100,6 +100,40 @@ async fn closed_cached_connection_is_evicted_without_deadlock() {
         .map(|entry| Arc::clone(entry.value()))
         .expect("reconnected connection must be cached");
     assert!(!Arc::ptr_eq(&cached, &replaced));
+    assert!(
+        !CONNECT_LOCKS.contains_key(&connect_endpoint),
+        "idle connect lock must be cleaned up"
+    );
 
+    drop(listener);
+}
+
+#[test]
+fn quic_config_defaults_server_name_to_url_host_without_ipv6_brackets() {
+    let cfg = QuicConfig::parse("quic://api.example.com:4433").expect("parse");
+    assert_eq!(cfg.server_name(), "api.example.com");
+
+    let ipv6 = QuicConfig::parse("quic://[::1]:4433").expect("parse ipv6");
+    assert_eq!(ipv6.server_name(), "::1");
+    assert_eq!(ipv6.addr().expect("addr"), "[::1]:4433");
+}
+
+#[tokio::test]
+async fn quic_connect_resolves_localhost_hostname() {
+    let certs = test_certs::generate();
+    let bind_endpoint = format!(
+        "quic://localhost:0?cert={}&key={}",
+        certs.cert_path(),
+        certs.key_path()
+    );
+    let listener = QuicListener::bind(&bind_endpoint).expect("bind quic listener");
+    let endpoint = listener.endpoint().expect("resolved endpoint");
+    let connect_endpoint = format!("{endpoint}?ca={}", certs.ca_path());
+    let _cache_guard = QuicCacheGuard(connect_endpoint.clone());
+
+    let stream = connect_quic(&connect_endpoint)
+        .await
+        .expect("hostname quic connect must succeed");
+    drop(stream);
     drop(listener);
 }

@@ -8,6 +8,15 @@ pub trait Handler: Send + Sync {
     /// Handles a unary JSON-RPC request.
     async fn handle(&self, method: &str, params: Value) -> Result<Value, Error>;
 
+    /// Optionally reports whether this handler owns unary `method`.
+    ///
+    /// Returning `Some(true)` prevents [`Server`](crate::Server) from falling
+    /// through to other services if `handle` returns a downstream
+    /// `MethodNotFound` error. Returning `None` keeps legacy fallback dispatch.
+    fn accepts_method(&self, _method: &str) -> Option<bool> {
+        None
+    }
+
     /// Validates a streaming request before the server acknowledges it.
     async fn validate_bidi(&self, _method: &str, _params: &Value) -> Result<(), Error> {
         Ok(())
@@ -36,6 +45,10 @@ where
 {
     async fn handle(&self, method: &str, params: Value) -> Result<Value, Error> {
         (**self).handle(method, params).await
+    }
+
+    fn accepts_method(&self, method: &str) -> Option<bool> {
+        (**self).accepts_method(method)
     }
 
     async fn validate_bidi(&self, method: &str, params: &Value) -> Result<(), Error> {
@@ -70,10 +83,14 @@ impl MultiHandler {
             if service.accepts_bidi(method) {
                 continue;
             }
-            match service.handle(method, params.clone()).await {
-                Ok(value) => return Ok(value),
-                Err(err) if err.is_method_not_found() => continue,
-                Err(err) => return Err(err),
+            match service.accepts_method(method) {
+                Some(false) => continue,
+                Some(true) => return service.handle(method, params).await,
+                None => match service.handle(method, params.clone()).await {
+                    Ok(value) => return Ok(value),
+                    Err(err) if err.is_method_not_found() => continue,
+                    Err(err) => return Err(err),
+                },
             }
         }
         Err(Error::method_not_found(method))
@@ -91,6 +108,18 @@ impl MultiHandler {
 impl Handler for MultiHandler {
     async fn handle(&self, method: &str, params: Value) -> Result<Value, Error> {
         self.dispatch(method, params).await
+    }
+
+    fn accepts_method(&self, method: &str) -> Option<bool> {
+        let mut saw_unknown = false;
+        for service in &self.services {
+            match service.accepts_method(method) {
+                Some(true) => return Some(true),
+                Some(false) => {}
+                None => saw_unknown = true,
+            }
+        }
+        if saw_unknown { None } else { Some(false) }
     }
 
     async fn validate_bidi(&self, method: &str, params: &Value) -> Result<(), Error> {

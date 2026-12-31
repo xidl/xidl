@@ -281,13 +281,23 @@ async fn tls_requires_cert_and_key() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(feature = "transport-websocket")]
-async fn wss_connect_requires_ca() {
-    let endpoint = "wss://127.0.0.1:18443/rpc";
-    let err = match xidl_jsonrpc::connect(endpoint).await {
-        Ok(_) => panic!("wss client should require ca"),
+async fn wss_connect_without_ca_uses_default_roots() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let port = listener.local_addr().expect("local addr").port();
+    drop(listener);
+    let endpoint = format!("wss://127.0.0.1:{port}/rpc");
+    let err = match xidl_jsonrpc::connect(&endpoint).await {
+        Ok(_) => panic!("wss client should fail against closed local port"),
         Err(err) => err,
     };
-    assert!(err.to_string().contains("missing tls parameter `ca`"));
+    assert!(
+        err.to_string()
+            .to_lowercase()
+            .contains("connection refused"),
+        "expected TCP connect attempt rather than missing ca parameter, got: {err}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

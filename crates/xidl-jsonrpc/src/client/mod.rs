@@ -4,8 +4,8 @@ mod tests;
 use crate::codec::Codec;
 use crate::transport::Stream;
 use crate::{
-    DispatcherConfig, Error, JSONRPC_VERSION, RequestDispatcher, RpcReader, RpcRequest,
-    RpcResponse, RpcWriter,
+    DispatcherConfig, Error, JSONRPC_VERSION, RequestDispatcher, RpcNotification, RpcReader,
+    RpcRequest, RpcResponse, RpcWriter,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -54,7 +54,7 @@ where
         T: DeserializeOwned,
     {
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = self.next_id.wrapping_add(1);
 
         let request = RpcRequest {
             jsonrpc: JSONRPC_VERSION,
@@ -68,15 +68,40 @@ where
             let Some(value) = self.codec.read::<_, Value>(&mut self.stream).await? else {
                 return Err(Error::Protocol("no response"));
             };
-            if is_notification(&value) {
+            if Self::is_notification(&value) {
                 continue;
             }
             let response: RpcResponse = serde_json::from_value(value)?;
+            if response.id.is_none() && response.error.is_some() {
+                return Err(response
+                    .into_result()
+                    .err()
+                    .unwrap_or(Error::Protocol("unexpected JSON-RPC id")));
+            }
             if response.id.as_ref() != Some(&Value::from(id)) {
                 return Err(Error::Protocol("unexpected JSON-RPC id"));
             }
             return Ok(serde_json::from_value(response.into_result()?)?);
         }
+    }
+
+    /// Sends a fire-and-forget JSON-RPC notification.
+    pub async fn notify<P>(&mut self, method: &str, params: P) -> Result<(), Error>
+    where
+        P: Serialize,
+    {
+        let notification = RpcNotification {
+            jsonrpc: JSONRPC_VERSION,
+            method,
+            params,
+        };
+        self.codec.write(&mut self.stream, &notification).await
+    }
+
+    fn is_notification(value: &Value) -> bool {
+        value.is_object()
+            && value.get("id").is_none()
+            && value.get("method").and_then(Value::as_str).is_some()
     }
 }
 
@@ -130,18 +155,29 @@ impl<S> ConcurrentClient<S>
 where
     S: Stream + Unpin + Send + 'static,
 {
-    /// Creates a concurrent JSON client.
+    /// Creates a concurrent JSON client with the default 30-second request timeout.
     pub fn new(stream: S) -> Self {
-        Self::with_codec(stream, Codec::Json)
+        Self::with_codec(stream, Codec::Json, DEFAULT_REQUEST_TIMEOUT)
     }
 
-    /// Creates a concurrent MessagePack client.
+    /// Creates a concurrent JSON client with a custom per-request timeout.
+    pub fn with_timeout(stream: S, request_timeout: Duration) -> Self {
+        Self::with_codec(stream, Codec::Json, request_timeout)
+    }
+
+    /// Creates a concurrent MessagePack client with the default 30-second request timeout.
     #[cfg(feature = "msgpack")]
     pub fn new_msgpack(stream: S) -> Self {
-        Self::with_codec(stream, Codec::Msgpack)
+        Self::with_codec(stream, Codec::Msgpack, DEFAULT_REQUEST_TIMEOUT)
     }
 
-    fn with_codec(stream: S, codec: Codec) -> Self {
+    /// Creates a concurrent MessagePack client with a custom per-request timeout.
+    #[cfg(feature = "msgpack")]
+    pub fn with_timeout_msgpack(stream: S, request_timeout: Duration) -> Self {
+        Self::with_codec(stream, Codec::Msgpack, request_timeout)
+    }
+
+    fn with_codec(stream: S, codec: Codec, request_timeout: Duration) -> Self {
         let (read_half, write_half) = tokio::io::split(stream);
         let writer = CodecWriter {
             writer: Mutex::new(BufWriter::new(write_half)),
@@ -153,7 +189,7 @@ where
         };
         let config = DispatcherConfig {
             first_request_id: 1,
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            request_timeout,
             write_error_message: "rpc client write failed",
         };
         Self {
@@ -183,8 +219,4 @@ where
     pub fn is_closed(&self) -> bool {
         self.dispatcher.is_closed()
     }
-}
-
-fn is_notification(value: &Value) -> bool {
-    value.get("id").is_none() && value.get("method").is_some()
 }

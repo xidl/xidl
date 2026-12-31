@@ -287,11 +287,88 @@ async fn read_error_marks_closed_and_fails_pending() {
         .await
         .expect("join call")
         .expect_err("read error must fail the pending call");
-    assert!(matches!(error, Error::Protocol("rpc stream closed")));
+    assert!(matches!(error, Error::Protocol("stream read failed")));
 
     let error = rpc
         .call::<_, Value>("mul", json!({}))
         .await
         .expect_err("call after read error must refuse");
     assert!(matches!(error, Error::Protocol("rpc client closed")));
+}
+
+#[tokio::test]
+async fn rpc_client_close_flushes_queued_notifications_and_ignores_non_object_frames() {
+    let (client_side, server_side) = tokio::io::duplex(64 * 1024);
+    let server = tokio::spawn(async move {
+        let mut bidi = crate::stream::open_bidi_server(server_side);
+        let handshake = bidi.read().await.expect("handshake").expect("ok");
+        assert_eq!(handshake["id"], 1);
+        bidi.write(json!({"jsonrpc":"2.0","id":1,"result":null}))
+            .await
+            .unwrap();
+        // Send a non-object value followed by a real sentinel notification so the
+        // client proves it read and discarded `42` before closing.
+        bidi.write(json!(42)).await.unwrap();
+        bidi.write(json!({"jsonrpc":"2.0","method":"sentinel","params":null}))
+            .await
+            .unwrap();
+        let note = bidi.read().await.expect("notification").expect("ok");
+        assert_eq!(note["method"], "final-note");
+        assert_eq!(note["params"]["seq"], 1);
+        bidi.close().await.unwrap();
+    });
+
+    let session = crate::stream::open_bidi_client(client_side, "stream")
+        .await
+        .expect("open bidi");
+    let (rpc, mut notifications) = RpcClient::new(session);
+    let first = tokio::time::timeout(Duration::from_secs(2), notifications.recv())
+        .await
+        .expect("sentinel notification must arrive")
+        .expect("notification channel open");
+    assert_eq!(first["method"], "sentinel");
+    assert!(matches!(
+        notifications.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    rpc.notify("final-note", json!({"seq": 1}))
+        .await
+        .expect("notify");
+    rpc.close().await.expect("graceful close must flush");
+    assert!(rpc.is_closed());
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn rpc_client_bounded_notifications_do_not_deadlock_calls() {
+    let (client_side, server_side) = tokio::io::duplex(64 * 1024);
+    let server = tokio::spawn(async move {
+        let mut bidi = crate::stream::open_bidi_server(server_side);
+        let _ = bidi.read().await.expect("handshake").expect("ok");
+        bidi.write(json!({"jsonrpc":"2.0","id":1,"result":null}))
+            .await
+            .unwrap();
+        let req = bidi.read().await.expect("request").expect("ok");
+        for i in 0..300 {
+            bidi.write(json!({"jsonrpc":"2.0","method":"spam","params":i}))
+                .await
+                .unwrap();
+        }
+        bidi.write(json!({"jsonrpc":"2.0","id":req["id"],"result":"ok"}))
+            .await
+            .unwrap();
+        bidi.close().await.unwrap();
+    });
+
+    let session = crate::stream::open_bidi_client(client_side, "stream")
+        .await
+        .expect("open bidi");
+    let (rpc, _ignored_notifications) = RpcClient::new(session);
+    let res: String = tokio::time::timeout(Duration::from_secs(3), rpc.call("ping", json!({})))
+        .await
+        .expect("call must not deadlock when notification channel fills")
+        .expect("call ok");
+    assert_eq!(res, "ok");
+    rpc.close().await.unwrap();
+    server.await.unwrap();
 }

@@ -55,13 +55,11 @@ async fn run_writes_batch_responses() {
 }
 
 #[tokio::test]
-async fn process_batch_empty_returns_single_error() {
+async fn process_batch_empty_returns_no_responses() {
     let responses = ServerSession::<tokio::io::DuplexStream, SessionHandler>::process_batch(
         std::sync::Arc::new(SessionHandler),
         vec![],
     )
     .await;
-    assert_eq!(responses.len(), 1);
-    assert_eq!(responses[0].error.as_ref().unwrap().code, -32600);
-    assert_eq!(responses[0].error.as_ref().unwrap().message, "empty batch");
+    assert!(responses.is_empty());
 }

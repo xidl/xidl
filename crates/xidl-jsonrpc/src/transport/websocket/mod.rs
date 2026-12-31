@@ -3,11 +3,14 @@ mod io;
 mod tests;
 
 use std::net::SocketAddr;
+use std::time::Duration;
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use super::tls_config::{TransportUrl, build_client_config, build_server_acceptor, io_other};
 use super::{AcceptError, FrameKind, Listener, Stream};
+use crate::codec::MAX_FRAME_LEN;
 
 pub use io::WebSocketIo;
 
@@ -15,6 +18,10 @@ type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
 type AcceptItem = std::io::Result<(DynStream, SocketAddr)>;
 
 const ACCEPT_CHANNEL_CAPACITY: usize = 128;
+const MAX_CONCURRENT_HANDSHAKES: usize = 128;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Small headroom over [`MAX_FRAME_LEN`] for framing delimiters or 4-byte length prefixes.
+const WEBSOCKET_FRAME_HEADROOM: usize = 16;
 
 #[derive(Clone)]
 enum ServerTls {
@@ -49,7 +56,7 @@ impl WebSocketListener {
         let tls = if url.scheme() == "wss" {
             let cert = url.required_param("cert", "XIDL_WSS_CERT")?;
             let key = url.required_param("key", "XIDL_WSS_KEY")?;
-            ServerTls::Enabled(build_server_acceptor(&cert, &key)?)
+            ServerTls::Enabled(build_server_acceptor(&cert, &key).await?)
         } else {
             ServerTls::Disabled
         };
@@ -65,6 +72,13 @@ impl WebSocketListener {
         })
     }
 
+    pub(super) fn websocket_config() -> WebSocketConfig {
+        let limit = MAX_FRAME_LEN + WEBSOCKET_FRAME_HEADROOM;
+        WebSocketConfig::default()
+            .max_message_size(Some(limit))
+            .max_frame_size(Some(limit))
+    }
+
     async fn run_accept_loop(
         listener: tokio::net::TcpListener,
         config: AcceptLoopConfig,
@@ -73,15 +87,18 @@ impl WebSocketListener {
         let mut handshakes = JoinSet::new();
         loop {
             tokio::select! {
-                accepted = listener.accept() => {
+                accepted = listener.accept(), if handshakes.len() < MAX_CONCURRENT_HANDSHAKES => {
                     match accepted {
                         Ok((tcp, peer)) => {
                             let tx = tx.clone();
                             let tls = config.tls.clone();
                             let frame_kind = config.frame_kind;
                             handshakes.spawn(async move {
-                                if let Some(stream) =
-                                    Self::upgrade_connection(tcp, tls, frame_kind).await
+                                if let Ok(Some(stream)) = tokio::time::timeout(
+                                    HANDSHAKE_TIMEOUT,
+                                    Self::upgrade_connection(tcp, tls, frame_kind),
+                                )
+                                .await
                                 {
                                     let _ = tx.send(Ok((stream, peer))).await;
                                 }
@@ -105,14 +122,19 @@ impl WebSocketListener {
         tls: ServerTls,
         frame_kind: FrameKind,
     ) -> Option<DynStream> {
+        let config = Some(Self::websocket_config());
         match tls {
             ServerTls::Disabled => {
-                let ws = tokio_tungstenite::accept_async(tcp).await.ok()?;
+                let ws = tokio_tungstenite::accept_async_with_config(tcp, config)
+                    .await
+                    .ok()?;
                 Some(Box::new(WebSocketIo::with_frame_kind(ws, frame_kind)))
             }
             ServerTls::Enabled(acceptor) => {
                 let tls = acceptor.accept(tcp).await.ok()?;
-                let ws = tokio_tungstenite::accept_async(tls).await.ok()?;
+                let ws = tokio_tungstenite::accept_async_with_config(tls, config)
+                    .await
+                    .ok()?;
                 Some(Box::new(WebSocketIo::with_frame_kind(ws, frame_kind)))
             }
         }
@@ -151,16 +173,20 @@ impl WebSocketConnector {
     ) -> std::io::Result<DynStream> {
         let endpoint = TransportUrl::parse(endpoint, &["ws", "wss"])?;
         let connector = if endpoint.scheme() == "wss" {
-            let ca = endpoint.required_param("ca", "XIDL_WSS_CA")?;
             let _ = endpoint.host_port()?;
-            let config = build_client_config(&ca)?;
-            Some(tokio_tungstenite::Connector::Rustls(config))
+            if let Some(ca) = endpoint.optional_param_or_env("ca", "XIDL_WSS_CA") {
+                let config = build_client_config(&ca).await?;
+                Some(tokio_tungstenite::Connector::Rustls(config))
+            } else {
+                None
+            }
         } else {
             None
         };
+        let sanitized_url = endpoint.sanitized_ws_url();
         let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(
-            endpoint.as_str(),
-            None,
+            sanitized_url,
+            Some(WebSocketListener::websocket_config()),
             false,
             connector,
         )

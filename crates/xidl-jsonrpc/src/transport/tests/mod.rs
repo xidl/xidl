@@ -1,3 +1,5 @@
+mod security;
+
 #[cfg(all(feature = "transport-ipc", unix))]
 use super::test_ipc::TempIpcPath;
 use crate::transport::{

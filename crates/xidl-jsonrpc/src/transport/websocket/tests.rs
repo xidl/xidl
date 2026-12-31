@@ -148,8 +148,10 @@ async fn websocket_text_mode_rejects_non_utf8_outgoing_payload() {
         .await
         .expect("bind text ws listener");
     let endpoint = listener.endpoint().expect("resolved endpoint");
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
     let server_task = tokio::spawn(async move {
         let (_stream, _peer) = listener.accept().await.expect("accept ws");
+        let _ = done_rx.await;
     });
 
     let mut client = connect_websocket(&endpoint).await.expect("connect text ws");
@@ -163,5 +165,61 @@ async fn websocket_text_mode_rejects_non_utf8_outgoing_payload() {
         .expect_err("text mode flush must reject non-utf8 bytes");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     assert!(err.to_string().contains("non-utf8"));
+    let _ = done_tx.send(());
     server_task.await.expect("server task");
+}
+
+#[tokio::test]
+#[allow(clippy::result_large_err)]
+async fn websocket_connector_does_not_leak_ca_query_param_in_http_request() {
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    let captured_uri = Arc::new(std::sync::Mutex::new(String::new()));
+    let captured_clone = captured_uri.clone();
+    let server = tokio::spawn(async move {
+        let (stream, _) = tcp.accept().await.unwrap();
+        let callback =
+            move |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                  resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                *captured_clone.lock().unwrap() = req.uri().to_string();
+                Ok(resp)
+            };
+        let _ws = tokio_tungstenite::accept_hdr_async(stream, callback)
+            .await
+            .unwrap();
+    });
+
+    let url = format!("ws://{addr}/rpc?ca=/secret/local/ca.pem&app=demo");
+    let _client = connect_websocket(&url).await.unwrap();
+    server.await.unwrap();
+    let uri = captured_uri.lock().unwrap().clone();
+    assert_eq!(uri, "/rpc?app=demo");
+    assert!(!uri.contains("ca="));
+}
+
+#[tokio::test]
+async fn websocket_large_message_reads_incrementally_across_small_buffers() {
+    let listener = WebSocketListener::bind("ws://127.0.0.1:0").await.unwrap();
+    let endpoint = listener.endpoint().unwrap();
+    let payload = format!("{}\n", "a".repeat(32 * 1024));
+    let expected = payload.clone();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        stream.write_all(payload.as_bytes()).await.unwrap();
+        stream.flush().await.unwrap();
+        stream.shutdown().await.unwrap();
+    });
+
+    let mut client = connect_websocket(&endpoint).await.unwrap();
+    let mut collected = Vec::new();
+    let mut chunk = [0_u8; 1024];
+    loop {
+        let n = client.read(&mut chunk).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        collected.extend_from_slice(&chunk[..n]);
+    }
+    assert_eq!(collected, expected.as_bytes());
+    server.await.unwrap();
 }

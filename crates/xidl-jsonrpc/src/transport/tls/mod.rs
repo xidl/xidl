@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
@@ -13,6 +14,8 @@ type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
 type AcceptItem = std::io::Result<(DynStream, SocketAddr)>;
 
 const ACCEPT_CHANNEL_CAPACITY: usize = 128;
+const MAX_CONCURRENT_HANDSHAKES: usize = 128;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// TLS transport listener backed by a background accept and handshake loop.
 pub struct TlsListener {
@@ -27,7 +30,7 @@ impl TlsListener {
         let url = TransportUrl::parse(endpoint, &["tls"])?;
         let cert = url.required_param("cert", "XIDL_TLS_CERT")?;
         let key = url.required_param("key", "XIDL_TLS_KEY")?;
-        let acceptor = build_server_acceptor(&cert, &key)?;
+        let acceptor = build_server_acceptor(&cert, &key).await?;
         let listener = tokio::net::TcpListener::bind(url.bind_addr()?).await?;
         let resolved_endpoint = url.resolved_endpoint(listener.local_addr()?);
         let (tx, rx) = mpsc::channel(ACCEPT_CHANNEL_CAPACITY);
@@ -47,13 +50,16 @@ impl TlsListener {
         let mut handshakes = JoinSet::new();
         loop {
             tokio::select! {
-                accepted = listener.accept() => {
+                accepted = listener.accept(), if handshakes.len() < MAX_CONCURRENT_HANDSHAKES => {
                     match accepted {
                         Ok((tcp, peer)) => {
                             let tx = tx.clone();
                             let acceptor = acceptor.clone();
                             handshakes.spawn(async move {
-                                if let Ok(tls) = acceptor.accept(tcp).await {
+                                if let Ok(Ok(tls)) =
+                                    tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp))
+                                        .await
+                                {
                                     let _ = tx.send(Ok((Box::new(tls) as DynStream, peer))).await;
                                 }
                             });
@@ -101,7 +107,7 @@ pub async fn connect_tls(endpoint: &str) -> std::io::Result<DynStream> {
     let ca = endpoint.required_param("ca", "XIDL_TLS_CA")?;
     let (host, port) = endpoint.host_port()?;
     let server_name = server_name(&host, endpoint.optional_param("server_name"))?;
-    let connector = build_client_connector(&ca)?;
+    let connector = build_client_connector(&ca).await?;
     let tcp = tokio::net::TcpStream::connect(format!("{host}:{port}")).await?;
     let tls = connector.connect(server_name, tcp).await?;
     Ok(Box::new(tls))

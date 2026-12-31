@@ -6,11 +6,16 @@ use tokio::io::AsyncReadExt;
 
 #[tokio::test]
 async fn rpc_error_preserves_custom_rpc_payloads() {
-    let custom = ResponseCodec::rpc_error(Error::Rpc {
-        code: crate::ErrorCode::Custom(42),
-        message: "custom failure".to_string(),
-        data: Some(json!({"detail": 1})),
-    });
+    let custom = ResponseCodec::handler_error(
+        Some(json!(1)),
+        Error::Rpc {
+            code: crate::ErrorCode::Custom(42),
+            message: "custom failure".to_string(),
+            data: Some(json!({"detail": 1})),
+        },
+    )
+    .error
+    .expect("rpc error payload");
     assert_eq!(custom.code, 42);
     assert_eq!(custom.message, "custom failure");
     assert_eq!(custom.data, Some(json!({"detail": 1})));
@@ -68,7 +73,9 @@ async fn handle_request_missing_stream_non_bidi() {
 
 #[tokio::test]
 async fn request_timeout_maps_to_server_error() {
-    let response = ResponseCodec::rpc_error(Error::RequestTimeout);
+    let response = ResponseCodec::handler_error(Some(json!(1)), Error::RequestTimeout)
+        .error
+        .expect("timeout error payload");
     assert_eq!(response.code, -32000);
     assert_eq!(response.message, "internal server error");
 }

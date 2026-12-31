@@ -10,6 +10,7 @@ use tokio::sync::Semaphore;
 mod batch;
 mod handlers;
 mod run;
+mod validation;
 
 const MAX_FRAME_LEN: usize = 4 * 1024 * 1024;
 

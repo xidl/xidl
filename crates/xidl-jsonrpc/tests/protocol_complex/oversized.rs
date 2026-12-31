@@ -22,6 +22,11 @@ async fn oversized_json_frame_is_rejected_and_server_recovers() {
     assert_eq!(first["error"]["code"], json!(-32700));
     let message = first["error"]["message"].as_str().expect("error message");
     assert!(
+        message.contains("frame exceeds maximum length"),
+        "expected frame-limit error message, got: {message:?}"
+    );
+    let message = first["error"]["message"].as_str().expect("error message");
+    assert!(
         message.contains("frame exceeds maximum length") && message.contains("4194304"),
         "oversized frame must report the frame limit, got: {message:?}"
     );
@@ -83,4 +88,40 @@ async fn exact_max_json_frame_is_accepted() {
         .find(|response| response["id"] == json!(9))
         .expect("follow-up response must be present");
     assert_eq!(follow_up["result"], json!("ok"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn multi_chunk_oversized_json_line_does_not_smuggle_tail_request() {
+    let (mut reader, mut writer) = open_raw_pair("oversized-smuggle").await;
+    let smuggled_line = format!(
+        "{}{{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"echo\",\"params\":\"smuggled\"}}\n",
+        " ".repeat(4 * 1024 * 1024 + 24 * 1024)
+    );
+    writer
+        .write_all(smuggled_line.as_bytes())
+        .await
+        .expect("write oversized line with smuggled tail");
+    write_json_line(
+        &mut writer,
+        &json!({ "jsonrpc": "2.0", "id": 88, "method": "echo", "params": "clean" }),
+    )
+    .await
+    .expect("write clean follow-up call");
+
+    let first = read_response(&mut reader).await;
+    assert_eq!(first["id"], Value::Null);
+    assert_eq!(first["error"]["code"], json!(-32700));
+    let message = first["error"]["message"].as_str().expect("error message");
+    assert!(
+        message.contains("frame exceeds maximum length"),
+        "expected frame-limit error message, got: {message:?}"
+    );
+
+    let second = read_response(&mut reader).await;
+    assert_eq!(
+        second["id"],
+        json!(88),
+        "smuggled tail id=77 must never be executed, got: {second}"
+    );
+    assert_eq!(second["result"], json!("clean"));
 }

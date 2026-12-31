@@ -33,6 +33,11 @@ impl Pending {
 
     /// Fails every pending request with a protocol error.
     pub(crate) fn fail_all(&self, message: &'static str) {
+        self.fail_all_with(&Error::Protocol(message));
+    }
+
+    /// Fails every pending request with a broadcast copy of `error`.
+    pub(crate) fn fail_all_with(&self, error: &Error) {
         let request_ids = self
             .entries
             .iter()
@@ -40,13 +45,13 @@ impl Pending {
             .collect::<Vec<_>>();
         for request_id in request_ids {
             if let Some(sender) = self.remove(request_id) {
-                let _ = sender.send(Err(Error::Protocol(message)));
+                let _ = sender.send(Err(error.clone_for_broadcast()));
             }
         }
     }
 
     /// Routes one response or batch to its pending request, passing id-less
-    /// messages to `notify`.
+    /// notifications to `notify`.
     pub(crate) fn route(&self, value: Value, notify: &mut dyn FnMut(Value)) {
         if let Value::Array(items) = value {
             for item in items {
@@ -54,11 +59,37 @@ impl Pending {
             }
             return;
         }
+        if !value.is_object() {
+            return;
+        }
         let Some(id) = value.get("id") else {
-            notify(value);
+            if value.get("method").and_then(Value::as_str).is_some() {
+                notify(value);
+            }
             return;
         };
+        if id.is_null() {
+            self.route_null_id_error(value);
+            return;
+        }
         let Some(request_id) = id.as_u64() else {
+            return;
+        };
+        let Some(sender) = self.remove(request_id) else {
+            return;
+        };
+        let result = serde_json::from_value::<RpcResponse>(value)
+            .map_err(Error::from)
+            .and_then(RpcResponse::into_result);
+        let _ = sender.send(result);
+    }
+
+    fn route_null_id_error(&self, value: Value) {
+        if value.get("error").is_none() || self.entries.len() != 1 {
+            return;
+        }
+        let only_id = self.entries.iter().next().map(|entry| *entry.key());
+        let Some(request_id) = only_id else {
             return;
         };
         let Some(sender) = self.remove(request_id) else {

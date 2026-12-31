@@ -30,6 +30,7 @@ pub(crate) struct RpcResponse {
     #[serde(default, deserialize_with = "deserialize_present_value")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) result: Option<Value>,
+    #[serde(default, deserialize_with = "deserialize_present_error")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error: Option<RpcError>,
 }
@@ -40,6 +41,14 @@ where
     D: serde::Deserializer<'de>,
 {
     Value::deserialize(deserializer).map(Some)
+}
+
+/// Deserializes a present JSON-RPC error object, rejecting an explicit `null`.
+fn deserialize_present_error<'de, D>(deserializer: D) -> Result<Option<RpcError>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    RpcError::deserialize(deserializer).map(Some)
 }
 
 impl RpcResponse {
@@ -77,4 +86,81 @@ pub(crate) struct RpcError {
     pub(crate) message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) data: Option<Value>,
+}
+
+impl RpcError {
+    /// Maps a wire-level framing or protocol error into a JSON-RPC error object.
+    pub(crate) fn from_wire_error(error: Error) -> Self {
+        match error {
+            Error::Rpc {
+                code,
+                message,
+                data,
+            } => Self {
+                code: code.code(),
+                message,
+                data,
+            },
+            Error::Json(err) => Self {
+                code: ErrorCode::ParseError.code(),
+                message: err.to_string(),
+                data: None,
+            },
+            Error::Msgpack(message) => Self {
+                code: ErrorCode::ParseError.code(),
+                message,
+                data: None,
+            },
+            Error::FrameTooLarge { .. } => Self {
+                code: ErrorCode::ParseError.code(),
+                message: error.to_string(),
+                data: None,
+            },
+            Error::Protocol(message) => Self {
+                code: ErrorCode::InvalidRequest.code(),
+                message: message.to_string(),
+                data: None,
+            },
+            Error::RequestTimeout => Self {
+                code: ErrorCode::ServerError.code(),
+                message: "internal server error".to_string(),
+                data: None,
+            },
+            Error::Io(_) => Self {
+                code: ErrorCode::InternalError.code(),
+                message: "internal server error".to_string(),
+                data: None,
+            },
+        }
+    }
+
+    /// Maps a handler-level error into a JSON-RPC error object without misclassifying
+    /// internal failures as wire parse or invalid-request errors.
+    pub(crate) fn from_handler_error(error: Error) -> Self {
+        match error {
+            Error::Rpc {
+                code,
+                message,
+                data,
+            } => Self {
+                code: code.code(),
+                message,
+                data,
+            },
+            Error::RequestTimeout => Self {
+                code: ErrorCode::ServerError.code(),
+                message: "internal server error".to_string(),
+                data: None,
+            },
+            Error::Json(_)
+            | Error::Msgpack(_)
+            | Error::FrameTooLarge { .. }
+            | Error::Protocol(_)
+            | Error::Io(_) => Self {
+                code: ErrorCode::InternalError.code(),
+                message: "internal server error".to_string(),
+                data: None,
+            },
+        }
+    }
 }

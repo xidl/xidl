@@ -17,6 +17,10 @@ pub(crate) trait RpcWriter {
     fn encode<T: Serialize>(&self, message: &T) -> Result<Self::Frame, Error>;
 
     fn write_frame(&self, frame: Self::Frame) -> impl Future<Output = Result<(), Error>> + Send;
+
+    fn close_writer(&self) -> impl Future<Output = Result<(), Error>> + Send {
+        async { Ok(()) }
+    }
 }
 
 /// Reads inbound JSON-RPC values for a [`RequestDispatcher`] background loop.
@@ -51,7 +55,7 @@ where
         writer: W,
         reader: R,
         config: DispatcherConfig,
-        notifications: Option<mpsc::UnboundedSender<Value>>,
+        notifications: Option<mpsc::Sender<Value>>,
     ) -> Self
     where
         R: RpcReader,
@@ -90,6 +94,11 @@ where
         let (sender, receiver) = oneshot::channel();
         self.pending.insert(request_id, sender);
         let _guard = PendingRequest::new(request_id, self.pending.clone());
+        // Re-check after inserting so a concurrent reader exit cannot leave
+        // this entry stranded until request_timeout.
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(Error::Protocol("rpc client closed"));
+        }
         if let Err(error) = self.writer.write_frame(frame).await {
             self.fail_on_write_error();
             return Err(error);
@@ -124,11 +133,19 @@ where
 
     /// Returns whether the underlying stream has been marked closed.
     pub(crate) fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Marks the dispatcher closed, fails pending calls, and flushes the writer.
+    pub(crate) async fn close(&self) -> Result<(), Error> {
+        self.closed.store(true, Ordering::SeqCst);
+        self.pending.fail_all("rpc client closed");
+        self.read_task.abort();
+        self.writer.close_writer().await
     }
 
     fn fail_on_write_error(&self) {
-        self.closed.store(true, Ordering::Release);
+        self.closed.store(true, Ordering::SeqCst);
         self.pending.fail_all(self.write_error_message);
     }
 
@@ -136,28 +153,34 @@ where
         mut reader: R,
         pending: Arc<Pending>,
         closed: Arc<AtomicBool>,
-        notifications: Option<mpsc::UnboundedSender<Value>>,
+        notifications: Option<mpsc::Sender<Value>>,
     ) -> JoinHandle<()>
     where
         R: RpcReader,
     {
         tokio::spawn(async move {
-            while let Ok(Some(value)) = reader.next_value().await {
-                pending.route(value, &mut |item| {
-                    if let Some(tx) = notifications.as_ref() {
-                        let _ = tx.send(item);
+            let close_error = loop {
+                match reader.next_value().await {
+                    Ok(Some(value)) => {
+                        pending.route(value, &mut |item| {
+                            if let Some(tx) = notifications.as_ref() {
+                                let _ = tx.try_send(item);
+                            }
+                        });
                     }
-                });
-            }
-            closed.store(true, Ordering::Release);
-            pending.fail_all("rpc stream closed");
+                    Ok(None) => break Error::Protocol("rpc stream closed"),
+                    Err(error) => break error,
+                }
+            };
+            closed.store(true, Ordering::SeqCst);
+            pending.fail_all_with(&close_error);
         })
     }
 }
 
 impl<W> Drop for RequestDispatcher<W> {
     fn drop(&mut self) {
-        self.closed.store(true, Ordering::Release);
+        self.closed.store(true, Ordering::SeqCst);
         self.pending.fail_all("rpc client closed");
         self.read_task.abort();
     }

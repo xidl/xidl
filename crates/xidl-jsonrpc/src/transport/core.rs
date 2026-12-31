@@ -22,10 +22,8 @@ pub(crate) fn unsupported(message: &'static str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::Unsupported, message)
 }
 
-#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
 pub(crate) struct AcceptError;
 
-#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
 impl AcceptError {
     /// Returns whether a listener accept error is scoped to one peer rather than
     /// the listening socket itself.
