@@ -44,6 +44,19 @@ struct ReleasePayload {
     tag_name: String,
 }
 
+/// Minimal GitHub release asset payload containing only the asset file name.
+#[derive(serde::Deserialize)]
+struct ReleaseAssetPayload {
+    name: String,
+}
+
+/// Minimal GitHub single-release payload containing only its published assets.
+#[derive(serde::Deserialize)]
+struct ReleaseAssetsPayload {
+    #[serde(default)]
+    assets: Vec<ReleaseAssetPayload>,
+}
+
 /// Client for listing and downloading GitHub release assets via `curl`.
 pub(crate) struct GithubReleases {
     base_url: String,
@@ -83,22 +96,42 @@ impl GithubReleases {
             "{}/repos/{repository}/releases?per_page=100",
             self.api_url.trim_end_matches('/')
         );
-        let body = CommandRunner::output(
-            "curl",
-            &[
-                "-fsSL".to_string(),
-                "-H".to_string(),
-                "Accept: application/vnd.github+json".to_string(),
-                url,
-            ],
-        )
-        .map_err(ReleaseListError::Fetch)?;
+        let body = self.get_json(&url).map_err(ReleaseListError::Fetch)?;
         let payload: Vec<ReleasePayload> =
             serde_json::from_str(&body).map_err(ReleaseListError::Parse)?;
         Ok(payload
             .into_iter()
             .map(|release| release.tag_name)
             .collect())
+    }
+
+    /// Lists asset file names published on `repository` release `tag`.
+    pub(crate) fn release_assets(
+        &self,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Vec<String>, ReleaseListError> {
+        let url = format!(
+            "{}/repos/{repository}/releases/tags/{tag}",
+            self.api_url.trim_end_matches('/')
+        );
+        let body = self.get_json(&url).map_err(ReleaseListError::Fetch)?;
+        let payload: ReleaseAssetsPayload =
+            serde_json::from_str(&body).map_err(ReleaseListError::Parse)?;
+        Ok(payload.assets.into_iter().map(|asset| asset.name).collect())
+    }
+
+    /// Sends a GitHub REST API GET request and returns the UTF-8 response body.
+    fn get_json(&self, url: &str) -> Result<String, LibraryError> {
+        CommandRunner::output(
+            "curl",
+            &[
+                "-fsSL".to_string(),
+                "-H".to_string(),
+                "Accept: application/vnd.github+json".to_string(),
+                url.to_string(),
+            ],
+        )
     }
 
     /// Downloads the raw bytes at `url`.

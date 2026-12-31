@@ -15,12 +15,7 @@ impl Checksum {
         sidecar: &str,
         label: &str,
     ) -> Result<String, LibraryError> {
-        let expected = Self::parse_sidecar(sidecar, label).ok_or_else(|| {
-            LibraryError::plugin(
-                plugin,
-                format!("checksum file for `{label}` is not a SHA-256 digest"),
-            )
-        })?;
+        let expected = Self::parse_sidecar_digest(plugin, sidecar, label)?;
         let actual = Self::of_file(plugin, archive)?;
         if actual == expected {
             Ok(actual)
@@ -30,6 +25,22 @@ impl Checksum {
                 format!("checksum mismatch for `{label}`: expected {expected}, got {actual}"),
             ))
         }
+    }
+
+    /// Parses and validates a `.sha256` sidecar for `label`.
+    ///
+    /// The sidecar may be `<hex>` or `<hex>  <filename>`.
+    pub(crate) fn parse_sidecar_digest(
+        plugin: &str,
+        sidecar: &str,
+        label: &str,
+    ) -> Result<String, LibraryError> {
+        Self::parse_sidecar(sidecar, label).ok_or_else(|| {
+            LibraryError::plugin(
+                plugin,
+                format!("checksum file for `{label}` is not a SHA-256 digest"),
+            )
+        })
     }
 
     /// Reports whether `token` is a 64-character hexadecimal SHA-256 digest.
@@ -51,9 +62,11 @@ impl Checksum {
             }
             if let Some(target) = parts.next() {
                 saw_named_entry = true;
-                let file_name = Path::new(target.trim_start_matches('*'))
-                    .file_name()
-                    .and_then(|name| name.to_str());
+                let file_name = target
+                    .trim_start_matches('*')
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .filter(|name| !name.is_empty());
                 if file_name == Some(label) {
                     return Some(token.to_ascii_lowercase());
                 }

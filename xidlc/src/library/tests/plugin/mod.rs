@@ -1,6 +1,7 @@
 //! Plugin cache tests. The fake source never touches the network.
 
 mod edge_cases;
+mod github_http;
 pub(in crate::library) mod support;
 
 use super::support::write;

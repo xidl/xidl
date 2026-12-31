@@ -6,7 +6,9 @@ use super::support::{
     plugin_err, requirement,
 };
 use crate::library::PluginRepo;
-use crate::library::plugin::{Checksum, GithubPluginSource, PluginBindings, PluginDownload};
+use crate::library::plugin::{
+    Checksum, GithubPluginSource, PluginBindings, PluginDownload, PluginSource,
+};
 use std::fs;
 
 #[test]
@@ -192,4 +194,82 @@ fn nested_binary_in_archive_is_discovered_and_installed() {
         cached(&harness.root, &PluginRepo::community(), "v0.3.0", bin)
     );
     assert_eq!(fs::read_to_string(&path).expect("read plugin"), PAYLOAD);
+}
+
+#[test]
+fn checksum_parse_sidecar_handles_cross_platform_paths_and_rejects_invalid_entries() {
+    struct MinimalSource;
+    impl PluginSource for MinimalSource {
+        fn release_tags(
+            &self,
+            _repo: &PluginRepo,
+        ) -> Result<Vec<String>, crate::library::LibraryError> {
+            Ok(Vec::new())
+        }
+
+        fn fetch(
+            &self,
+            request: &PluginDownload,
+        ) -> Result<crate::library::PluginArchive, crate::library::LibraryError> {
+            Err(crate::library::LibraryError::Plugin {
+                name: request.plugin().to_string(),
+                reason: "unused".to_string(),
+            })
+        }
+    }
+
+    let valid = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let windows_label = "xidl-http-docs-x86_64-pc-windows-msvc.zip";
+    let unix_label = "xidl-http-docs-x86_64-unknown-linux-musl.tar.gz";
+
+    for (label, sidecar) in [
+        (
+            windows_label,
+            format!("{}  dist\\{windows_label}\r\n", valid.to_ascii_uppercase()),
+        ),
+        (windows_label, format!("{valid} *{windows_label}\n")),
+        (windows_label, format!("{valid} *dist\\{windows_label}\r\n")),
+        (unix_label, format!("{valid}  dist/{unix_label}\n")),
+        (unix_label, format!("{valid}\n")),
+    ] {
+        let parsed =
+            Checksum::parse_sidecar_digest("docs", &sidecar, label).expect("parse valid sidecar");
+        assert_eq!(parsed, valid, "{sidecar:?}");
+    }
+
+    for invalid in [
+        format!("{valid}  dist\\\n"),
+        format!("{valid}  dist/\n"),
+        format!("{valid}  other.zip\n"),
+        String::new(),
+        format!("{valid}a  {windows_label}\n"),
+        format!("{}  {windows_label}\n", "g".repeat(64)),
+    ] {
+        let error = Checksum::parse_sidecar_digest("docs", &invalid, windows_label)
+            .expect_err("invalid sidecar must fail");
+        let (name, reason) = plugin_err(error);
+        assert_eq!(name, "docs");
+        assert!(
+            reason.contains("is not a SHA-256 digest") && reason.contains(windows_label),
+            "{reason}"
+        );
+    }
+
+    let source = MinimalSource;
+    let repo = PluginRepo::community();
+    assert!(
+        source
+            .release_assets(&repo, "v0.3.0")
+            .expect("default release_assets")
+            .is_empty()
+    );
+    let err = source
+        .fetch_asset_text(&repo, "v0.3.0", "file.sha256")
+        .expect_err("default fetch_asset_text must error");
+    let (name, reason) = plugin_err(err);
+    assert_eq!(name, repo.slug());
+    assert!(
+        reason.contains("file.sha256") && reason.contains("v0.3.0"),
+        "{reason}"
+    );
 }
