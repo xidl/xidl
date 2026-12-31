@@ -225,7 +225,7 @@ async fn concurrent_client_routes_batch_responses_and_ignores_unmatched_entries(
         server_read.read_until(b'\n', &mut line).await.unwrap();
         server_write
             .write_all(
-                br#"[{"jsonrpc":"2.0","id":1,"result":{"ok":true}},{"jsonrpc":"2.0","method":"notice"},{"jsonrpc":"2.0","id":99,"error":{"code":-32000,"message":"stale"}}]
+                br#"[{"jsonrpc":"2.0","method":"notice"},{"jsonrpc":"2.0","id":99,"error":{"code":-32000,"message":"stale"}},{"jsonrpc":"2.0","id":1,"result":{"ok":true}}]
 "#,
             )
             .await
@@ -273,4 +273,119 @@ async fn concurrent_client_times_out_when_response_never_arrives() {
     // The server task deliberately never returns (it holds the stream open
     // so the client times out instead of seeing EOF), so detach it.
     drop(server);
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_client_with_timeout_enforces_custom_deadline() {
+    let (client_side, server_side) = duplex(1024);
+    let (server_read, _server_write) = tokio::io::split(server_side);
+    let (seen_tx, seen_rx) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut line = Vec::new();
+        let mut server_read = BufReader::new(server_read);
+        let _ = server_read.read_until(b'\n', &mut line).await;
+        let _ = seen_tx.send(());
+        std::future::pending::<()>().await;
+    });
+
+    let client = std::sync::Arc::new(ConcurrentClient::with_timeout(
+        client_side,
+        std::time::Duration::from_millis(500),
+    ));
+    let call_client = client.clone();
+    let handle = tokio::spawn(async move {
+        call_client
+            .call::<_, serde_json::Value>("never", json!({}))
+            .await
+    });
+    seen_rx.await.expect("request must reach server");
+    tokio::time::advance(std::time::Duration::from_millis(400)).await;
+    tokio::task::yield_now().await;
+    assert!(
+        !handle.is_finished(),
+        "custom 500ms timeout must not fire at 400ms"
+    );
+    tokio::time::advance(std::time::Duration::from_millis(150)).await;
+    let err = handle
+        .await
+        .unwrap()
+        .expect_err("custom 500ms timeout must fire after 550ms");
+    assert!(matches!(err, Error::RequestTimeout));
+    server.abort();
+}
+
+#[cfg(feature = "msgpack")]
+#[tokio::test]
+async fn concurrent_client_with_timeout_msgpack_roundtrips() {
+    let (client_side, server_side) = duplex(1024);
+    let (server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        let mut server_read = BufReader::new(server_read);
+        let _request: serde_json::Value = crate::codec::Codec::Msgpack
+            .read(&mut server_read)
+            .await
+            .unwrap()
+            .expect("request");
+        crate::codec::Codec::Msgpack
+            .write(
+                &mut server_write,
+                &json!({"jsonrpc": "2.0", "id": 1, "result": "ok"}),
+            )
+            .await
+            .unwrap();
+    });
+    let client =
+        ConcurrentClient::with_timeout_msgpack(client_side, std::time::Duration::from_secs(5));
+    let result: String = client.call("ping", json!({})).await.unwrap();
+    assert_eq!(result, "ok");
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn concurrent_client_routes_null_id_error_and_preserves_reader_errors() {
+    let (client_side, server_side) = duplex(1024);
+    let (server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        let mut line = Vec::new();
+        let mut server_read = BufReader::new(server_read);
+        server_read.read_until(b'\n', &mut line).await.unwrap();
+        server_write
+            .write_all(
+                br#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"too big"}}
+"#,
+            )
+            .await
+            .unwrap();
+    });
+
+    let client = ConcurrentClient::with_timeout(client_side, std::time::Duration::from_secs(2));
+    let err = client
+        .call::<_, serde_json::Value>("echo", json!({}))
+        .await
+        .expect_err("null-id error must route to sole pending call");
+    assert!(matches!(
+        err,
+        Error::Rpc {
+            code: crate::ErrorCode::ParseError,
+            message,
+            ..
+        } if message == "too big"
+    ));
+    server.await.unwrap();
+
+    let (client_side, server_side) = duplex(1024);
+    let (server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        let mut line = Vec::new();
+        let mut server_read = BufReader::new(server_read);
+        server_read.read_until(b'\n', &mut line).await.unwrap();
+        server_write.write_all(b"not-valid-json\n").await.unwrap();
+    });
+    let client = ConcurrentClient::with_timeout(client_side, std::time::Duration::from_secs(2));
+    let err = client
+        .call::<_, serde_json::Value>("echo", json!({}))
+        .await
+        .expect_err("decode failure must preserve json error");
+    assert!(matches!(err, Error::Json(_)));
+    server.await.unwrap();
 }

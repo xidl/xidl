@@ -1,8 +1,11 @@
+mod client_stream;
+mod error_frame;
 #[cfg(test)]
 mod tests;
 
 use crate::codec::Codec;
 use crate::{Error, JSONRPC_VERSION, RpcRequest, RpcResponse};
+use error_frame::{AbortOnDrop, StreamErrorFrame};
 use futures_core::Stream;
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -112,6 +115,27 @@ impl<T, R> ClientStreamWriter<T, R> {
             response.abort();
         }
         Ok(())
+    }
+
+    /// Transforms the final response value returned when this writer is closed.
+    pub fn map_response<R2, F>(mut self, map: F) -> ClientStreamWriter<T, R2>
+    where
+        R: Send + 'static,
+        R2: Send + 'static,
+        F: FnOnce(R) -> Result<R2, Error> + Send + 'static,
+    {
+        let tx = self.tx.take();
+        let response = self.response.take().map(|handle| {
+            let inner_abort = handle.abort_handle();
+            tokio::spawn(async move {
+                let _abort_guard = AbortOnDrop(inner_abort);
+                let value = handle
+                    .await
+                    .map_err(|_| Error::Protocol("stream response task failed"))??;
+                map(value)
+            })
+        });
+        ClientStreamWriter { tx, response }
     }
 }
 
@@ -262,7 +286,7 @@ where
     let (read_half, _write_half) = tokio::io::split(io);
     let mut reader = BufReader::new(read_half);
     read_handshake(&mut reader, codec).await?;
-    Ok(value_reader_buf(reader, codec))
+    Ok(server_stream_reader_buf(reader, codec))
 }
 
 fn open_bidi_io<S>(io: S, codec: Codec) -> ReaderWriter<Value, Value>
@@ -275,7 +299,7 @@ where
     ReaderWriter::new(writer, reader)
 }
 
-async fn write_request_line<W>(
+pub(super) async fn write_request_line<W>(
     writer: &mut W,
     method: &str,
     params: Value,
@@ -315,6 +339,24 @@ where
     Reader::new(reader_stream)
 }
 
+fn server_stream_reader_buf<R>(mut reader: R, codec: Codec) -> Reader<'static, Value>
+where
+    R: AsyncBufRead + Unpin + Send + 'static,
+{
+    let reader_stream = boxed(async_stream::try_stream! {
+        loop {
+            let Some(value) = codec.read::<_, Value>(&mut reader).await? else {
+                break;
+            };
+            if let Some(error) = StreamErrorFrame::decode(&value) {
+                Err(error)?;
+            }
+            yield value;
+        }
+    });
+    Reader::new(reader_stream)
+}
+
 /// Spawns the background task that serializes stream writes onto `write_half`.
 fn spawn_stream_writer<W>(write_half: W, codec: Codec) -> ClientStreamWriter<Value, ()>
 where
@@ -334,11 +376,7 @@ where
 }
 
 /// Reads and validates the server's acknowledgement of a stream request.
-///
-/// The server acknowledges an id-bearing stream request with a JSON-RPC
-/// response whose `id` matches and whose `error` is absent, so this validates
-/// the handshake before the caller sees any stream values.
-async fn read_handshake<R>(reader: &mut R, codec: Codec) -> Result<(), Error>
+pub(super) async fn read_handshake<R>(reader: &mut R, codec: Codec) -> Result<(), Error>
 where
     R: AsyncBufRead + Unpin,
 {

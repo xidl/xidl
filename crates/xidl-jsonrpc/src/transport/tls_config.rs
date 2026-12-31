@@ -57,9 +57,27 @@ impl TransportUrl {
         self.url.scheme()
     }
 
+    /// Returns the WebSocket URL with local TLS transport query parameters stripped
+    /// so client filesystem paths are never transmitted in the HTTP Upgrade URI.
     #[cfg(feature = "transport-websocket")]
-    pub(crate) fn as_str(&self) -> &str {
-        self.url.as_str()
+    pub(crate) fn sanitized_ws_url(&self) -> String {
+        let mut sanitized = self.url.clone();
+        let kept = self
+            .url
+            .query_pairs()
+            .filter(|(key, _)| !matches!(key.as_ref(), "ca" | "cert" | "key" | "server_name"))
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect::<Vec<_>>();
+        if kept.is_empty() {
+            sanitized.set_query(None);
+        } else {
+            let mut serializer = sanitized.query_pairs_mut();
+            serializer.clear();
+            for (key, value) in kept {
+                serializer.append_pair(&key, &value);
+            }
+        }
+        sanitized.into()
     }
 
     pub(crate) fn host_port(&self) -> std::io::Result<(String, u16)> {
@@ -70,6 +88,12 @@ impl TransportUrl {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "endpoint missing port")
         })?;
         Ok((host.to_string(), port))
+    }
+
+    /// Returns the URL host with surrounding IPv6 brackets stripped, when present.
+    #[cfg(feature = "transport-quic")]
+    pub(crate) fn host_unbracketed(&self) -> Option<&str> {
+        self.url.host_str().map(Self::strip_ipv6_brackets)
     }
 
     /// Formats the bound endpoint with the resolved OS-assigned port and without
@@ -108,6 +132,14 @@ impl TransportUrl {
             })
     }
 
+    #[cfg(feature = "transport-websocket")]
+    pub(crate) fn optional_param_or_env(&self, key: &str, env: &str) -> Option<String> {
+        self.params
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(env).ok())
+    }
+
     #[cfg(feature = "transport-tls")]
     pub(crate) fn optional_param(&self, key: &str) -> Option<&str> {
         self.params.get(key).map(String::as_str)
@@ -120,6 +152,12 @@ impl TransportUrl {
             .cloned()
             .or_else(|| std::env::var(env).ok())
             .unwrap_or_else(|| default.to_string())
+    }
+
+    pub(crate) fn strip_ipv6_brackets(host: &str) -> &str {
+        host.strip_prefix('[')
+            .and_then(|value| value.strip_suffix(']'))
+            .unwrap_or(host)
     }
 }
 
@@ -153,34 +191,45 @@ fn load_private_key(path: &str) -> std::io::Result<PrivateKeyDer<'static>> {
 }
 
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
-pub(crate) fn build_server_acceptor(
+pub(crate) async fn build_server_acceptor(
     cert_path: &str,
     key_path: &str,
 ) -> std::io::Result<TlsAcceptor> {
-    let certs = load_certs(cert_path)?;
-    let key = load_private_key(key_path)?;
-    let config = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(io_other)?;
-    Ok(TlsAcceptor::from(Arc::new(config)))
+    let cert_path = cert_path.to_string();
+    let key_path = key_path.to_string();
+    tokio::task::spawn_blocking(move || {
+        let certs = load_certs(&cert_path)?;
+        let key = load_private_key(&key_path)?;
+        let config = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .map_err(io_other)?;
+        Ok(TlsAcceptor::from(Arc::new(config)))
+    })
+    .await
+    .map_err(io_other)?
 }
 
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
-pub(crate) fn build_client_config(ca_path: &str) -> std::io::Result<Arc<ClientConfig>> {
-    let mut roots = RootCertStore::empty();
-    for cert in load_certs(ca_path)? {
-        roots.add(cert).map_err(io_other)?;
-    }
-    let config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Arc::new(config))
+pub(crate) async fn build_client_config(ca_path: &str) -> std::io::Result<Arc<ClientConfig>> {
+    let ca_path = ca_path.to_string();
+    tokio::task::spawn_blocking(move || {
+        let mut roots = RootCertStore::empty();
+        for cert in load_certs(&ca_path)? {
+            roots.add(cert).map_err(io_other)?;
+        }
+        let config = ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Ok(Arc::new(config))
+    })
+    .await
+    .map_err(io_other)?
 }
 
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
-pub(crate) fn build_client_connector(ca_path: &str) -> std::io::Result<TlsConnector> {
-    Ok(TlsConnector::from(build_client_config(ca_path)?))
+pub(crate) async fn build_client_connector(ca_path: &str) -> std::io::Result<TlsConnector> {
+    Ok(TlsConnector::from(build_client_config(ca_path).await?))
 }
 
 #[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
@@ -188,6 +237,6 @@ pub(crate) fn server_name(
     host: &str,
     override_name: Option<&str>,
 ) -> std::io::Result<ServerName<'static>> {
-    let name = override_name.unwrap_or(host).to_string();
+    let name = TransportUrl::strip_ipv6_brackets(override_name.unwrap_or(host)).to_string();
     ServerName::try_from(name).map_err(io_other)
 }

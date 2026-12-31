@@ -1,8 +1,11 @@
 use crate::Error;
 use crate::codec::Codec;
 use crate::server::handler::MultiHandler;
-use crate::server::session::{DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, ServerSession, SessionLimits};
-use crate::transport::{IoListener, Listener, Stream, TransportOptions};
+use crate::server::session::{
+    DEFAULT_MAX_BATCH_SIZE, DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, ServerSession, SessionLimits,
+};
+use crate::transport::{AcceptError, IoListener, Listener, Stream, TransportOptions};
+use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -15,6 +18,7 @@ struct ServerBinding {
 type SessionErrorCallback = Arc<dyn Fn(Error) + Send + Sync>;
 
 const DEFAULT_MAX_IN_FLIGHT: usize = 256;
+const DEFAULT_MAX_CONNECTIONS: usize = 1024;
 
 /// Builder for composing one or more JSON-RPC handlers into a server.
 pub struct ServerBuilder {
@@ -24,6 +28,8 @@ pub struct ServerBuilder {
     codec: Codec,
     max_in_flight: usize,
     max_in_flight_per_connection: usize,
+    max_connections: usize,
+    max_batch_size: usize,
     on_session_error: Option<SessionErrorCallback>,
 }
 
@@ -35,6 +41,8 @@ pub struct Server {
     codec: Codec,
     max_in_flight: usize,
     max_in_flight_per_connection: usize,
+    max_connections: usize,
+    max_batch_size: usize,
     on_session_error: Option<SessionErrorCallback>,
 }
 
@@ -48,6 +56,8 @@ impl Server {
             codec: Codec::Json,
             max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             max_in_flight_per_connection: DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
+            max_batch_size: DEFAULT_MAX_BATCH_SIZE,
             on_session_error: None,
         }
     }
@@ -59,19 +69,33 @@ impl Server {
 
     /// Serves incoming connections until the listener stops accepting streams.
     pub async fn serve(self) -> Result<(), Error> {
+        self.serve_with_shutdown(std::future::pending::<()>()).await
+    }
+
+    /// Serves incoming connections until `shutdown` resolves or the listener stops,
+    /// draining active connection sessions before returning.
+    pub async fn serve_with_shutdown<F>(self, shutdown: F) -> Result<(), Error>
+    where
+        F: Future<Output = ()>,
+    {
         let handler = Arc::new(MultiHandler::new(self.services));
         let limits = SessionLimits::new(
             Arc::new(Semaphore::new(self.max_in_flight)),
             self.max_in_flight_per_connection,
-        );
+        )
+        .with_max_batch_size(self.max_batch_size);
         let on_session_error = self.on_session_error;
+        let max_connections = self.max_connections;
         let mut sessions = JoinSet::new();
+        tokio::pin!(shutdown);
         let exit_result = loop {
             tokio::select! {
-                accepted = self.listener.accept() => {
+                _ = &mut shutdown => break Ok(()),
+                accepted = self.listener.accept(), if sessions.len() < max_connections => {
                     let (stream, _peer) = match accepted {
                         Ok(v) => v,
                         Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => break Ok(()),
+                        Err(err) if AcceptError::is_transient(&err) => continue,
                         Err(err) => break Err(err.into()),
                     };
                     let handler = handler.clone();
@@ -91,10 +115,22 @@ impl Server {
                         }
                     });
                 }
-                Some(_) = sessions.join_next(), if !sessions.is_empty() => {}
+                Some(outcome) = sessions.join_next(), if !sessions.is_empty() => {
+                    if outcome.is_err()
+                        && let Some(callback) = on_session_error.as_ref()
+                    {
+                        callback(Error::Protocol("server session task panicked"));
+                    }
+                }
             }
         };
-        while sessions.join_next().await.is_some() {}
+        while let Some(outcome) = sessions.join_next().await {
+            if outcome.is_err()
+                && let Some(callback) = on_session_error.as_ref()
+            {
+                callback(Error::Protocol("server session task panicked"));
+            }
+        }
         exit_result
     }
 }
@@ -133,6 +169,18 @@ impl ServerBuilder {
     /// Sets the maximum number of in-flight requests per accepted connection.
     pub fn with_max_in_flight_per_connection(mut self, max_in_flight: usize) -> Self {
         self.max_in_flight_per_connection = max_in_flight.max(1);
+        self
+    }
+
+    /// Sets the maximum number of concurrent connection sessions accepted by the server.
+    pub fn with_max_connections(mut self, max_connections: usize) -> Self {
+        self.max_connections = max_connections.max(1);
+        self
+    }
+
+    /// Sets the maximum number of requests allowed in a single JSON-RPC batch.
+    pub fn with_max_batch_size(mut self, max_batch_size: usize) -> Self {
+        self.max_batch_size = max_batch_size.max(1);
         self
     }
 
@@ -189,6 +237,8 @@ impl ServerBuilder {
         let codec = self.codec;
         let max_in_flight = self.max_in_flight;
         let max_in_flight_per_connection = self.max_in_flight_per_connection;
+        let max_connections = self.max_connections;
+        let max_batch_size = self.max_batch_size;
         let on_session_error = self.on_session_error.clone();
         let (binding, services) = self.resolve_binding().await?;
 
@@ -199,6 +249,8 @@ impl ServerBuilder {
             codec,
             max_in_flight,
             max_in_flight_per_connection,
+            max_connections,
+            max_batch_size,
             on_session_error,
         })
     }

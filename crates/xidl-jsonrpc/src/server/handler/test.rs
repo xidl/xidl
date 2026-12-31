@@ -113,3 +113,48 @@ async fn dispatch_skips_methods_owned_by_bidi_handlers() {
     let value = handler.handle("other", Value::Null).await.unwrap();
     assert_eq!(value, Value::String("unary-other".to_string()));
 }
+
+struct OwnedDownstreamMissing;
+
+#[async_trait::async_trait]
+impl Handler for OwnedDownstreamMissing {
+    fn accepts_method(&self, method: &str) -> Option<bool> {
+        Some(method == "proxy")
+    }
+
+    async fn handle(&self, _method: &str, _params: Value) -> Result<Value, Error> {
+        Err(Error::method_not_found("downstream.missing"))
+    }
+}
+
+struct FallbackProxy;
+
+#[async_trait::async_trait]
+impl Handler for FallbackProxy {
+    fn accepts_method(&self, method: &str) -> Option<bool> {
+        Some(method == "proxy")
+    }
+
+    async fn handle(&self, _method: &str, _params: Value) -> Result<Value, Error> {
+        Ok(Value::String("wrong-service".to_string()))
+    }
+}
+
+#[tokio::test]
+async fn multi_handler_accepts_method_preserves_downstream_method_not_found() {
+    let multi = MultiHandler::new(vec![
+        Arc::new(OwnedDownstreamMissing),
+        Arc::new(FallbackProxy),
+    ]);
+    assert_eq!(multi.accepts_method("proxy"), Some(true));
+    assert_eq!(multi.accepts_method("other"), Some(false));
+    let err = multi.handle("proxy", Value::Null).await.unwrap_err();
+    assert!(matches!(
+        err,
+        Error::Rpc {
+            code: crate::ErrorCode::MethodNotFound,
+            message,
+            ..
+        } if message == "method not found: downstream.missing"
+    ));
+}

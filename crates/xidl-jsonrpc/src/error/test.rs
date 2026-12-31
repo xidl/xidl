@@ -14,7 +14,10 @@ fn error_code_values_and_display_match_jsonrpc_constants() {
     for (code, value) in pairs {
         assert_eq!(code.code(), value);
         assert_eq!(code.to_string(), value.to_string());
+        assert_eq!(ErrorCode::from(value), code);
     }
+    assert_eq!(ErrorCode::from(-32001), ErrorCode::Custom(-32001));
+    assert_ne!(ErrorCode::MethodNotFound, ErrorCode::InvalidParams);
 }
 
 #[test]
@@ -83,4 +86,62 @@ fn rmp_serde_errors_convert_into_msgpack_variant() {
     let converted = Error::from(encode_err);
     assert!(matches!(converted, Error::Msgpack(_)));
     assert!(converted.to_string().starts_with("msgpack error: "));
+}
+
+#[cfg(feature = "tokio")]
+#[test]
+fn clone_for_broadcast_preserves_every_error_variant() {
+    let io_clone = Error::Io(std::io::Error::new(
+        std::io::ErrorKind::BrokenPipe,
+        "pipe broke",
+    ))
+    .clone_for_broadcast();
+    assert!(matches!(
+        io_clone,
+        Error::Io(err) if err.kind() == std::io::ErrorKind::BrokenPipe && err.to_string().contains("pipe broke")
+    ));
+
+    let json_err: serde_json::Error = serde::de::Error::custom("bad json");
+    let json_clone = Error::Json(json_err).clone_for_broadcast();
+    assert!(matches!(json_clone, Error::Json(err) if err.to_string().contains("bad json")));
+
+    let msgpack_clone = Error::Msgpack("bad pack".to_string()).clone_for_broadcast();
+    assert!(matches!(msgpack_clone, Error::Msgpack(msg) if msg == "bad pack"));
+
+    let frame_clone = Error::FrameTooLarge {
+        max: 1024,
+        framing: "json",
+    }
+    .clone_for_broadcast();
+    assert!(matches!(
+        frame_clone,
+        Error::FrameTooLarge {
+            max: 1024,
+            framing: "json"
+        }
+    ));
+
+    let rpc_clone = Error::Rpc {
+        code: ErrorCode::InvalidParams,
+        message: "bad".to_string(),
+        data: Some(serde_json::json!({"field": "x"})),
+    }
+    .clone_for_broadcast();
+    assert!(matches!(
+        rpc_clone,
+        Error::Rpc {
+            code: ErrorCode::InvalidParams,
+            message,
+            data,
+        } if message == "bad" && data == Some(serde_json::json!({"field": "x"}))
+    ));
+
+    assert!(matches!(
+        Error::RequestTimeout.clone_for_broadcast(),
+        Error::RequestTimeout
+    ));
+    assert!(matches!(
+        Error::Protocol("proto").clone_for_broadcast(),
+        Error::Protocol("proto")
+    ));
 }

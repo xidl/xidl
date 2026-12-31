@@ -1,3 +1,5 @@
+mod oversized;
+
 use super::Codec;
 use serde_json::json;
 use std::io;

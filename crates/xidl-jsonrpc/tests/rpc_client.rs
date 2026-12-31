@@ -125,7 +125,7 @@ async fn open_rpc_client(
     request_timeout: Duration,
 ) -> (
     Arc<RpcClient>,
-    mpsc::UnboundedReceiver<Value>,
+    mpsc::Receiver<Value>,
     Arc<std::sync::Mutex<Vec<Value>>>,
     ServerTask,
 ) {

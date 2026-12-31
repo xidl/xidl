@@ -110,7 +110,7 @@ fn unique_endpoint(label: &str) -> String {
 
 async fn open_test_pair() -> (
     Arc<RpcClient>,
-    tokio::sync::mpsc::UnboundedReceiver<Value>,
+    tokio::sync::mpsc::Receiver<Value>,
     Arc<Mutex<Vec<Value>>>,
 ) {
     open_test_pair_with_timeout(Duration::from_secs(30)).await
@@ -120,7 +120,7 @@ async fn open_test_pair_with_timeout(
     request_timeout: Duration,
 ) -> (
     Arc<RpcClient>,
-    tokio::sync::mpsc::UnboundedReceiver<Value>,
+    tokio::sync::mpsc::Receiver<Value>,
     Arc<Mutex<Vec<Value>>>,
 ) {
     let endpoint = unique_endpoint("pair");

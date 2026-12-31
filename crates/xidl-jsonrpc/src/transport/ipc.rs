@@ -1,4 +1,6 @@
 #[cfg(unix)]
+use std::os::unix::fs::FileTypeExt;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 use std::net::SocketAddr;
@@ -34,21 +36,48 @@ impl IpcListener {
 
     /// Removes a stale socket file at `path` when no live listener answers.
     ///
-    /// A unix socket path survives in the filesystem after its listener
-    /// exits, so a fresh bind reports `AddrInUse` even though nothing is
-    /// listening. This probes the path first and only deletes the file when
-    /// the probe is refused, preserving a live server that owns the path.
+    /// Verifies the existing path is actually a unix socket (never unlinking
+    /// regular files or symlinks) and only removes it when a probe connection
+    /// is explicitly refused.
     fn reclaim_stale_socket(path: &Path) -> std::io::Result<()> {
-        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err),
+        };
+        if !metadata.file_type().is_socket() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AddrInUse,
-                format!("ipc endpoint already in use: {}", path.display()),
+                format!(
+                    "ipc endpoint exists and is not a socket: {}",
+                    path.display()
+                ),
             ));
         }
-        match std::fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(err),
+        match std::os::unix::net::UnixStream::connect(path) {
+            Ok(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                format!("ipc endpoint already in use: {}", path.display()),
+            )),
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                ) =>
+            {
+                match std::fs::remove_file(path) {
+                    Ok(()) => Ok(()),
+                    Err(remove_err) if remove_err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(remove_err) => Err(remove_err),
+                }
+            }
+            Err(err) => Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                format!(
+                    "ipc endpoint cannot be reclaimed ({}): {err}",
+                    path.display()
+                ),
+            )),
         }
     }
 }

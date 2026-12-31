@@ -98,21 +98,45 @@ async fn private_helpers_map_errors_and_missing_streams() {
     assert_eq!(ok.id, Some(json!(9)));
     assert_eq!(ok.result, Some(json!(1)));
     assert!(ok.error.is_none());
-    let proto = ResponseCodec::error(Some(json!(2)), Error::Protocol("bad"));
+    let proto = ResponseCodec::wire_error(Some(json!(2)), Error::Protocol("bad"));
     assert_eq!(proto.id, Some(json!(2)));
     assert!(proto.result.is_none());
     let proto_err = proto.error.expect("protocol error payload");
     assert_eq!(proto_err.code, -32600);
     assert_eq!(proto_err.message, "bad");
-    let io_err = ResponseCodec::rpc_error(Error::Io(std::io::Error::other("secret disk path")));
+    let io_err = ResponseCodec::handler_error(
+        Some(json!(2)),
+        Error::Io(std::io::Error::other("secret disk path")),
+    )
+    .error
+    .expect("io error payload");
     assert_eq!(io_err.code, -32603);
     assert_eq!(io_err.message, "internal server error");
-    let params_err = ResponseCodec::rpc_error(Error::invalid_params("bad"));
+    let params_err = ResponseCodec::handler_error(Some(json!(2)), Error::invalid_params("bad"))
+        .error
+        .expect("invalid params payload");
     assert_eq!(params_err.code, -32602);
     assert_eq!(params_err.message, "bad");
-    let msgpack_err = ResponseCodec::rpc_error(Error::Msgpack("bad msgpack".to_string()));
+    let msgpack_err =
+        ResponseCodec::wire_error(Some(json!(2)), Error::Msgpack("bad msgpack".to_string()))
+            .error
+            .expect("msgpack error payload");
     assert_eq!(msgpack_err.code, -32700);
     assert_eq!(msgpack_err.message, "bad msgpack");
+    let handler_json_err = ResponseCodec::handler_error(
+        Some(json!(2)),
+        Error::Json(serde::de::Error::custom("internal serialize error")),
+    )
+    .error
+    .expect("handler json error payload");
+    assert_eq!(handler_json_err.code, -32603);
+    assert_eq!(handler_json_err.message, "internal server error");
+    let handler_proto_err =
+        ResponseCodec::handler_error(Some(json!(2)), Error::Protocol("internal client closed"))
+            .error
+            .expect("handler protocol error payload");
+    assert_eq!(handler_proto_err.code, -32603);
+    assert_eq!(handler_proto_err.message, "internal server error");
     session.writer = None;
     assert!(matches!(
         session.write_result(Some(json!(1)), Value::Null).await,

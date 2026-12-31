@@ -13,6 +13,7 @@ pub struct WebSocketIo<S> {
     ws: tokio_tungstenite::WebSocketStream<S>,
     frame_kind: FrameKind,
     read_buf: Vec<u8>,
+    read_offset: usize,
     write_buf: Vec<u8>,
 }
 
@@ -31,6 +32,7 @@ impl<S> WebSocketIo<S> {
             ws,
             frame_kind,
             read_buf: Vec::new(),
+            read_offset: 0,
             write_buf: Vec::new(),
         }
     }
@@ -87,10 +89,15 @@ where
         buf: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
         loop {
-            if !self.read_buf.is_empty() {
-                let n = self.read_buf.len().min(buf.remaining());
-                buf.put_slice(&self.read_buf[..n]);
-                self.read_buf.drain(..n);
+            let remaining = &self.read_buf[self.read_offset..];
+            if !remaining.is_empty() {
+                let n = remaining.len().min(buf.remaining());
+                buf.put_slice(&remaining[..n]);
+                self.read_offset += n;
+                if self.read_offset == self.read_buf.len() {
+                    self.read_buf.clear();
+                    self.read_offset = 0;
+                }
                 return Poll::Ready(Ok(()));
             }
 

@@ -1,4 +1,4 @@
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -7,12 +7,14 @@ use s2n_quic::client::Connect;
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 
-use super::tls_config::{TransportUrl, io_other};
+use super::tls_config::{TransportUrl, io_other, socket_bind_addr};
 use super::{Listener, Stream, loopback_peer_addr};
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
 
 const ACCEPT_CHANNEL_CAPACITY: usize = 128;
+const MAX_CONCURRENT_CONNECTIONS: usize = 1024;
+const MAX_CACHED_CONNECTIONS: usize = 64;
 const DEFAULT_CERT: &str = "cert.pem";
 const DEFAULT_KEY: &str = "key.pem";
 const DEFAULT_CA: &str = "cert.pem";
@@ -31,7 +33,7 @@ impl QuicConfig {
 
     fn addr(&self) -> std::io::Result<String> {
         let (host, port) = self.endpoint.host_port()?;
-        Ok(format!("{host}:{port}"))
+        Ok(socket_bind_addr(&host, port))
     }
 
     fn resolved_endpoint(&self, local_addr: SocketAddr) -> String {
@@ -54,8 +56,14 @@ impl QuicConfig {
     }
 
     fn server_name(&self) -> String {
-        self.endpoint
-            .param_or_env_or("server_name", "XIDL_QUIC_SERVER_NAME", DEFAULT_SERVER_NAME)
+        let default = self
+            .endpoint
+            .host_unbracketed()
+            .unwrap_or(DEFAULT_SERVER_NAME);
+        let raw = self
+            .endpoint
+            .param_or_env_or("server_name", "XIDL_QUIC_SERVER_NAME", default);
+        TransportUrl::strip_ipv6_brackets(&raw).to_string()
     }
 }
 
@@ -99,7 +107,7 @@ impl QuicListener {
         let mut connections = JoinSet::new();
         loop {
             tokio::select! {
-                accepted = server.accept() => {
+                accepted = server.accept(), if connections.len() < MAX_CONCURRENT_CONNECTIONS => {
                     let Some(mut connection) = accepted else {
                         break;
                     };
@@ -151,69 +159,99 @@ type ConnectionCache = DashMap<String, Arc<QuicClientConnection>>;
 static CONNECTIONS: LazyLock<ConnectionCache> = LazyLock::new(DashMap::new);
 
 /// Per-endpoint locks that serialize first-time QUIC connects.
-///
-/// Without this, concurrent `connect_quic` calls for an uncached endpoint
-/// would each establish a separate QUIC connection.
 static CONNECT_LOCKS: LazyLock<DashMap<String, Arc<Mutex<()>>>> = LazyLock::new(DashMap::new);
 
-/// Connects to a QUIC endpoint, reusing a cached connection when possible.
-pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
-    let key = endpoint.to_string();
+struct QuicConnectionPool;
 
-    // Fast path: reuse an established QUIC connection when it can still open
-    // streams. A dead connection is evicted so a later call reconnects.
-    let cached_connection = CONNECTIONS.get(&key).map(|entry| Arc::clone(entry.value()));
-    if let Some(cached) = cached_connection {
+impl QuicConnectionPool {
+    async fn try_reuse(key: &str) -> Option<DynStream> {
+        let cached = CONNECTIONS
+            .get(key)
+            .map(|entry| Arc::clone(entry.value()))?;
         let opened = {
             let mut connection = cached.connection.lock().await;
             connection.open_bidirectional_stream().await
         };
         if let Ok(stream) = opened {
-            return Ok(Box::new(stream));
+            return Some(Box::new(stream));
         }
-        CONNECTIONS.remove_if(&key, |_, existing| Arc::ptr_eq(existing, &cached));
+        CONNECTIONS.remove_if(key, |_, existing| Arc::ptr_eq(existing, &cached));
+        None
     }
 
-    // Serialize concurrent first-time connects to the same endpoint.
+    async fn resolve_peer_addr(addr: &str) -> std::io::Result<SocketAddr> {
+        if let Ok(socket_addr) = addr.parse::<SocketAddr>() {
+            return Ok(socket_addr);
+        }
+        tokio::net::lookup_host(addr)
+            .await?
+            .next()
+            .ok_or_else(|| std::io::Error::other(format!("failed to resolve quic address: {addr}")))
+    }
+
+    fn insert(key: String, connection: Arc<QuicClientConnection>) {
+        if CONNECTIONS.len() >= MAX_CACHED_CONNECTIONS && !CONNECTIONS.contains_key(&key) {
+            let evict_key = CONNECTIONS.iter().next().map(|entry| entry.key().clone());
+            if let Some(evict_key) = evict_key {
+                CONNECTIONS.remove(&evict_key);
+            }
+        }
+        CONNECTIONS.insert(key, connection);
+    }
+
+    fn release_lock(key: &str) {
+        CONNECT_LOCKS.remove_if(key, |_, lock| Arc::strong_count(lock) == 1);
+    }
+}
+
+/// Connects to a QUIC endpoint, reusing a cached connection when possible.
+pub async fn connect_quic(endpoint: &str) -> std::io::Result<DynStream> {
+    let key = endpoint.to_string();
+
+    if let Some(stream) = QuicConnectionPool::try_reuse(&key).await {
+        return Ok(stream);
+    }
+
     let endpoint_lock = CONNECT_LOCKS
         .entry(key.clone())
         .or_insert_with(|| Arc::new(Mutex::new(())))
         .clone();
-    let _guard = endpoint_lock.lock().await;
-
-    // Another task may have established the connection while we waited.
-    let cached_connection = CONNECTIONS.get(&key).map(|entry| Arc::clone(entry.value()));
-    if let Some(connection) = cached_connection {
-        let mut connection = connection.connection.lock().await;
-        let stream = connection
-            .open_bidirectional_stream()
-            .await
-            .map_err(io_other)?;
-        return Ok(Box::new(stream));
-    }
-
-    let cfg = QuicConfig::parse(endpoint)?;
-    let ca = cfg.ca_path();
-    let client = s2n_quic::Client::builder()
-        .with_tls(Path::new(&ca))
-        .map_err(io_other)?
-        .with_io(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))
-        .map_err(io_other)?
-        .start()
-        .map_err(io_other)?;
-    let connect = Connect::new(cfg.addr()?.parse::<SocketAddr>().map_err(io_other)?)
-        .with_server_name(cfg.server_name());
-    let mut connection = client.connect(connect).await.map_err(io_other)?;
-    let stream = connection
-        .open_bidirectional_stream()
-        .await
-        .map_err(io_other)?;
-    let shared = Arc::new(QuicClientConnection {
-        _client: client,
-        connection: Mutex::new(connection),
-    });
-    CONNECTIONS.insert(key, shared);
-    Ok(Box::new(stream))
+    let result = {
+        let _guard = endpoint_lock.lock().await;
+        if let Some(stream) = QuicConnectionPool::try_reuse(&key).await {
+            Ok(stream)
+        } else {
+            let cfg = QuicConfig::parse(endpoint)?;
+            let peer_addr = QuicConnectionPool::resolve_peer_addr(&cfg.addr()?).await?;
+            let bind_addr = match peer_addr {
+                SocketAddr::V4(_) => SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
+                SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),
+            };
+            let ca = cfg.ca_path();
+            let client = s2n_quic::Client::builder()
+                .with_tls(Path::new(&ca))
+                .map_err(io_other)?
+                .with_io(bind_addr)
+                .map_err(io_other)?
+                .start()
+                .map_err(io_other)?;
+            let connect = Connect::new(peer_addr).with_server_name(cfg.server_name());
+            let mut connection = client.connect(connect).await.map_err(io_other)?;
+            let stream = connection
+                .open_bidirectional_stream()
+                .await
+                .map_err(io_other)?;
+            let shared = Arc::new(QuicClientConnection {
+                _client: client,
+                connection: Mutex::new(connection),
+            });
+            QuicConnectionPool::insert(key.clone(), shared);
+            Ok(Box::new(stream) as DynStream)
+        }
+    };
+    drop(endpoint_lock);
+    QuicConnectionPool::release_lock(&key);
+    result
 }
 
 #[cfg(test)]

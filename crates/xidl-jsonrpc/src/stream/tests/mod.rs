@@ -1,3 +1,5 @@
+mod client_stream;
+
 use crate::Error;
 use crate::stream::{
     ClientStreamWriter, Reader, ReaderWriter, boxed, open_bidi_client, open_server_stream_client,
@@ -376,13 +378,4 @@ async fn value_reader_propagates_decode_errors() {
         .expect("a decode failure must surface as a stream item");
     assert!(matches!(item, Err(Error::Json(_))));
     assert!(reader.read().await.is_none());
-}
-
-#[cfg(feature = "msgpack")]
-#[tokio::test]
-async fn open_bidi_server_msgpack_round_trips() {
-    let (_client, server) = tokio::io::duplex(512);
-    let mut reader_writer = super::open_bidi_server_msgpack(server);
-    reader_writer.write(json!({"ping": 1})).await.unwrap();
-    reader_writer.close().await.unwrap();
 }

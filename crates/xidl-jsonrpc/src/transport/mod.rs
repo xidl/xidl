@@ -38,7 +38,7 @@ pub(crate) mod test_ipc;
 #[cfg(all(test, feature = "tokio"))]
 mod tests;
 
-#[cfg(any(feature = "transport-tls", feature = "transport-websocket"))]
+#[cfg(feature = "tokio")]
 pub(crate) use core::AcceptError;
 #[cfg(feature = "tokio")]
 pub(crate) use core::loopback_peer_addr;
