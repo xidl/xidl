@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.119.2](https://github.com/xidl/xidl/compare/v0.119.1...v0.119.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **jsonrpc:** harden framing, concurrency, transports, and streaming ([ed18ccf](https://github.com/xidl/xidl/commit/ed18ccf6ca2893002e108d2867a25267f4726ade))
+* **typescript:** enforce range, min, and max bounds in generated Zod schemas ([712c0fb](https://github.com/xidl/xidl/commit/712c0fbec50a5f6011ff0a95d6fff91a57728d7f)), refs [#619](https://github.com/xidl/xidl/issues/619)
+* **xidlc:** fix jsonrpc_hir, rust-jsonrpc, and OpenRPC codegen ([3743978](https://github.com/xidl/xidl/commit/3743978a8d320ca3be53b33bab0f6468f7711a2f))
+* **xidlc:** record all published target checksums in xidl.lock ([a76f249](https://github.com/xidl/xidl/commit/a76f24987af7d7bb270fceab655e77873dbd807e)), refs [#618](https://github.com/xidl/xidl/issues/618)
+
 ## [0.119.1](https://github.com/xidl/xidl/compare/v0.119.0...v0.119.1) (2026-12-30)
 
 
