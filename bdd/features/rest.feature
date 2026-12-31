@@ -105,6 +105,13 @@ Feature: REST API Generation and Communication
     And the generated module-scoped zod schemas should load and parse at runtime
 
   @bdd_rest-media-and-any
+  Scenario: TypeScript numeric constraints enforce @range, @min, and @max at runtime
+    Given a REST IDL file "bdd/features/data/numeric_bounds.idl"
+    When I generate ts code for the IDL
+    Then the generated ts code should be valid
+    And the generated TypeScript numeric bound validators enforce declared limits
+
+  @bdd_rest-media-and-any
   Scenario Outline: REST Flatten Any and StructWithAny (Issue 171)
     Given a REST IDL file "bdd/features/data/issue_171.idl"
     When I generate <lang> code for the IDL

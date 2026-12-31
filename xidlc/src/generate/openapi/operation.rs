@@ -335,7 +335,9 @@ pub(crate) fn render_http_operation(
                     .map(|member| {
                         Ok((
                             member.wire_name.clone(),
-                            exception_scope.schema_for_type(&member.ty)?,
+                            exception_scope
+                                .schema_for_type(&member.ty)?
+                                .constrained(member.constraints.as_deref())?,
                         ))
                     })
                     .collect::<IdlcResult<_>>()?;

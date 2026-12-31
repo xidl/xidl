@@ -172,3 +172,139 @@ fn renders_multipart_upload_client_server_and_schemas() {
         output.server
     );
 }
+
+#[test]
+fn renders_numeric_bounds_in_rest_request_response_and_exception_schemas() {
+    let typed = xidl_parser::parser::parser_text(
+        r#"
+        const uint32 MAX_PAGE = 100;
+        typedef uint32 Count;
+        struct BudgetConfig {
+            @range(min = 0, max = 100000) uint32 daily_budget;
+            @min(5) @max(500) int32 limit;
+            @range(min = 0.0, max = 1.0) double ratio;
+        };
+        @http(429)
+        exception RateLimited {
+            @header("Retry-After") @range(min = 1, max = 3600) uint32 retry_after;
+            @cookie("x_bucket") @max(10) uint8 bucket;
+            @min(100) Count code;
+        };
+        interface Items {
+            @get(path = "/items/{id}")
+            BudgetConfig list(
+                @path @min(1) uint32 id,
+                @query @range(min = 1, max = MAX_PAGE) uint32 page_size,
+                @query @min(-10) @max(10) int32 offset,
+                @query @range(min = 0.0, max = 1.0) double ratio,
+                @header @max(50) Count header_limit,
+                @cookie @optional @max(5) uint8 tier
+            ) raises (RateLimited);
+
+            @post(path = "/items")
+            void update(
+                @range(min = 1, max = 500) Count count,
+                @range(min = 0.0, max = 1.0) double weight,
+                @range(min = 1, max = 10) out uint32 applied
+            );
+        };
+        "#,
+    )
+    .expect("parse numeric bounds rest idl");
+    let spec = xidl_parser::pipeline::Pipeline::lower_spec_default(typed).expect("lower hir");
+    let rest_hir = xidl_parser::rest_hir::project(&spec).expect("project rest hir");
+    let mut renderer = super::TypescriptRestRenderer::new().expect("renderer");
+    renderer.extend(&std::collections::HashMap::new());
+    let output = super::render_spec(&spec, "range_rest", &renderer, &rest_hir).expect("render");
+    let output = format_output(output).expect("format");
+
+    let dense_zod: String = output
+        .zod
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+    let dense_client: String = output
+        .client
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+    let dense_server: String = output
+        .server
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+
+    assert!(
+        dense_zod.contains(
+            "id:z.union([z.number(),z.string().regex(/^[+]?[0-9]+(?![\\s\\S])/).transform(Number)]).pipe(z.number().min(1).max(4294967295).refine(Number.isInteger,'expectedaninteger'))"
+        ),
+        "@path @min(1) uint32 must retain primitive upper bound:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_zod.contains(
+            "page_size:z.union([z.number(),z.string().regex(/^[+]?[0-9]+(?![\\s\\S])/).transform(Number)]).pipe(z.number().min(1).max(100).refine(Number.isInteger,'expectedaninteger'))"
+        ),
+        "@query @range with constant must narrow bounds:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_zod.contains(
+            "offset:z.union([z.number(),z.string().regex(/^[+-]?[0-9]+(?![\\s\\S])/).transform(Number)]).pipe(z.number().min(-10).max(10).refine(Number.isInteger,'expectedaninteger'))"
+        ),
+        "signed @query integer must accept signed regex and declared bounds:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_zod.contains(
+            "ratio:z.union([z.number(),z.string().regex(/^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?![\\s\\S])/).transform(Number)]).pipe(z.number().min(0).max(1))"
+        ),
+        "@query double @range must emit float regex and bounds:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_zod.contains(
+            "header_limit:z.union([z.number(),z.string().regex(/^[+]?[0-9]+(?![\\s\\S])/).transform(Number)]).pipe(z.number().min(0).max(50).refine(Number.isInteger,'expectedaninteger'))"
+        ),
+        "@header typedef @max must expand and keep uint32 lower bound:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_zod.contains(
+            "tier:z.union([z.number(),z.string().regex(/^[+]?[0-9]+(?![\\s\\S])/).transform(Number)]).pipe(z.number().min(0).max(5).refine(Number.isInteger,'expectedaninteger')).optional()"
+        ),
+        "@cookie @optional @max uint8 must apply bounds before optional:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_zod.contains("count:models.CountSchema.min(1).max(500)")
+            && dense_zod.contains("weight:z.number().min(0).max(1)")
+            && dense_zod.contains(
+                "applied:z.number().min(1).max(10).refine(Number.isInteger,'expectedaninteger')"
+            ),
+        "strict body and out response params must enforce numeric bounds:\n{}",
+        output.zod
+    );
+    assert!(
+        dense_client.contains("code:ifaceSchemas.models.CountSchema.min(100)")
+            && dense_client.contains(
+                "z.number().min(1).max(3600).refine(Number.isInteger,'expectedaninteger').parse(error.retry_after)"
+            )
+            && dense_client.contains(
+                "z.number().min(0).max(10).refine(Number.isInteger,'expectedaninteger').parse(error.bucket)"
+            ),
+        "client exception parsing must enforce body, header, and cookie bounds:\n{}",
+        output.client
+    );
+    assert!(
+        dense_server.contains("code:ifaceSchemas.models.CountSchema.min(100)")
+            && dense_server.contains(
+                "retry_after:z.number().min(1).max(3600).refine(Number.isInteger,'expectedaninteger')"
+            )
+            && dense_server.contains(
+                "bucket:z.number().min(0).max(10).refine(Number.isInteger,'expectedaninteger')"
+            ),
+        "server exception validation must enforce body, header, and cookie bounds:\n{}",
+        output.server
+    );
+}

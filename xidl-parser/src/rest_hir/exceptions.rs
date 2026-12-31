@@ -61,6 +61,7 @@ impl HttpException {
                         ty: member.ty.clone(),
                         is_multi: matches!(member.ty, hir::TypeSpec::SequenceType(_)),
                         optional: member.is_optional(),
+                        constraints: member.constraints.clone(),
                     });
                 } else if binding
                     .as_ref()
@@ -74,6 +75,7 @@ impl HttpException {
                         ty: member.ty.clone(),
                         is_multi: matches!(member.ty, hir::TypeSpec::SequenceType(_)),
                         optional: member.is_optional(),
+                        constraints: member.constraints.clone(),
                     });
                 } else {
                     body.push(HttpExceptionField {
@@ -81,6 +83,7 @@ impl HttpException {
                         wire_name,
                         optional: member.is_optional(),
                         ty: member.ty.clone(),
+                        constraints: member.constraints.clone(),
                     });
                 }
             }

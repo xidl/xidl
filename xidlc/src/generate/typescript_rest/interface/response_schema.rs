@@ -1,5 +1,5 @@
 use super::super::model::MethodModel;
-use super::super::types::RestZodSchema;
+use super::super::types::{RestZodSchema, RestZodScope};
 use super::helpers::only_direct_return;
 use xidl_parser::{hir, rest_hir::HttpOperation};
 
@@ -14,6 +14,6 @@ impl MethodModel {
                 ty,
                 hir::TypeSpec::SequenceType(_) | hir::TypeSpec::MapType(_)
             ))
-        .then(|| RestZodSchema::strict(ty, module_path, "ifaceSchemas.models"))
+        .then(|| RestZodScope::new(module_path, "ifaceSchemas.models").strict(ty, None))
     }
 }

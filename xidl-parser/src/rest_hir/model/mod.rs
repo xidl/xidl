@@ -121,6 +121,9 @@ pub struct HttpExceptionMember {
     /// header is only written when a value exists.
     #[serde(default)]
     pub optional: bool,
+    /// Validated scalar constraints of the source exception member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<Box<hir::FieldConstraints>>,
 }
 
 /// An unannotated member of an exception: part of the JSON error body.
@@ -132,6 +135,9 @@ pub struct HttpExceptionField {
     /// Whether the JSON property may be absent.
     pub optional: bool,
     pub ty: hir::TypeSpec,
+    /// Validated scalar constraints of the source exception field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<Box<hir::FieldConstraints>>,
 }
 
 /// A `raises(...)` entry on an operation, resolved to a declared exception.

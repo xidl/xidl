@@ -1,5 +1,5 @@
 use super::super::model::{TsExceptionFieldContext, TsExceptionMemberContext, TsRaisesContext};
-use super::super::types::{RestNames, RestZodSchema};
+use super::super::types::{RestNames, RestZodScope};
 use xidl_parser::hir;
 use xidl_parser::rest_hir::HttpOperation;
 
@@ -18,13 +18,10 @@ impl TsRaisesContext {
                 let exception = exceptions
                     .iter()
                     .find(|e| e.ident == refer.ident && e.module_path == refer.module_path)?;
+                let scope = RestZodScope::new(&exception.module_path, "ifaceSchemas.models");
                 let member =
                     |m: &xidl_parser::rest_hir::HttpExceptionMember| TsExceptionMemberContext {
-                        schema: RestZodSchema::strict(
-                            &m.ty,
-                            &exception.module_path,
-                            "ifaceSchemas.models",
-                        ),
+                        schema: scope.strict(&m.ty, m.constraints.as_deref()),
                         item_is_string: {
                             let expanded = aliases.expand(&m.ty, &exception.module_path);
                             let item = match &expanded {
@@ -43,11 +40,7 @@ impl TsRaisesContext {
                     };
                 let field =
                     |f: &xidl_parser::rest_hir::HttpExceptionField| TsExceptionFieldContext {
-                        schema: RestZodSchema::strict(
-                            &f.ty,
-                            &exception.module_path,
-                            "ifaceSchemas.models",
-                        ),
+                        schema: scope.strict(&f.ty, f.constraints.as_deref()),
                         field: f.field.clone(),
                         optional: f.optional,
                         wire_name: f.wire_name.clone(),

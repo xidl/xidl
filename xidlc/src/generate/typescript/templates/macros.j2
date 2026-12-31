@@ -13,11 +13,18 @@
     {%- endif -%}
 {% endmacro %}
 
+{% macro render_numeric_bounds(bounds) -%}
+    {%- if bounds.minimum -%}.{% if bounds.minimum.exclusive %}gt{% else %}min{% endif %}({{ bounds.minimum.value }}){%- endif -%}
+    {%- if bounds.maximum -%}.{% if bounds.maximum.exclusive %}lt{% else %}max{% endif %}({{ bounds.maximum.value }}){%- endif -%}
+{% endmacro %}
+
 {% macro render_zod(schema) -%}
     {%- if schema.kind == "Primitive" -%}z.{{ schema.data }}
     {%- elif schema.kind == "BoundedString" -%}boundedString({{ schema.data.maximum }})
     {%- elif schema.kind == "Character" -%}z.string().regex(/^[^\uD800-\uDFFF](?![\s\S])/u)
-    {%- elif schema.kind == "Integer" -%}z.number().min({{ schema.data.minimum }}).{% if schema.data.maximum_exclusive %}lt{% else %}max{% endif %}({{ schema.data.maximum }}).refine(Number.isInteger, "expected an integer")
+    {%- elif schema.kind == "Integer" -%}z.number(){{ render_numeric_bounds(schema.data) }}.refine(Number.isInteger, "expected an integer")
+    {%- elif schema.kind == "Number" -%}z.number(){{ render_numeric_bounds(schema.data) }}
+    {%- elif schema.kind == "Bounded" -%}{{ render_zod(schema.data.schema) }}{{ render_numeric_bounds(schema.data.bounds) }}
     {%- elif schema.kind == "ScopedName" -%}{{ schema.data }}
     {%- elif schema.kind == "Array" -%}z.array({{ render_zod(schema.data.element) }}){% if schema.data.length is not none %}.length({{ schema.data.length }}){% endif %}{% if schema.data.maximum is not none %}.max({{ schema.data.maximum }}){% endif %}
     {%- elif schema.kind == "Record" -%}z.record({% if schema.data.key %}{{ render_zod(schema.data.key) }}{% else %}z.string(){% endif %}, {{ render_zod(schema.data.value) }}){% if schema.data.maximum is not none %}.refine((value) => Object.keys(value).length <= {{ schema.data.maximum }}, "map maximum length exceeded"){% endif %}

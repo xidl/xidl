@@ -7,13 +7,14 @@ use xidl_parser::hir;
 use super::contexts::{
     EnumTypeContext, EnumZodContext, FieldTypeContext, FieldZodContext, StructTypeContext,
     StructZodContext, TypedefTypeContext, TypedefZodContext, UnionTypeContext, UnionZodContext,
+    ZodSchema,
 };
 use super::names::ts_ident;
 use super::output::TsRenderOutput;
 use super::struct_fields::struct_fields;
 use super::type_expr::{
     apply_array_ts, apply_array_zod, ts_type_for_constr_inline, ts_type_for_decl,
-    zod_schema_for_constr_inline, zod_schema_for_decl,
+    zod_schema_for_constr_inline,
 };
 use super::type_render_helpers::{render_bit_number, render_native};
 use crate::generate::utils::declarator_name;
@@ -93,7 +94,7 @@ fn render_typedefs(
             },
         )?);
         let schema_expr = match &typedef.ty {
-            hir::TypedefType::TypeSpec(spec) => zod_schema_for_decl(spec, decl),
+            hir::TypedefType::TypeSpec(spec) => ZodSchema::for_decl(spec, decl, None),
             hir::TypedefType::ConstrTypeDcl(constr) => {
                 let base = zod_schema_for_constr_inline(constr);
                 apply_array_zod(base, decl)

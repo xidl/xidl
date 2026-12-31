@@ -6,7 +6,7 @@ use xidl_parser::hir::has_annotation;
 
 use super::contexts::{TsType, XjsonMeta, ZodSchema};
 use super::names::ts_prop_name;
-use super::type_expr::{ts_type_for_decl, zod_schema_for_decl};
+use super::type_expr::ts_type_for_decl;
 
 pub(crate) fn struct_fields(
     members: &[hir::Member],
@@ -62,7 +62,7 @@ impl FieldDecl {
             Self {
                 prop,
                 ty: ts_type_for_decl(&member.ty, decl),
-                schema: zod_schema_for_decl(&member.ty, decl),
+                schema: ZodSchema::for_decl(&member.ty, decl, member.constraints.as_deref()),
                 optional: member.is_optional(),
                 xjson_meta,
                 doc: Vec::new(),

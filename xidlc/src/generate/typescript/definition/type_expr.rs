@@ -3,6 +3,7 @@ use xidl_parser::hir;
 
 use super::contexts::{FieldTypeContext, FieldZodContext, TsType, ZodSchema};
 use super::names::{ts_ident, ts_prop_name, ts_scoped_name, zod_schema_ref};
+use super::numeric_bounds::ZodNumericBounds;
 
 pub(crate) fn ts_type_for_decl(ty: &hir::TypeSpec, decl: &hir::Declarator) -> TsType {
     apply_array_ts(ts_type_for_type_spec(ty), decl)
@@ -68,18 +69,6 @@ fn inline_union_ts(def: &hir::UnionDef) -> TsType {
     }
 }
 
-pub(crate) fn zod_schema_for_decl(ty: &hir::TypeSpec, decl: &hir::Declarator) -> ZodSchema {
-    apply_array_zod(zod_schema_for_type_spec(ty), decl)
-}
-
-pub(crate) fn zod_schema_for_element(ty: &hir::ElementSpecTy, decl: &hir::Declarator) -> ZodSchema {
-    let base = match ty {
-        hir::ElementSpecTy::TypeSpec(spec) => zod_schema_for_type_spec(spec),
-        hir::ElementSpecTy::ConstrTypeDcl(constr) => zod_schema_for_constr_inline(constr),
-    };
-    apply_array_zod(base, decl)
-}
-
 pub(crate) fn zod_schema_for_constr_inline(constr: &hir::ConstrTypeDcl) -> ZodSchema {
     match constr {
         hir::ConstrTypeDcl::StructDcl(def) => {
@@ -92,7 +81,8 @@ pub(crate) fn zod_schema_for_constr_inline(constr: &hir::ConstrTypeDcl) -> ZodSc
                         &member.annotations,
                         &def.annotations,
                     );
-                    let schema = zod_schema_for_decl(&member.ty, decl);
+                    let schema =
+                        ZodSchema::for_decl(&member.ty, decl, member.constraints.as_deref());
                     fields.push(FieldZodContext {
                         prop: ts_prop_name(&name),
                         schema,
@@ -169,37 +159,77 @@ impl TsType {
     }
 }
 
-/// JSON positions reject values whose JSON type differs from the declared
-/// member type, matching the Rust target's strict serde decoding.
-pub(crate) fn zod_schema_for_type_spec(ty: &hir::TypeSpec) -> ZodSchema {
-    ZodSchema::from_type_spec_with_scoped(ty, &zod_schema_ref)
-}
-
 impl ZodSchema {
-    /// Builds a strict Zod schema using `resolve_scoped` for named type references.
-    pub(crate) fn from_type_spec_with_scoped(
+    /// Builds a strict Zod schema for a field or typedef declarator.
+    pub(crate) fn for_decl(
         ty: &hir::TypeSpec,
+        decl: &hir::Declarator,
+        constraints: Option<&hir::FieldConstraints>,
+    ) -> Self {
+        let scalar_constraints =
+            constraints.filter(|_| matches!(decl, hir::Declarator::SimpleDeclarator(_)));
+        apply_array_zod(
+            Self::from_type_spec_constrained(ty, scalar_constraints, &zod_schema_ref),
+            decl,
+        )
+    }
+
+    /// Builds a strict Zod schema for a union arm element.
+    pub(crate) fn for_element(
+        ty: &hir::ElementSpecTy,
+        decl: &hir::Declarator,
+        constraints: Option<&hir::FieldConstraints>,
+    ) -> Self {
+        let scalar_constraints =
+            constraints.filter(|_| matches!(decl, hir::Declarator::SimpleDeclarator(_)));
+        let base = match ty {
+            hir::ElementSpecTy::TypeSpec(spec) => {
+                Self::from_type_spec_constrained(spec, scalar_constraints, &zod_schema_ref)
+            }
+            hir::ElementSpecTy::ConstrTypeDcl(constr) => zod_schema_for_constr_inline(constr),
+        };
+        apply_array_zod(base, decl)
+    }
+
+    /// Builds a strict Zod schema using `resolve_scoped` for named type references.
+    ///
+    /// JSON positions reject values whose JSON type differs from the declared
+    /// member type, matching the Rust target's strict serde decoding.
+    pub(crate) fn from_type_spec_constrained(
+        ty: &hir::TypeSpec,
+        constraints: Option<&hir::FieldConstraints>,
         resolve_scoped: &dyn Fn(&hir::ScopedName) -> String,
     ) -> Self {
         match ty {
             hir::TypeSpec::IntegerType(value) => {
                 let kind = hir::IntegerKind::from_hir(value);
-                let (minimum, maximum) = kind.bounds();
-                Self::Integer {
-                    minimum: minimum.to_string(),
-                    maximum: (maximum + i128::from(kind.bits() == 64)).to_string(),
-                    maximum_exclusive: kind.bits() == 64,
-                }
+                let (minimum, maximum) = ZodNumericBounds::for_integer(kind, constraints);
+                Self::Integer { minimum, maximum }
             }
-            hir::TypeSpec::FloatingPtType => Self::Primitive("number()".to_string()),
+            hir::TypeSpec::FloatingPtType => Self::Number(ZodNumericBounds::for_float(constraints)),
             hir::TypeSpec::CharType | hir::TypeSpec::WideCharType => Self::Character,
             hir::TypeSpec::Boolean => Self::Primitive("boolean()".to_string()),
             hir::TypeSpec::AnyType | hir::TypeSpec::ObjectType | hir::TypeSpec::ValueBaseType => {
                 Self::Any
             }
-            hir::TypeSpec::ScopedName(value) => Self::ScopedName(resolve_scoped(value)),
+            hir::TypeSpec::ScopedName(value) => {
+                let schema = Self::ScopedName(resolve_scoped(value));
+                let bounds = ZodNumericBounds::from_constraints(constraints);
+                if bounds.is_empty() {
+                    schema
+                } else {
+                    Self::Bounded {
+                        schema: Box::new(schema),
+                        bounds,
+                    }
+                }
+            }
             hir::TypeSpec::SequenceType(seq) => Self::Array {
-                element: Box::new(Self::from_type_spec_with_scoped(&seq.ty, resolve_scoped)),
+                element: Box::new(Self::from_type_spec_constrained(
+                    &seq.ty,
+                    None,
+                    resolve_scoped,
+                )),
                 length: None,
                 maximum: seq
                     .len
@@ -217,11 +247,20 @@ impl ZodSchema {
                     map.key.as_ref(),
                     hir::TypeSpec::WideStringType(v) if v.bound.is_some()
                 );
-                let key = bounded_key
-                    .then(|| Box::new(Self::from_type_spec_with_scoped(&map.key, resolve_scoped)));
+                let key = bounded_key.then(|| {
+                    Box::new(Self::from_type_spec_constrained(
+                        &map.key,
+                        None,
+                        resolve_scoped,
+                    ))
+                });
                 Self::Record {
                     key,
-                    value: Box::new(Self::from_type_spec_with_scoped(&map.value, resolve_scoped)),
+                    value: Box::new(Self::from_type_spec_constrained(
+                        &map.value,
+                        None,
+                        resolve_scoped,
+                    )),
                     maximum: map
                         .len
                         .as_ref()
