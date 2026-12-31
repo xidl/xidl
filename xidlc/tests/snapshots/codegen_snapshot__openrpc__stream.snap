@@ -69,11 +69,6 @@ openrpc_stream.json
           ],
           "type": "object"
         }
-      },
-      "x-xidl-stream": {
-        "codec": "json",
-        "delivery": "direct",
-        "mode": "server"
       }
     },
     {
@@ -131,6 +126,21 @@ openrpc_stream.json
             "message"
           ],
           "type": "object"
+        }
+      },
+      "x-xidl-stream": {
+        "codec": "json",
+        "delivery": "direct",
+        "mode": "server"
+      }
+    },
+    {
+      "name": "city.StreamApi.watch_attribute_status",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "string"
         }
       },
       "x-xidl-stream": {

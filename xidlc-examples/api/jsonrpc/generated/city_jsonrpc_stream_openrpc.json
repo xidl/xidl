@@ -94,11 +94,6 @@
             "return"
           ]
         }
-      },
-      "x-xidl-stream": {
-        "mode": "server",
-        "codec": "json",
-        "delivery": "direct"
       }
     },
     {
@@ -129,6 +124,21 @@
       },
       "x-xidl-stream": {
         "mode": "client",
+        "codec": "json",
+        "delivery": "direct"
+      }
+    },
+    {
+      "name": "CityJsonrpcStreamApi.watch_attribute_ops_notice",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "x-xidl-stream": {
+        "mode": "server",
         "codec": "json",
         "delivery": "direct"
       }

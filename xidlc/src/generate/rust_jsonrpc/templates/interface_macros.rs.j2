@@ -27,7 +27,7 @@
         .endpoint
         .clone()
         .ok_or(xidl_jsonrpc::Error::Protocol("{{ error_msg }}"))?;
-    let mut io = xidl_jsonrpc::connect(&endpoint)
+    let io = xidl_jsonrpc::connect(&endpoint)
         .await
         .map_err(xidl_jsonrpc::Error::Io)?;
 {% endmacro %}

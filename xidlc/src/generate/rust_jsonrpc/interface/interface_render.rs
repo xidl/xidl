@@ -5,11 +5,8 @@ use xidl_parser::jsonrpc_hir::{
     JsonRpcInterface, JsonRpcMethod, JsonRpcMethodKind, JsonRpcResponseKind, JsonRpcWatchMethod,
 };
 
-use super::interface_model::{
-    MethodContext, OutputField, ParamField, StreamKind, WatchMethodContext,
-};
+use super::interface_model::{MethodContext, OutputField, ParamField, WatchMethodContext};
 use super::interface_names::{params_struct_name, response_struct_name};
-use super::interface_ops_support::stream_signature;
 use super::interface_types::jsonrpc_type;
 
 pub(super) fn render_interface_def(
@@ -26,6 +23,11 @@ pub(super) fn render_interface_def(
         .iter()
         .map(render_watch_method)
         .collect::<Vec<_>>();
+    let unary_method_names = methods
+        .iter()
+        .filter(|method| method.kind == "rpc")
+        .map(|method| method.rpc_name.clone())
+        .collect::<Vec<_>>();
     let bidi_method_names = methods
         .iter()
         .filter(|method| matches!(method.kind.as_str(), "stream_op" | "stream_source"))
@@ -34,6 +36,7 @@ pub(super) fn render_interface_def(
     let ctx = serde_json::json!({
         "ident": rust_ident(&interface.ident),
         "methods": methods,
+        "unary_method_names": unary_method_names,
         "bidi_method_names": bidi_method_names,
         "watch_methods": watch_methods,
         "rust_attrs": rust_passthrough_attrs_from_annotations(&interface.annotations),
@@ -48,14 +51,21 @@ fn render_method(method: &JsonRpcMethod, interface_name: &str) -> MethodContext 
     let request_fields = method
         .request_fields
         .iter()
-        .map(|field| ParamField {
-            name: rust_ident(&field.name),
-            ty: jsonrpc_type(&field.ty),
+        .map(|field| {
+            let optional = !field.required;
+            let base_ty = jsonrpc_type(&field.ty);
+            let ty = if optional {
+                format!("Option<{base_ty}>")
+            } else {
+                base_ty
+            };
+            ParamField {
+                name: rust_ident(&field.name),
+                json_name: field.wire_name.clone(),
+                ty,
+                optional,
+            }
         })
-        .collect::<Vec<_>>();
-    let request_params = request_fields
-        .iter()
-        .map(|field| format!("{}: {}", field.name, field.ty))
         .collect::<Vec<_>>();
     let args = request_fields
         .iter()
@@ -64,10 +74,20 @@ fn render_method(method: &JsonRpcMethod, interface_name: &str) -> MethodContext 
     let response_fields = method
         .response_fields
         .iter()
-        .map(|field| OutputField {
-            name: rust_ident(&field.name),
-            json_name: field.wire_name.clone(),
-            ty: jsonrpc_type(&field.ty),
+        .map(|field| {
+            let optional = !field.required;
+            let base_ty = jsonrpc_type(&field.ty);
+            let ty = if optional {
+                format!("Option<{base_ty}>")
+            } else {
+                base_ty
+            };
+            OutputField {
+                name: rust_ident(&field.name),
+                json_name: field.wire_name.clone(),
+                ty,
+                optional,
+            }
         })
         .collect::<Vec<_>>();
     let response_kind = response_kind_name(method.response_kind).to_string();
@@ -77,61 +97,47 @@ fn render_method(method: &JsonRpcMethod, interface_name: &str) -> MethodContext 
         interface_name,
         &method_name,
     );
-    let (kind, stream_mode, params, params_fields, params_struct, ret, args, stream_item_ty) =
+    let (kind, stream_mode, params_fields, params_struct, ret, args, stream_item_ty) =
         match method.kind {
             JsonRpcMethodKind::Unary => (
                 "rpc".to_string(),
                 String::new(),
-                request_params,
                 request_fields,
                 params_struct_name(interface_name, &method_name),
                 unary_ret,
                 args,
                 String::new(),
             ),
-            JsonRpcMethodKind::ServerStream => {
-                let (params, ret) = stream_signature(StreamKind::Server, request_params, unary_ret);
-                (
-                    "stream_op".to_string(),
-                    "server".to_string(),
-                    params,
-                    request_fields,
-                    params_struct_name(interface_name, &method_name),
-                    ret,
-                    args,
-                    String::new(),
-                )
-            }
-            JsonRpcMethodKind::ClientStream => {
-                let (params, ret) = stream_signature(StreamKind::Client, request_params, unary_ret);
-                (
-                    "stream_op".to_string(),
-                    "client".to_string(),
-                    params,
-                    Vec::new(),
-                    String::new(),
-                    ret,
-                    Vec::new(),
-                    String::new(),
-                )
-            }
-            JsonRpcMethodKind::BidiStream => {
-                let (params, ret) = stream_signature(StreamKind::Bidi, request_params, unary_ret);
-                (
-                    "stream_op".to_string(),
-                    "bidi".to_string(),
-                    params,
-                    Vec::new(),
-                    String::new(),
-                    ret,
-                    Vec::new(),
-                    String::new(),
-                )
-            }
+            JsonRpcMethodKind::ServerStream => (
+                "stream_op".to_string(),
+                "server".to_string(),
+                request_fields,
+                params_struct_name(interface_name, &method_name),
+                String::new(),
+                args,
+                String::new(),
+            ),
+            JsonRpcMethodKind::ClientStream => (
+                "stream_op".to_string(),
+                "client".to_string(),
+                Vec::new(),
+                String::new(),
+                unary_ret,
+                Vec::new(),
+                String::new(),
+            ),
+            JsonRpcMethodKind::BidiStream => (
+                "stream_op".to_string(),
+                "bidi".to_string(),
+                Vec::new(),
+                String::new(),
+                "()".to_string(),
+                Vec::new(),
+                String::new(),
+            ),
             JsonRpcMethodKind::StreamSource => (
                 "stream_source".to_string(),
                 String::new(),
-                Vec::new(),
                 Vec::new(),
                 String::new(),
                 String::new(),
@@ -149,7 +155,6 @@ fn render_method(method: &JsonRpcMethod, interface_name: &str) -> MethodContext 
         stream_mode,
         name: method_name.clone(),
         rust_attrs: rust_passthrough_attrs_from_annotations(&method.annotations),
-        params,
         params_fields,
         params_struct,
         ret,
@@ -192,9 +197,10 @@ fn response_return_type(
 ) -> String {
     match kind {
         JsonRpcResponseKind::Empty => "()".to_string(),
-        JsonRpcResponseKind::SingleReturn | JsonRpcResponseKind::SingleOutput => {
-            fields[0].ty.clone()
-        }
+        JsonRpcResponseKind::SingleReturn | JsonRpcResponseKind::SingleOutput => fields
+            .first()
+            .map(|field| field.ty.clone())
+            .unwrap_or_else(|| "()".to_string()),
         JsonRpcResponseKind::MultiOutput => response_struct_name(interface_name, method_name),
     }
 }

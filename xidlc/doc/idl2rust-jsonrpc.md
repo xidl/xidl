@@ -1,99 +1,82 @@
 # IDL4 to Rust JSON-RPC mapping
 
-This document describes xidlc’s Rust JSON-RPC generator. It extends the Rust
-mapping rules in `idl2rust.md`, but only targets interfaces and modules. Other
-IDL definitions are ignored in JSON-RPC output.
+This document describes xidlc’s Rust JSON-RPC generator (`rust-jsonrpc`). It
+projects IDL modules and interfaces via `jsonrpc_hir` and forwards non-interface
+data definitions to the Rust generator.
 
 ## General
 
-- Based on Rust mapping with JSON-RPC-specific overrides.
-- Only `module` and `interface` definitions are emitted.
-- IDL modules map to Rust modules of the same name.
-- Method names use the raw IDL identifier for the JSON-RPC method name, and the
-  Rust-escaped identifier for the Rust trait method.
-- Fully-qualified JSON-RPC method name is:
+- Only `module` and `interface` definitions are rendered by `rust-jsonrpc`;
+  structs, enums, unions, typedefs, and constants are forwarded to the Rust
+  generator.
+- IDL modules map to Rust `pub mod` blocks of the same name.
+- Interface forward declarations (`interface Foo;`) are ignored during code
+  generation.
+- Method names use the raw IDL identifier for the JSON-RPC wire method name and
+  the Rust-escaped identifier for the Rust trait method.
+- Fully-qualified JSON-RPC wire method names are
   `module_path.join(".") + "." + interface + "." + method`.
 
-## Type Mapping Overrides
+## Type Mapping
 
 - `any`, `object`, and `valuebase` map to `serde_json::Value`.
-- `sequence<T>` maps to `Vec<T>`.
-- `map<K, V>` maps to `BTreeMap<K, V>`.
-- `string` / `wstring` map to `String`.
-- `fixed` maps to `f64`.
+- `sequence<T>` maps to `Vec<T>` (or `::xidl_jsonrpc::BoundedVec<T, N>` when
+  bounded).
+- `map<K, V>` maps to `::std::collections::BTreeMap<K, V>` (or
+  `::xidl_jsonrpc::BoundedMap<K, V, N>` when bounded).
+- `string` / `wstring` map to `String` (or `::xidl_jsonrpc::BoundedString<N>`
+  when bounded).
+- `fixed` and floating-point types map to `f64`.
 - Other scalar and enum mappings follow `idl2rust.md`.
+- `@optional` parameters and output fields map to `Option<T>` with
+  `#[serde(default, skip_serializing_if = "Option::is_none")]`.
 
-All interface parameters are passed by value in JSON-RPC (no `&` or `&mut`), and
-`in/out/inout` attributes are currently ignored.
+## Parameter Directions and Return Shapes
 
-## Interfaces
+- Input fields (`in` and `inout`) become trait parameters and fields of the
+  generated `<Interface><Method>Params` struct.
+- Output fields (return value plus `out` and `inout` parameters):
+  - No outputs (`void` with no `out`/`inout`) ->
+    `Result<(), xidl_jsonrpc::Error>` (wire result `{}`).
+  - Single return value or single `out` parameter ->
+    `Result<T, xidl_jsonrpc::Error>` wrapped in `<Interface><Method>Result` on
+    the wire.
+  - Multiple outputs ->
+    `Result<<Interface><Method>Result, xidl_jsonrpc::Error>`.
+
+## Interfaces and Generated Types
 
 Each IDL interface produces:
 
-- A Rust trait with JSON-RPC error handling:
-  `fn method(...) -> Result<Ret, xidl_jsonrpc::Error>`.
-- A server wrapper `InterfaceServer<T>` implementing `xidl_jsonrpc::Handler`.
-- A client wrapper `InterfaceClient<R, W>` that implements the trait and makes
-  JSON-RPC calls.
-- For each method, a `Params` struct with `#[derive(Serialize, Deserialize)]`
-  that bundles method arguments.
+- An `#[async_trait::async_trait]` Rust trait with methods returning
+  `Result<Ret, xidl_jsonrpc::Error>`.
+- A server wrapper `<Interface>Server<T>` implementing `xidl_jsonrpc::Handler`
+  (including `accepts_method`, `accepts_bidi`, `validate_bidi`, and
+  `handle_bidi`).
+- A client wrapper `<Interface>Client<S>` backed by
+  `xidl_jsonrpc::ConcurrentClient<S>` plus `<Interface>ClientBuilder` supporting
+  `.with_endpoint(...)` and `.with_request_timeout(...)`.
 
-Attributes map to RPC methods:
+## Attributes
 
-- `readonly attribute foo` -> RPC method `foo`.
-- `attribute foo` -> RPC methods `foo` and `set_foo`.
-- `readonly` attributes with `raises` are currently skipped.
+Attributes synthesize RPC methods using explicit prefixes:
 
-### Example
+- `readonly attribute T foo` -> `get_attribute_foo` (unary).
+- `attribute T foo` -> `get_attribute_foo` and `set_attribute_foo` (unary).
+- `@server_stream` on either `readonly attribute` or `attribute` additionally
+  synthesizes `watch_attribute_foo` (server stream source) and a client watch
+  helper returning `xidl_jsonrpc::stream::Reader<'static, T>`.
 
-```idl
-module math {
-    interface Calc {
-        long add(in long a, in long b);
-        readonly attribute long version;
-        attribute string name;
-    };
-}
-```
+## Streaming Operations
 
-```rust
-pub trait Calc {
-    fn add(&self, a: i32, b: i32) -> Result<i32, xidl_jsonrpc::Error>;
-    fn version(&self) -> Result<i32, xidl_jsonrpc::Error>;
-    fn name(&self) -> Result<String, xidl_jsonrpc::Error>;
-    fn set_name(&self, value: String) -> Result<(), xidl_jsonrpc::Error>;
-}
-
-#[derive(Serialize, Deserialize)]
-struct CalcAddParams {
-    a: i32,
-    b: i32,
-}
-
-pub struct CalcServer<T> {
-    inner: T,
-}
-
-impl<T> xidl_jsonrpc::Handler for CalcServer<T>
-where
-    T: Calc,
-{
-    fn handle(&self, method: &str, params: Value) -> Result<Value, xidl_jsonrpc::Error> {
-        match method {
-            "math.Calc.add" => { /* ... */ }
-            "math.Calc.version" => { /* ... */ }
-            "math.Calc.name" => { /* ... */ }
-            "math.Calc.set_name" => { /* ... */ }
-            _ => Err(xidl_jsonrpc::Error::method_not_found(method)),
-        }
-    }
-}
-```
-
-## Notes and Limitations
-
-- JSON-RPC output only includes interfaces; structs, enums, unions, etc. are
-  expected to be available from the Rust generator output or other crates.
-- `raises` clauses are ignored and do not affect signatures.
-- `@derive(...)` annotations are not used in JSON-RPC output (only internal
-  params structs derive `Serialize`/`Deserialize`).
+- `@server_stream`: takes request parameters and returns
+  `Result<xidl_jsonrpc::stream::BoxStream<'a, serde_json::Value>, xidl_jsonrpc::Error>`.
+- `@client_stream`: trait takes `BoxStream<'a, serde_json::Value>` and returns
+  `Result<Ret, xidl_jsonrpc::Error>`; client also exposes an inherent
+  `Writer<serde_json::Value, Ret>` helper via `Writer::open_json`.
+- `@bidi_stream`: trait takes
+  `xidl_jsonrpc::stream::ReaderWriter<serde_json::Value, serde_json::Value>`;
+  client exposes an inherent `open_bidi_client` helper.
+- Streaming server errors returned after the handshake acknowledgement are
+  forwarded to the client as terminal JSON-RPC error frames rather than silent
+  EOF.
