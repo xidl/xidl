@@ -94,22 +94,8 @@ impl OpenRpcContext {
     }
 
     fn collect_interface(&mut self, interface: &JsonRpcInterface) {
-        let watch_getters = interface
-            .watch_methods
-            .iter()
-            .map(|method| method.getter_name.as_str())
-            .collect::<std::collections::HashSet<_>>();
         for method in &interface.methods {
-            if matches!(
-                method.source,
-                xidl_parser::jsonrpc_hir::JsonRpcMethodSource::AttributeStreamSource
-            ) {
-                continue;
-            }
-            self.methods.push(render_method(
-                method,
-                watch_getters.contains(method.name.as_str()),
-            ));
+            self.methods.push(render_method(method));
         }
     }
 }

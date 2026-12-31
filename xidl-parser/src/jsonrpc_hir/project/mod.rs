@@ -32,7 +32,9 @@ pub fn project(spec: &hir::Specification) -> ParserResult<JsonRpcHirDocument> {
             _ => {}
         },
         &mut |interface, path| {
-            interfaces.push(project_interface(interface, path)?);
+            if matches!(interface.decl, hir::InterfaceDclInner::InterfaceDef(_)) {
+                interfaces.push(project_interface(interface, path)?);
+            }
             Ok::<(), crate::error::ParseError>(())
         },
     )?;

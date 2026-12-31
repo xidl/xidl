@@ -32,17 +32,19 @@ pub(super) fn stream_kind(
 pub(super) fn validate_attr_collision(
     user_ops: &HashSet<&str>,
     attr_name: &str,
-    getter: &str,
-    setter: &str,
+    candidates: &[&str],
 ) -> ParserResult<()> {
-    let getter_conflict = user_ops.contains(getter);
-    let setter_conflict = !setter.is_empty() && user_ops.contains(setter);
-    if getter_conflict || setter_conflict {
-        let conflict = if setter.is_empty() {
-            format!("`{getter}`")
-        } else {
-            format!("`{getter}` or `{setter}`")
-        };
+    let conflicts = candidates
+        .iter()
+        .copied()
+        .filter(|name| !name.is_empty() && user_ops.contains(*name))
+        .collect::<Vec<_>>();
+    if !conflicts.is_empty() {
+        let conflict = conflicts
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(" or ");
         return Err(ParseError::Message(format!(
             "attribute `{attr_name}` conflicts with user-defined operation `{conflict}`"
         )));

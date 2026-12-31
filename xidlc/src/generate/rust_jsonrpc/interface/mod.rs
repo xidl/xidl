@@ -1,6 +1,5 @@
 mod interface_model;
 mod interface_names;
-mod interface_ops_support;
 mod interface_render;
 mod interface_types;
 

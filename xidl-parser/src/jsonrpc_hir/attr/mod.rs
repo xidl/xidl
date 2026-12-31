@@ -62,11 +62,18 @@ pub(super) fn collect_attr_diagnostics(
     user_ops: &HashSet<&str>,
     bag: &mut DiagnosticBag,
 ) {
+    let is_stream = has_annotation(&attr.annotations, "server_stream");
     match &attr.decl {
         hir::AttrDclInner::ReadonlyAttrSpec(spec) => {
             for decl in readonly_names(spec) {
                 let getter = format!("get_attribute_{decl}");
-                if let Err(err) = validate_attr_collision(user_ops, &decl, &getter, "") {
+                let watch = format!("watch_attribute_{decl}");
+                let candidates: Vec<&str> = if is_stream {
+                    vec![getter.as_str(), watch.as_str()]
+                } else {
+                    vec![getter.as_str()]
+                };
+                if let Err(err) = validate_attr_collision(user_ops, &decl, &candidates) {
                     bag.push(
                         Diagnostic::error(DiagnosticCode::ProtocolError, 0..0, err.to_string())
                             .with_location(format!("{interface_path}::{decl}")),
@@ -78,7 +85,13 @@ pub(super) fn collect_attr_diagnostics(
             for decl in attr_names(spec) {
                 let getter = format!("get_attribute_{decl}");
                 let setter = format!("set_attribute_{decl}");
-                if let Err(err) = validate_attr_collision(user_ops, &decl, &getter, &setter) {
+                let watch = format!("watch_attribute_{decl}");
+                let candidates: Vec<&str> = if is_stream {
+                    vec![getter.as_str(), setter.as_str(), watch.as_str()]
+                } else {
+                    vec![getter.as_str(), setter.as_str()]
+                };
+                if let Err(err) = validate_attr_collision(user_ops, &decl, &candidates) {
                     bag.push(
                         Diagnostic::error(DiagnosticCode::ProtocolError, 0..0, err.to_string())
                             .with_location(format!("{interface_path}::{decl}")),
@@ -97,21 +110,22 @@ impl AttributeProjection<'_, '_> {
     ) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
         let mut methods = Vec::new();
         let mut watch_methods = Vec::new();
+        let is_stream = has_annotation(shape.annotations, "server_stream");
         for decl in readonly_names(spec) {
             let getter = format!("get_attribute_{decl}");
-            validate_attr_collision(self.user_ops, &decl, &getter, "")?;
+            let watch = format!("watch_attribute_{decl}");
+            if is_stream {
+                validate_attr_collision(self.user_ops, &decl, &[&getter, &watch])?;
+            } else {
+                validate_attr_collision(self.user_ops, &decl, &[&getter])?;
+            }
             methods.push(self.getter(&getter, shape));
-            if has_annotation(shape.annotations, "server_stream") {
-                let stream_name = format!("set_attribute_{decl}");
-                methods.push(self.stream_source(&stream_name, shape));
+            if is_stream {
+                methods.push(self.stream_source(&watch, shape));
                 watch_methods.push(JsonRpcWatchMethod {
                     getter_name: getter,
                     item_ty: shape.ty.clone(),
-                    stream_rpc_name: rpc_method_name(
-                        self.module_path,
-                        self.interface_name,
-                        &stream_name,
-                    ),
+                    stream_rpc_name: rpc_method_name(self.module_path, self.interface_name, &watch),
                 });
             }
         }
@@ -125,22 +139,24 @@ impl AttributeProjection<'_, '_> {
     ) -> ParserResult<(Vec<JsonRpcMethod>, Vec<JsonRpcWatchMethod>)> {
         let mut methods = Vec::new();
         let mut watch_methods = Vec::new();
+        let is_stream = has_annotation(shape.annotations, "server_stream");
         for decl in attr_names(spec) {
             let getter = format!("get_attribute_{decl}");
             let setter = format!("set_attribute_{decl}");
-            validate_attr_collision(self.user_ops, &decl, &getter, &setter)?;
+            let watch = format!("watch_attribute_{decl}");
+            if is_stream {
+                validate_attr_collision(self.user_ops, &decl, &[&getter, &setter, &watch])?;
+            } else {
+                validate_attr_collision(self.user_ops, &decl, &[&getter, &setter])?;
+            }
             methods.push(self.getter(&getter, shape));
             methods.push(self.setter(&decl, &setter, shape));
-            if has_annotation(shape.annotations, "server_stream") {
-                methods.push(self.stream_source(&setter, shape));
+            if is_stream {
+                methods.push(self.stream_source(&watch, shape));
                 watch_methods.push(JsonRpcWatchMethod {
                     getter_name: getter,
                     item_ty: shape.ty.clone(),
-                    stream_rpc_name: rpc_method_name(
-                        self.module_path,
-                        self.interface_name,
-                        &setter,
-                    ),
+                    stream_rpc_name: rpc_method_name(self.module_path, self.interface_name, &watch),
                 });
             }
         }

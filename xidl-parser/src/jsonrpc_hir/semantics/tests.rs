@@ -35,16 +35,10 @@ fn semantics_helpers_cover_streams_annotations_and_collisions() {
     };
     assert!(has_annotation(&[scoped], "stream"));
 
-    validate_attr_collision(
-        &std::collections::HashSet::new(),
-        "status",
-        "get_status",
-        "",
-    )
-    .unwrap();
+    validate_attr_collision(&std::collections::HashSet::new(), "status", &["get_status"]).unwrap();
     let user_ops = std::collections::HashSet::from(["get_status"]);
     assert!(
-        validate_attr_collision(&user_ops, "status", "get_status", "set_status")
+        validate_attr_collision(&user_ops, "status", &["get_status", "set_status"])
             .expect_err("collision")
             .to_string()
             .contains("conflicts with user-defined operation")

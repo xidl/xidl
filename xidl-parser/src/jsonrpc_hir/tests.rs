@@ -56,7 +56,7 @@ fn projects_attribute_implied_methods_and_watch_helpers() {
     );
     assert_eq!(
         interface.watch_methods[0].stream_rpc_name,
-        "Device.set_attribute_status"
+        "Device.watch_attribute_status"
     );
 }
 

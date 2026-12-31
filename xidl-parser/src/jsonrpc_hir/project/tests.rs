@@ -79,6 +79,43 @@ fn project_helpers_cover_request_response_and_interface_collection() {
     let projected = project_interface(&forward, &["api".to_string()]).expect("forward");
     assert_eq!(projected.ident, "ForwardOnly");
     assert!(projected.methods.is_empty());
+
+    let forward_only_doc = project(&Specification(vec![crate::hir::Definition::InterfaceDcl(
+        forward,
+    )]))
+    .expect("project forward only");
+    assert!(forward_only_doc.interfaces.is_empty());
+
+    let ping_op = OpDcl {
+        annotations: Vec::new(),
+        ty: OpTypeSpec::Void,
+        ident: "ping".to_string(),
+        parameter: None,
+        raises: None,
+    };
+    let forward_and_def = Specification(vec![
+        crate::hir::Definition::InterfaceDcl(InterfaceDcl {
+            annotations: Vec::new(),
+            decl: InterfaceDclInner::InterfaceForwardDcl(crate::hir::InterfaceForwardDcl {
+                ident: "CityApi".to_string(),
+            }),
+        }),
+        crate::hir::Definition::InterfaceDcl(InterfaceDcl {
+            annotations: Vec::new(),
+            decl: InterfaceDclInner::InterfaceDef(InterfaceDef {
+                header: InterfaceHeader {
+                    ident: "CityApi".to_string(),
+                    parent: None,
+                },
+                interface_body: Some(InterfaceBody(vec![crate::hir::Export::OpDcl(ping_op)])),
+            }),
+        }),
+    ]);
+    let projected_doc = project(&forward_and_def).expect("project forward + def");
+    assert_eq!(projected_doc.interfaces.len(), 1);
+    assert_eq!(projected_doc.interfaces[0].ident, "CityApi");
+    assert_eq!(projected_doc.interfaces[0].methods.len(), 1);
+    assert_eq!(projected_doc.interfaces[0].methods[0].name, "ping");
 }
 
 #[test]

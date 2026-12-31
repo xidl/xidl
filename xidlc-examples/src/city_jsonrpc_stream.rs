@@ -56,7 +56,7 @@ impl CityJsonrpcStreamApi for CityJsonrpcStreamService {
         Ok("ok".to_string())
     }
 
-    async fn set_attribute_ops_notice<'a>(
+    async fn watch_attribute_ops_notice<'a>(
         &'a self,
     ) -> Result<xidl_jsonrpc::stream::BoxStream<'a, String>, xidl_jsonrpc::Error> {
         let stream = async_stream::try_stream! {

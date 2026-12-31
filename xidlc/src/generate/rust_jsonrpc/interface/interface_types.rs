@@ -4,6 +4,8 @@ use itertools::Itertools;
 use xidl_parser::hir;
 
 const RT: &str = "::xidl_jsonrpc";
+const STD_COLL: &str = "::std::collections";
+const BTREE_MAP: &str = "BTreeMap";
 
 pub(super) fn jsonrpc_type(ty: &hir::TypeSpec) -> String {
     let bounded = |ty: &str, a: String| format!("{RT}::{ty}<{a}>");
@@ -37,7 +39,7 @@ pub(super) fn jsonrpc_type(ty: &hir::TypeSpec) -> String {
             let value = jsonrpc_type(&map.value);
             match positive_bound(map.len.as_ref()) {
                 Some(max) => bounded("BoundedMap", format!("{key}, {value}, {max}")),
-                None => format!("BTreeMap<{key}, {value}>"),
+                None => format!("{STD_COLL}::{BTREE_MAP}<{key}, {value}>"),
             }
         }
         hir::TypeSpec::TemplateType(value) => format!(

@@ -5,26 +5,33 @@ use xidl_parser::jsonrpc_hir::{
 
 use super::annotations::{StreamKind, doc_text, stream_extension_direct};
 use super::schema_types::schema_for_type;
-pub(super) fn render_method(method: &JsonRpcMethod, is_watch_getter: bool) -> Value {
+
+pub(super) fn render_method(method: &JsonRpcMethod) -> Value {
     let params = method
         .request_fields
         .iter()
         .map(render_param)
         .collect::<Vec<_>>();
+    let result_schema = match method.source {
+        JsonRpcMethodSource::AttributeStreamSource => method
+            .stream_item
+            .as_ref()
+            .map(schema_for_type)
+            .unwrap_or_else(|| json!({})),
+        _ => result_object_schema(&method.response_fields),
+    };
     let mut rendered = json!({
         "name": method.rpc_name,
         "params": params,
         "result": {
             "name": "result",
-            "schema": result_object_schema(&method.response_fields),
+            "schema": result_schema,
         },
     });
     if let Some(description) = doc_text(&method.annotations) {
         rendered["description"] = Value::String(description);
     }
-    if let Some(extension) =
-        stream_extension(method.kind).or_else(|| watch_stream_extension(method, is_watch_getter))
-    {
+    if let Some(extension) = stream_extension(method.kind) {
         rendered["x-xidl-stream"] = extension;
     }
     rendered
@@ -47,7 +54,9 @@ pub(super) fn result_object_schema(fields: &[JsonRpcField]) -> Value {
     let mut required = Vec::new();
     for field in fields {
         properties.insert(field.wire_name.clone(), schema_for_type(&field.ty));
-        required.push(Value::String(field.wire_name.clone()));
+        if field.required {
+            required.push(Value::String(field.wire_name.clone()));
+        }
     }
 
     let mut out = json!({
@@ -68,14 +77,4 @@ fn stream_extension(kind: JsonRpcMethodKind) -> Option<Value> {
         JsonRpcMethodKind::BidiStream => StreamKind::Bidi,
     };
     Some(stream_extension_direct(stream_kind))
-}
-
-fn watch_stream_extension(method: &JsonRpcMethod, is_watch_getter: bool) -> Option<Value> {
-    if is_watch_getter
-        && matches!(method.source, JsonRpcMethodSource::AttributeGet)
-        && matches!(method.kind, JsonRpcMethodKind::Unary)
-    {
-        return Some(stream_extension_direct(StreamKind::Server));
-    }
-    None
 }
