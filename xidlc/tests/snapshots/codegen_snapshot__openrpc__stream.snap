@@ -13,6 +13,7 @@ openrpc_stream.json
   "methods": [
     {
       "name": "city.StreamApi.chat",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "room_id",
@@ -55,6 +56,7 @@ openrpc_stream.json
     },
     {
       "name": "city.StreamApi.get_attribute_status",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -73,6 +75,7 @@ openrpc_stream.json
     },
     {
       "name": "city.StreamApi.upload_sensor",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "sensor_id",
@@ -105,6 +108,7 @@ openrpc_stream.json
     },
     {
       "name": "city.StreamApi.watch_alert",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "district",
@@ -136,6 +140,7 @@ openrpc_stream.json
     },
     {
       "name": "city.StreamApi.watch_attribute_status",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",

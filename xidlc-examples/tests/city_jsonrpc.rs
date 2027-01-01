@@ -101,4 +101,79 @@ async fn jsonrpc_client_calls_all_endpoints() {
     assert_eq!(updated_channel, "canary");
 
     task.abort();
+    let _ = task.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsonrpc_client_builder_honors_custom_max_frame_len_clone_and_lifecycle() {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    let server = xidl_jsonrpc::Server::builder()
+        .with_service(SmartCityRpcApiServer::from_arc(Arc::new(
+            SmartCityRpcService::default(),
+        )))
+        .with_max_frame_len(LIMIT)
+        .with_endpoint("tcp://127.0.0.1:0")
+        .build()
+        .await
+        .expect("build server");
+    let endpoint = server.endpoint().expect("server endpoint").to_string();
+    let task = tokio::spawn(async move { server.serve().await });
+
+    let client = SmartCityRpcApiClient::builder()
+        .with_endpoint(endpoint.clone())
+        .with_max_frame_len(LIMIT)
+        .build()
+        .await
+        .expect("build client with custom max_frame_len");
+
+    let cloned = client.clone();
+    assert!(!client.is_closed());
+    assert!(Arc::ptr_eq(client.raw_client(), cloned.raw_client()));
+
+    // Payload exceeding the default 4 MiB frame limit must succeed under the 8 MiB limit.
+    let large_payload = "x".repeat(5 * 1024 * 1024);
+    cloned
+        .set_attribute_firmware_channel(large_payload.clone())
+        .await
+        .expect("large unary request must honor custom max_frame_len");
+    let echoed = client
+        .get_attribute_firmware_channel()
+        .await
+        .expect("large unary response must honor custom max_frame_len");
+    assert_eq!(echoed.len(), large_payload.len());
+    assert!(
+        echoed == large_payload,
+        "large payload content must round-trip intact"
+    );
+
+    // Closing one clone marks the shared client closed and rejects subsequent RPCs.
+    client.close().await.expect("close client");
+    assert!(client.is_closed());
+    assert!(cloned.is_closed());
+    let closed_err = cloned
+        .heartbeat()
+        .await
+        .expect_err("closed client clone must reject subsequent RPC calls");
+    assert!(matches!(closed_err, xidl_jsonrpc::Error::Protocol(_)));
+
+    // A default-configured client (4 MiB) must reject the 5 MiB response.
+    let default_client = SmartCityRpcApiClient::builder()
+        .with_endpoint(endpoint)
+        .build()
+        .await
+        .expect("build default client");
+    let err = default_client
+        .get_attribute_firmware_channel()
+        .await
+        .expect_err("default 4 MiB client must reject 5 MiB frame");
+    assert!(matches!(
+        err,
+        xidl_jsonrpc::Error::FrameTooLarge {
+            max: 4_194_304,
+            framing: "json"
+        }
+    ));
+
+    task.abort();
+    let _ = task.await;
 }

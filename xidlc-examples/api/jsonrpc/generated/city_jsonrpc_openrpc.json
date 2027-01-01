@@ -7,6 +7,7 @@
   "methods": [
     {
       "name": "SmartCityRpcApi.create_invoice",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "rider_id",
@@ -56,6 +57,7 @@
     },
     {
       "name": "SmartCityRpcApi.dispatch",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "vehicle_id",
@@ -94,6 +96,7 @@
     },
     {
       "name": "SmartCityRpcApi.get_attribute_firmware_channel",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -112,6 +115,7 @@
     },
     {
       "name": "SmartCityRpcApi.get_attribute_region",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -130,6 +134,7 @@
     },
     {
       "name": "SmartCityRpcApi.heartbeat",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -141,6 +146,7 @@
     },
     {
       "name": "SmartCityRpcApi.mark_paid",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "invoice_id",
@@ -160,6 +166,7 @@
     },
     {
       "name": "SmartCityRpcApi.quote_trip",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "rider_id",
@@ -202,6 +209,7 @@
     },
     {
       "name": "SmartCityRpcApi.report_trip",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "order_id",
@@ -235,6 +243,7 @@
     },
     {
       "name": "SmartCityRpcApi.rotate_session",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "session_token",
@@ -266,6 +275,7 @@
     },
     {
       "name": "SmartCityRpcApi.set_attribute_firmware_channel",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "firmware_channel",
@@ -285,6 +295,7 @@
     },
     {
       "name": "SmartCityRpcApi.summarize",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "day",

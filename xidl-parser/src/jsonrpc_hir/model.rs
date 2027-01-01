@@ -68,6 +68,9 @@ pub struct JsonRpcMethod {
 pub struct JsonRpcWatchMethod {
     /// Name of the attribute getter paired with this watch stream.
     pub getter_name: String,
+    /// Name of the watch stream helper paired with this attribute.
+    #[serde(default)]
+    pub watch_name: String,
     /// Type emitted on each watch stream event.
     pub item_ty: hir::TypeSpec,
     /// Wire JSON-RPC method name for subscribing to attribute changes.

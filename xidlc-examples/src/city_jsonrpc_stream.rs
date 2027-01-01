@@ -9,10 +9,15 @@ impl CityJsonrpcStreamApi for CityJsonrpcStreamService {
     async fn alerts<'a>(
         &'a self,
         district: String,
-    ) -> Result<xidl_jsonrpc::stream::BoxStream<'a, serde_json::Value>, xidl_jsonrpc::Error> {
+    ) -> Result<
+        xidl_jsonrpc::stream::BoxStream<'a, CityJsonrpcStreamApiAlertsResult>,
+        xidl_jsonrpc::Error,
+    > {
         Ok(async_stream::try_stream! {
-            for i in 0..2{
-                yield serde_json::json!({ "message": format!("{district}:alert-{i}") });
+            for i in 0..2 {
+                yield CityJsonrpcStreamApiAlertsResult {
+                    message: format!("{district}:alert-{i}"),
+                };
             }
         }
         .boxed())

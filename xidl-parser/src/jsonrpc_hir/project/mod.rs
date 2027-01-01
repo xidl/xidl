@@ -193,16 +193,25 @@ fn project_op(
         .as_ref()
         .map(|value| value.0.as_slice())
         .unwrap_or(&[]);
+    let kind = stream_kind(&op.annotations)?.unwrap_or(JsonRpcMethodKind::Unary);
+    let resp_fields = response_fields(op, params);
+    let resp_kind = response_kind(op, params);
+    let stream_item = match (kind, resp_kind) {
+        (JsonRpcMethodKind::ServerStream, JsonRpcResponseKind::SingleReturn) => {
+            resp_fields.first().map(|field| field.ty.clone())
+        }
+        _ => None,
+    };
     Ok(JsonRpcMethod {
         source: JsonRpcMethodSource::Operation,
-        kind: stream_kind(&op.annotations)?.unwrap_or(JsonRpcMethodKind::Unary),
+        kind,
         name: op.ident.clone(),
         rpc_name: rpc_method_name(module_path, interface_name, &op.ident),
         annotations: op.annotations.clone(),
         request_fields: request_fields(params),
-        response_fields: response_fields(op, params),
-        response_kind: response_kind(op, params),
-        stream_item: None,
+        response_fields: resp_fields,
+        response_kind: resp_kind,
+        stream_item,
     })
 }
 

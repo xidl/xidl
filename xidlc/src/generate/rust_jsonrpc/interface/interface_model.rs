@@ -31,12 +31,13 @@ pub(super) struct MethodContext {
     pub(super) response_struct: String,
     pub(super) response_fields: Vec<OutputField>,
     pub(super) response_single_field: String,
+    pub(super) emit_response_struct: bool,
     pub(super) stream_item_ty: String,
 }
 
 #[derive(Serialize)]
 pub(super) struct WatchMethodContext {
-    pub(super) getter_name: String,
+    pub(super) watch_name: String,
     pub(super) item_ty: String,
     pub(super) stream_rpc_name: String,
 }

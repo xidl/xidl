@@ -13,6 +13,7 @@ openrpc_attribute.json
   "methods": [
     {
       "name": "book.Shelf.get_attribute_count",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -32,6 +33,7 @@ openrpc_attribute.json
     },
     {
       "name": "book.Shelf.get_attribute_title",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -50,6 +52,7 @@ openrpc_attribute.json
     },
     {
       "name": "book.Shelf.set_attribute_count",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "count",

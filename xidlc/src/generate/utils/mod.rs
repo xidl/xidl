@@ -12,6 +12,7 @@ pub mod filter;
     feature = "gen-typescript-rest",
     feature = "gen-go",
     feature = "gen-openapi",
+    feature = "gen-openrpc",
     feature = "gen-mcp"
 ))]
 pub mod scope;

@@ -20,8 +20,8 @@ impl SmartCityRpcApi for SmartCityRpcService {
         &self,
         rider_id: String,
         zone_id: String,
-    ) -> Result<SmartCityRpcApiquoteTripResult, xidl_jsonrpc::Error> {
-        Ok(SmartCityRpcApiquoteTripResult {
+    ) -> Result<SmartCityRpcApiQuoteTripResult, xidl_jsonrpc::Error> {
+        Ok(SmartCityRpcApiQuoteTripResult {
             r#return: format!("quote-{rider_id}-{zone_id}"),
             amount_cents: 1880,
             currency: "CNY".to_string(),
@@ -33,9 +33,9 @@ impl SmartCityRpcApi for SmartCityRpcService {
         rider_id: String,
         amount_cents: i32,
         currency: String,
-    ) -> Result<SmartCityRpcApicreateInvoiceResult, xidl_jsonrpc::Error> {
+    ) -> Result<SmartCityRpcApiCreateInvoiceResult, xidl_jsonrpc::Error> {
         let invoice_id = format!("inv-{rider_id}-{amount_cents}");
-        Ok(SmartCityRpcApicreateInvoiceResult {
+        Ok(SmartCityRpcApiCreateInvoiceResult {
             r#return: "created".to_string(),
             invoice_id: invoice_id.clone(),
             payment_url: format!("https://pay.example.com/{invoice_id}?ccy={currency}"),
@@ -53,8 +53,8 @@ impl SmartCityRpcApi for SmartCityRpcService {
     async fn rotate_session(
         &self,
         session_token: String,
-    ) -> Result<SmartCityRpcApirotateSessionResult, xidl_jsonrpc::Error> {
-        Ok(SmartCityRpcApirotateSessionResult {
+    ) -> Result<SmartCityRpcApiRotateSessionResult, xidl_jsonrpc::Error> {
+        Ok(SmartCityRpcApiRotateSessionResult {
             session_token: format!("{session_token}-next"),
             expires_at_epoch_sec: 1_710_000_000,
         })
@@ -64,8 +64,8 @@ impl SmartCityRpcApi for SmartCityRpcService {
         &self,
         vehicle_id: String,
         pickup_stop: String,
-    ) -> Result<SmartCityRpcApidispatchResult, xidl_jsonrpc::Error> {
-        Ok(SmartCityRpcApidispatchResult {
+    ) -> Result<SmartCityRpcApiDispatchResult, xidl_jsonrpc::Error> {
+        Ok(SmartCityRpcApiDispatchResult {
             r#return: 12,
             job_id: format!("job-{vehicle_id}-{pickup_stop}"),
         })
@@ -83,8 +83,8 @@ impl SmartCityRpcApi for SmartCityRpcService {
     async fn summarize(
         &self,
         _day: String,
-    ) -> Result<SmartCityRpcApisummarizeResult, xidl_jsonrpc::Error> {
-        Ok(SmartCityRpcApisummarizeResult {
+    ) -> Result<SmartCityRpcApiSummarizeResult, xidl_jsonrpc::Error> {
+        Ok(SmartCityRpcApiSummarizeResult {
             trip_count: 42,
             gross_revenue_cents: 123_456,
         })
