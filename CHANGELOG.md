@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.119.3](https://github.com/xidl/xidl/compare/v0.119.2...v0.119.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **jsonrpc:** harden ipc security, shutdown draining, timeouts, and fault isolation ([ca832d7](https://github.com/xidl/xidl/commit/ca832d79e98d2e59409c2e473956b464a3a7b3ca))
+* **jsonrpc:** harden ipc transport, add windows named pipes, and support custom frame limits ([e557a8a](https://github.com/xidl/xidl/commit/e557a8a3ef0401ce3b4630f57d76cbc47e016533))
+* **xidlc:** harden rust-jsonrpc streaming, client framing, PascalCase naming, and openrpc refs ([d22a442](https://github.com/xidl/xidl/commit/d22a442c5492a474082699d32d1eddf4fb551145))
+
 ## [0.119.2](https://github.com/xidl/xidl/compare/v0.119.1...v0.119.2) (2026-12-31)
 
 
