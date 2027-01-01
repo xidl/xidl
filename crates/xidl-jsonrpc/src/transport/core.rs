@@ -10,8 +10,7 @@ pub(crate) fn loopback_peer_addr() -> SocketAddr {
 }
 
 #[cfg(any(
-    windows,
-    not(unix),
+    not(any(unix, windows)),
     not(feature = "transport-ipc"),
     not(feature = "transport-tcp"),
     not(feature = "transport-quic"),

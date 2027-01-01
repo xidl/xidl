@@ -31,7 +31,7 @@ impl ClientStreamWriter<Value, Value> {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        Self::open_with_codec(io, method, Codec::Json).await
+        Self::open_with_codec(io, method, Codec::json()).await
     }
 
     /// Opens a client-streaming call using length-prefixed MessagePack framing.
@@ -40,10 +40,14 @@ impl ClientStreamWriter<Value, Value> {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        Self::open_with_codec(io, method, Codec::Msgpack).await
+        Self::open_with_codec(io, method, Codec::msgpack()).await
     }
 
-    async fn open_with_codec<S>(mut io: S, method: &str, codec: Codec) -> Result<Self, Error>
+    pub(super) async fn open_with_codec<S>(
+        mut io: S,
+        method: &str,
+        codec: Codec,
+    ) -> Result<Self, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {

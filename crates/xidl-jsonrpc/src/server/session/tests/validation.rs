@@ -45,7 +45,7 @@ async fn run_rejects_batches_exceeding_max_batch_size() {
     let mut session = super::super::ServerSession::with_limits(
         server,
         SessionHandler,
-        crate::codec::Codec::Json,
+        crate::codec::Codec::json(),
         limits,
     );
     let task = tokio::spawn(async move { session.run().await.unwrap() });

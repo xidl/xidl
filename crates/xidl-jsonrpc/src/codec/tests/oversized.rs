@@ -1,4 +1,4 @@
-use super::super::Codec;
+use super::super::{Codec, DEFAULT_MAX_FRAME_LEN};
 use serde_json::json;
 use tokio::io::{AsyncWriteExt, BufReader};
 
@@ -7,7 +7,7 @@ async fn json_codec_drains_multi_chunk_oversized_line_without_smuggling() {
     let (mut writer, reader) = tokio::io::duplex(64 * 1024);
     let smuggled = format!(
         "{}{{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"smuggled\"}}\n",
-        " ".repeat(super::super::MAX_FRAME_LEN + 24 * 1024)
+        " ".repeat(DEFAULT_MAX_FRAME_LEN + 24 * 1024)
     );
     let writer_task = tokio::spawn(async move {
         writer.write_all(smuggled.as_bytes()).await.unwrap();
@@ -16,7 +16,7 @@ async fn json_codec_drains_multi_chunk_oversized_line_without_smuggling() {
     });
 
     let mut reader = BufReader::new(reader);
-    let err = Codec::Json
+    let err = Codec::json()
         .read_framed::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("multi-chunk oversized frame must be rejected");
@@ -25,10 +25,10 @@ async fn json_codec_drains_multi_chunk_oversized_line_without_smuggling() {
         super::super::FrameReadError::Recoverable(crate::Error::FrameTooLarge {
             max,
             framing: "json"
-        }) if max == super::super::MAX_FRAME_LEN
+        }) if max == DEFAULT_MAX_FRAME_LEN
     ));
 
-    let next = Codec::Json
+    let next = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
@@ -40,7 +40,7 @@ async fn json_codec_drains_multi_chunk_oversized_line_without_smuggling() {
 #[tokio::test]
 async fn json_codec_marks_over_drain_budget_line_as_fatal() {
     let (mut writer, reader) = tokio::io::duplex(64 * 1024);
-    let total = super::super::MAX_FRAME_LEN + super::super::MAX_DRAIN_LEN + 1024;
+    let total = DEFAULT_MAX_FRAME_LEN * 2 + 1024;
     let writer_task = tokio::spawn(async move {
         let chunk = vec![b'x'; 16 * 1024];
         let mut remaining = total;
@@ -55,7 +55,7 @@ async fn json_codec_marks_over_drain_budget_line_as_fatal() {
     });
 
     let mut reader = BufReader::new(reader);
-    let err = Codec::Json
+    let err = Codec::json()
         .read_framed::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("frame exceeding drain budget must fail fatally");
@@ -64,7 +64,7 @@ async fn json_codec_marks_over_drain_budget_line_as_fatal() {
         super::super::FrameReadError::Fatal(crate::Error::FrameTooLarge {
             max,
             framing: "json"
-        }) if max == super::super::MAX_FRAME_LEN
+        }) if max == DEFAULT_MAX_FRAME_LEN
     ));
     drop(reader);
     writer_task.await.unwrap();
@@ -72,8 +72,8 @@ async fn json_codec_marks_over_drain_budget_line_as_fatal() {
 
 #[test]
 fn json_codec_rejects_oversized_outbound_frame() {
-    let oversized = "x".repeat(super::super::MAX_FRAME_LEN + 1);
-    let err = Codec::Json
+    let oversized = "x".repeat(DEFAULT_MAX_FRAME_LEN + 1);
+    let err = Codec::json()
         .encode(&oversized)
         .expect_err("oversized json encode must fail");
     assert!(matches!(
@@ -81,15 +81,15 @@ fn json_codec_rejects_oversized_outbound_frame() {
         crate::Error::FrameTooLarge {
             max,
             framing: "json"
-        } if max == super::super::MAX_FRAME_LEN
+        } if max == DEFAULT_MAX_FRAME_LEN
     ));
 }
 
 #[cfg(feature = "msgpack")]
 #[test]
 fn msgpack_codec_rejects_oversized_outbound_frame() {
-    let oversized = "x".repeat(super::super::MAX_FRAME_LEN + 1);
-    let err = Codec::Msgpack
+    let oversized = "x".repeat(DEFAULT_MAX_FRAME_LEN + 1);
+    let err = Codec::msgpack()
         .encode(&oversized)
         .expect_err("oversized msgpack encode must fail");
     assert!(matches!(
@@ -97,7 +97,7 @@ fn msgpack_codec_rejects_oversized_outbound_frame() {
         crate::Error::FrameTooLarge {
             max,
             framing: "msgpack"
-        } if max == super::super::MAX_FRAME_LEN
+        } if max == DEFAULT_MAX_FRAME_LEN
     ));
 }
 
@@ -109,7 +109,7 @@ async fn msgpack_codec_fails_fatally_on_huge_length_prefix_without_draining() {
     let mut reader = BufReader::new(reader);
     let err = tokio::time::timeout(
         std::time::Duration::from_secs(1),
-        Codec::Msgpack.read_framed::<_, serde_json::Value>(&mut reader),
+        Codec::msgpack().read_framed::<_, serde_json::Value>(&mut reader),
     )
     .await
     .expect("huge msgpack prefix must fail immediately without waiting for 4GiB")
@@ -119,7 +119,55 @@ async fn msgpack_codec_fails_fatally_on_huge_length_prefix_without_draining() {
         super::super::FrameReadError::Fatal(crate::Error::FrameTooLarge {
             max,
             framing: "msgpack"
-        }) if max == super::super::MAX_FRAME_LEN
+        }) if max == DEFAULT_MAX_FRAME_LEN
     ));
     drop(writer);
+}
+
+#[tokio::test]
+async fn codec_respects_custom_max_frame_len_and_clamps_zero() {
+    let clamped = Codec::json().with_max_frame_len(0);
+    assert_eq!(clamped.max_frame_len(), 1);
+
+    let small_json = Codec::json().with_max_frame_len(32);
+    let err = small_json
+        .encode(&json!({"payload": "x".repeat(40)}))
+        .expect_err("payload above custom json limit must fail");
+    assert!(matches!(
+        err,
+        crate::Error::FrameTooLarge {
+            max: 32,
+            framing: "json"
+        }
+    ));
+
+    let large_limit = DEFAULT_MAX_FRAME_LEN + 64 * 1024;
+    let large_json = Codec::json().with_max_frame_len(large_limit);
+    let large_value = json!({"blob": "a".repeat(DEFAULT_MAX_FRAME_LEN + 1024)});
+    let (mut writer, reader) = tokio::io::duplex(64 * 1024);
+    let expected = large_value.clone();
+    let task = tokio::spawn(async move {
+        large_json.write(&mut writer, &large_value).await.unwrap();
+        writer.shutdown().await.unwrap();
+    });
+    let mut reader = BufReader::new(reader);
+    let decoded: serde_json::Value = large_json.read(&mut reader).await.unwrap().unwrap();
+    assert_eq!(decoded, expected);
+    task.await.unwrap();
+
+    #[cfg(feature = "msgpack")]
+    {
+        let small_mp = Codec::json().with_max_frame_len(32).with_msgpack();
+        assert_eq!(small_mp.max_frame_len(), 32);
+        let err = small_mp
+            .encode(&json!({"payload": "x".repeat(40)}))
+            .expect_err("payload above custom msgpack limit must fail");
+        assert!(matches!(
+            err,
+            crate::Error::FrameTooLarge {
+                max: 32,
+                framing: "msgpack"
+            }
+        ));
+    }
 }

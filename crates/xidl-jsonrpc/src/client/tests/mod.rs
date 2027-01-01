@@ -7,6 +7,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 mod call;
 mod concurrent;
+mod frame_limit;
 
 /// A transport whose writes succeed until `fail_writes` is set, then fail
 /// with `BrokenPipe`. Reads always park, so the client's reader task never

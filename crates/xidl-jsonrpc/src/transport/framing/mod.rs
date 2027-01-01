@@ -4,6 +4,9 @@ mod test;
 #[cfg(feature = "tokio")]
 use super::{BoundListener, Stream};
 
+/// Default maximum accepted wire-frame payload, in bytes.
+pub(crate) const DEFAULT_MAX_FRAME_LEN: usize = 4 * 1024 * 1024;
+
 /// Payload representation used by message-oriented transports.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrameKind {
@@ -17,6 +20,7 @@ pub enum FrameKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TransportOptions {
     frame_kind: FrameKind,
+    max_frame_len: usize,
 }
 
 impl Default for TransportOptions {
@@ -30,6 +34,7 @@ impl TransportOptions {
     pub const fn new() -> Self {
         Self {
             frame_kind: FrameKind::Text,
+            max_frame_len: DEFAULT_MAX_FRAME_LEN,
         }
     }
 
@@ -39,9 +44,20 @@ impl TransportOptions {
         self
     }
 
+    /// Sets the maximum wire-frame payload size, in bytes, for message-oriented transports.
+    pub const fn with_max_frame_len(mut self, max_frame_len: usize) -> Self {
+        self.max_frame_len = if max_frame_len == 0 { 1 } else { max_frame_len };
+        self
+    }
+
     /// Returns the configured payload framing mode.
     pub const fn frame_kind(self) -> FrameKind {
         self.frame_kind
+    }
+
+    /// Returns the configured maximum wire-frame payload size, in bytes.
+    pub const fn max_frame_len(self) -> usize {
+        self.max_frame_len
     }
 
     /// Binds a listener for `endpoint` using these transport options.
@@ -67,6 +83,6 @@ impl TransportOptions {
         self,
         endpoint: &str,
     ) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
-        super::websocket::WebSocketConnector::connect(endpoint, self.frame_kind).await
+        super::websocket::WebSocketConnector::connect(endpoint, self).await
     }
 }

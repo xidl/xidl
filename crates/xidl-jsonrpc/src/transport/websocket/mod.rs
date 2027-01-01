@@ -9,8 +9,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use super::tls_config::{TransportUrl, build_client_config, build_server_acceptor, io_other};
-use super::{AcceptError, FrameKind, Listener, Stream};
-use crate::codec::MAX_FRAME_LEN;
+use super::{AcceptError, FrameKind, Listener, Stream, TransportOptions};
 
 pub use io::WebSocketIo;
 
@@ -20,7 +19,7 @@ type AcceptItem = std::io::Result<(DynStream, SocketAddr)>;
 const ACCEPT_CHANNEL_CAPACITY: usize = 128;
 const MAX_CONCURRENT_HANDSHAKES: usize = 128;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Small headroom over [`MAX_FRAME_LEN`] for framing delimiters or 4-byte length prefixes.
+/// Small headroom over max frame length for framing delimiters or 4-byte length prefixes.
 const WEBSOCKET_FRAME_HEADROOM: usize = 16;
 
 #[derive(Clone)]
@@ -31,7 +30,7 @@ enum ServerTls {
 
 struct AcceptLoopConfig {
     tls: ServerTls,
-    frame_kind: FrameKind,
+    options: TransportOptions,
 }
 
 /// WebSocket transport listener backed by a background accept loop.
@@ -52,6 +51,17 @@ impl WebSocketListener {
         endpoint: &str,
         frame_kind: FrameKind,
     ) -> std::io::Result<Self> {
+        Self::bind_with_options(
+            endpoint,
+            TransportOptions::new().with_frame_kind(frame_kind),
+        )
+        .await
+    }
+
+    pub(crate) async fn bind_with_options(
+        endpoint: &str,
+        options: TransportOptions,
+    ) -> std::io::Result<Self> {
         let url = TransportUrl::parse(endpoint, &["ws", "wss"])?;
         let tls = if url.scheme() == "wss" {
             let cert = url.required_param("cert", "XIDL_WSS_CERT")?;
@@ -63,7 +73,7 @@ impl WebSocketListener {
         let listener = tokio::net::TcpListener::bind(url.bind_addr()?).await?;
         let resolved_endpoint = url.resolved_endpoint(listener.local_addr()?);
         let (tx, rx) = mpsc::channel(ACCEPT_CHANNEL_CAPACITY);
-        let config = AcceptLoopConfig { tls, frame_kind };
+        let config = AcceptLoopConfig { tls, options };
         let accept_task = tokio::spawn(Self::run_accept_loop(listener, config, tx));
         Ok(Self {
             endpoint: resolved_endpoint,
@@ -72,8 +82,8 @@ impl WebSocketListener {
         })
     }
 
-    pub(super) fn websocket_config() -> WebSocketConfig {
-        let limit = MAX_FRAME_LEN + WEBSOCKET_FRAME_HEADROOM;
+    pub(super) fn websocket_config(max_frame_len: usize) -> WebSocketConfig {
+        let limit = max_frame_len.saturating_add(WEBSOCKET_FRAME_HEADROOM);
         WebSocketConfig::default()
             .max_message_size(Some(limit))
             .max_frame_size(Some(limit))
@@ -92,11 +102,11 @@ impl WebSocketListener {
                         Ok((tcp, peer)) => {
                             let tx = tx.clone();
                             let tls = config.tls.clone();
-                            let frame_kind = config.frame_kind;
+                            let options = config.options;
                             handshakes.spawn(async move {
                                 if let Ok(Some(stream)) = tokio::time::timeout(
                                     HANDSHAKE_TIMEOUT,
-                                    Self::upgrade_connection(tcp, tls, frame_kind),
+                                    Self::upgrade_connection(tcp, tls, options),
                                 )
                                 .await
                                 {
@@ -120,9 +130,10 @@ impl WebSocketListener {
     async fn upgrade_connection(
         tcp: tokio::net::TcpStream,
         tls: ServerTls,
-        frame_kind: FrameKind,
+        options: TransportOptions,
     ) -> Option<DynStream> {
-        let config = Some(Self::websocket_config());
+        let config = Some(Self::websocket_config(options.max_frame_len()));
+        let frame_kind = options.frame_kind();
         match tls {
             ServerTls::Disabled => {
                 let ws = tokio_tungstenite::accept_async_with_config(tcp, config)
@@ -169,7 +180,7 @@ pub(crate) struct WebSocketConnector;
 impl WebSocketConnector {
     pub(crate) async fn connect(
         endpoint: &str,
-        frame_kind: FrameKind,
+        options: TransportOptions,
     ) -> std::io::Result<DynStream> {
         let endpoint = TransportUrl::parse(endpoint, &["ws", "wss"])?;
         let connector = if endpoint.scheme() == "wss" {
@@ -186,17 +197,20 @@ impl WebSocketConnector {
         let sanitized_url = endpoint.sanitized_ws_url();
         let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(
             sanitized_url,
-            Some(WebSocketListener::websocket_config()),
+            Some(WebSocketListener::websocket_config(options.max_frame_len())),
             false,
             connector,
         )
         .await
         .map_err(io_other)?;
-        Ok(Box::new(WebSocketIo::with_frame_kind(ws, frame_kind)))
+        Ok(Box::new(WebSocketIo::with_frame_kind(
+            ws,
+            options.frame_kind(),
+        )))
     }
 }
 
 /// Connects to a WebSocket endpoint using UTF-8 text framing.
 pub async fn connect_websocket(endpoint: &str) -> std::io::Result<DynStream> {
-    WebSocketConnector::connect(endpoint, FrameKind::Text).await
+    WebSocketConnector::connect(endpoint, TransportOptions::new()).await
 }

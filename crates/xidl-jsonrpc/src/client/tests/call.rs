@@ -269,3 +269,45 @@ async fn client_notify_writes_notification_frame() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn client_with_max_frame_len_enforces_custom_limit() {
+    let (client_side, _server_side) = duplex(512);
+    let mut client = Client::new(client_side).with_max_frame_len(64);
+    let err = client
+        .call::<_, serde_json::Value>("echo", json!("x".repeat(80)))
+        .await
+        .expect_err("outbound request exceeding custom limit must fail");
+    assert!(matches!(
+        err,
+        Error::FrameTooLarge {
+            max: 64,
+            framing: "json"
+        }
+    ));
+
+    let (client_side, server_side) = duplex(512);
+    let (mut server_read, mut server_write) = tokio::io::split(server_side);
+    let server = tokio::spawn(async move {
+        let mut buf = [0_u8; 256];
+        let _ = server_read.read(&mut buf).await.unwrap();
+        let oversized = format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"{}\"}}\n",
+            "y".repeat(80)
+        );
+        server_write.write_all(oversized.as_bytes()).await.unwrap();
+    });
+    let mut client = Client::new(client_side).with_max_frame_len(64);
+    let err = client
+        .call::<_, serde_json::Value>("echo", json!("ok"))
+        .await
+        .expect_err("inbound response exceeding custom limit must fail");
+    assert!(matches!(
+        err,
+        Error::FrameTooLarge {
+            max: 64,
+            framing: "json"
+        }
+    ));
+    server.await.unwrap();
+}

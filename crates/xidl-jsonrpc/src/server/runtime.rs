@@ -53,7 +53,7 @@ impl Server {
             listener: None,
             endpoint: None,
             services: Vec::new(),
-            codec: Codec::Json,
+            codec: Codec::json(),
             max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             max_in_flight_per_connection: DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
             max_connections: DEFAULT_MAX_CONNECTIONS,
@@ -184,6 +184,12 @@ impl ServerBuilder {
         self
     }
 
+    /// Sets the maximum wire-frame payload size, in bytes, accepted and emitted by the server.
+    pub fn with_max_frame_len(mut self, max_frame_len: usize) -> Self {
+        self.codec = self.codec.with_max_frame_len(max_frame_len);
+        self
+    }
+
     /// Registers a callback invoked when a connection session terminates with an error.
     pub fn with_session_error_handler<F>(mut self, on_error: F) -> Self
     where
@@ -204,7 +210,7 @@ impl ServerBuilder {
     /// Serves requests using length-prefixed MessagePack framing.
     #[cfg(feature = "msgpack")]
     pub fn with_msgpack(mut self) -> Self {
-        self.codec = Codec::Msgpack;
+        self.codec = self.codec.with_msgpack();
         self
     }
 
@@ -219,7 +225,9 @@ impl ServerBuilder {
                 listener,
             }
         } else if let Some(endpoint) = self.endpoint {
-            let options = TransportOptions::new().with_frame_kind(self.codec.frame_kind());
+            let options = TransportOptions::new()
+                .with_frame_kind(self.codec.frame_kind())
+                .with_max_frame_len(self.codec.max_frame_len());
             let (listener, endpoint) = options.bind(&endpoint).await?.into_parts();
             ServerBinding {
                 listener,

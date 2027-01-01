@@ -169,7 +169,7 @@ async fn open_server_stream_client_reads_streamed_values() {
 #[tokio::test]
 async fn value_reader_reads_until_eof() {
     let (mut writer, reader) = tokio::io::duplex(256);
-    let mut reader = super::value_reader(reader, super::Codec::Json);
+    let mut reader = super::value_reader(reader, super::Codec::json());
     writer.write_all(b"{\"a\":1}\n{\"b\":2}\n").await.unwrap();
     writer.shutdown().await.unwrap();
     assert_eq!(reader.read().await.unwrap().unwrap(), json!({"a": 1}));
@@ -312,7 +312,7 @@ async fn open_server_stream_client_msgpack_reads_streamed_values() {
 #[tokio::test]
 async fn msgpack_value_reader_reads_until_eof() {
     let (mut writer, reader) = tokio::io::duplex(256);
-    let mut reader = super::value_reader(reader, super::Codec::Msgpack);
+    let mut reader = super::value_reader(reader, super::Codec::msgpack());
     let a = rmp_serde::to_vec(&json!({"a": 1})).unwrap();
     writer
         .write_all(&(a.len() as u32).to_be_bytes())
@@ -369,7 +369,7 @@ async fn open_bidi_client_reports_request_write_failure() {
 #[tokio::test]
 async fn value_reader_propagates_decode_errors() {
     let (mut writer, reader) = tokio::io::duplex(256);
-    let mut reader = super::value_reader(reader, super::Codec::Json);
+    let mut reader = super::value_reader(reader, super::Codec::json());
     writer.write_all(b"not-json\n").await.unwrap();
     writer.shutdown().await.unwrap();
     let item = reader

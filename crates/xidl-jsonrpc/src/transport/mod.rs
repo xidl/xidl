@@ -7,7 +7,7 @@ mod framing;
 mod inproc;
 #[cfg(feature = "tokio")]
 mod io;
-#[cfg(all(feature = "transport-ipc", unix))]
+#[cfg(all(feature = "transport-ipc", any(unix, windows)))]
 mod ipc;
 #[cfg(feature = "transport-quic")]
 mod quic;
@@ -45,8 +45,7 @@ pub(crate) use core::loopback_peer_addr;
 #[cfg(all(
     feature = "tokio",
     any(
-        windows,
-        not(unix),
+        not(any(unix, windows)),
         not(feature = "transport-ipc"),
         not(feature = "transport-tcp"),
         not(feature = "transport-quic"),
@@ -57,12 +56,14 @@ pub(crate) use core::loopback_peer_addr;
 pub(crate) use core::unsupported;
 #[cfg(feature = "tokio")]
 pub use core::{BoundListener, Listener, Stream};
+#[cfg(feature = "tokio")]
+pub(crate) use framing::DEFAULT_MAX_FRAME_LEN;
 pub use framing::{FrameKind, TransportOptions};
 #[cfg(feature = "tokio")]
 pub use inproc::{InprocListener, connect_inproc};
 #[cfg(feature = "tokio")]
 pub use io::IoListener;
-#[cfg(all(feature = "transport-ipc", unix))]
+#[cfg(all(feature = "transport-ipc", any(unix, windows)))]
 pub use ipc::{IpcListener, connect_ipc};
 #[cfg(feature = "transport-quic")]
 pub use quic::{QuicListener, connect_quic};

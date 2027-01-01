@@ -1,7 +1,10 @@
 mod client_stream;
 mod error_frame;
+mod options;
 #[cfg(test)]
 mod tests;
+
+pub use options::StreamOptions;
 
 use crate::codec::Codec;
 use crate::{Error, JSONRPC_VERSION, RpcRequest, RpcResponse};
@@ -191,7 +194,7 @@ pub fn open_bidi_server<S>(io: S) -> ReaderWriter<Value, Value>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    open_bidi_server_with(io, Codec::Json)
+    open_bidi_server_with(io, Codec::json())
 }
 
 /// Opens a server-side bidirectional stream using length-prefixed MessagePack framing.
@@ -200,7 +203,7 @@ pub fn open_bidi_server_msgpack<S>(io: S) -> ReaderWriter<Value, Value>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    open_bidi_server_with(io, Codec::Msgpack)
+    open_bidi_server_with(io, Codec::msgpack())
 }
 
 pub(crate) fn open_bidi_server_with<S>(io: S, codec: Codec) -> ReaderWriter<Value, Value>
@@ -215,7 +218,7 @@ pub async fn open_bidi_client<S>(io: S, method: &str) -> Result<ReaderWriter<Val
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    open_bidi_client_with(io, method, Codec::Json).await
+    open_bidi_client_with(io, method, Codec::json()).await
 }
 
 /// Opens a client-side bidirectional stream using length-prefixed MessagePack framing.
@@ -227,10 +230,10 @@ pub async fn open_bidi_client_msgpack<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    open_bidi_client_with(io, method, Codec::Msgpack).await
+    open_bidi_client_with(io, method, Codec::msgpack()).await
 }
 
-async fn open_bidi_client_with<S>(
+pub(super) async fn open_bidi_client_with<S>(
     mut io: S,
     method: &str,
     codec: Codec,
@@ -256,7 +259,7 @@ pub async fn open_server_stream_client<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    open_server_stream_client_with(io, method, params, Codec::Json).await
+    open_server_stream_client_with(io, method, params, Codec::json()).await
 }
 
 /// Opens a client-side server stream using length-prefixed MessagePack framing.
@@ -269,10 +272,10 @@ pub async fn open_server_stream_client_msgpack<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    open_server_stream_client_with(io, method, params, Codec::Msgpack).await
+    open_server_stream_client_with(io, method, params, Codec::msgpack()).await
 }
 
-async fn open_server_stream_client_with<S>(
+pub(super) async fn open_server_stream_client_with<S>(
     mut io: S,
     method: &str,
     params: Value,

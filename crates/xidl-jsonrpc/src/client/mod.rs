@@ -30,13 +30,19 @@ where
 {
     /// Creates a client using newline-delimited JSON framing.
     pub fn new(stream: S) -> Self {
-        Self::with_codec(stream, Codec::Json)
+        Self::with_codec(stream, Codec::json())
     }
 
     /// Creates a client using length-prefixed MessagePack framing.
     #[cfg(feature = "msgpack")]
     pub fn new_msgpack(stream: S) -> Self {
-        Self::with_codec(stream, Codec::Msgpack)
+        Self::with_codec(stream, Codec::msgpack())
+    }
+
+    /// Sets the maximum wire-frame payload size, in bytes, accepted and emitted by this client.
+    pub fn with_max_frame_len(mut self, max_frame_len: usize) -> Self {
+        self.codec = self.codec.with_max_frame_len(max_frame_len);
+        self
     }
 
     fn with_codec(stream: S, codec: Codec) -> Self {
@@ -142,6 +148,42 @@ where
     }
 }
 
+/// Builder for configuring a [`ConcurrentClient`] before starting its read loop.
+pub struct ConcurrentClientBuilder<S> {
+    stream: S,
+    codec: Codec,
+    request_timeout: Duration,
+}
+
+impl<S> ConcurrentClientBuilder<S>
+where
+    S: Stream + Unpin + Send + 'static,
+{
+    /// Sets the per-request timeout applied to calls on this client.
+    pub fn with_timeout(mut self, request_timeout: Duration) -> Self {
+        self.request_timeout = request_timeout;
+        self
+    }
+
+    /// Sets the maximum wire-frame payload size, in bytes, accepted and emitted by this client.
+    pub fn with_max_frame_len(mut self, max_frame_len: usize) -> Self {
+        self.codec = self.codec.with_max_frame_len(max_frame_len);
+        self
+    }
+
+    /// Selects length-prefixed MessagePack framing while preserving the frame limit.
+    #[cfg(feature = "msgpack")]
+    pub fn with_msgpack(mut self) -> Self {
+        self.codec = self.codec.with_msgpack();
+        self
+    }
+
+    /// Builds the configured concurrent client and starts its response dispatcher.
+    pub fn build(self) -> ConcurrentClient<S> {
+        ConcurrentClient::with_codec(self.stream, self.codec, self.request_timeout)
+    }
+}
+
 /// A concurrent client for an owned stream.
 ///
 /// Unlike [`Client`], this type dispatches responses in a background task, so
@@ -155,26 +197,45 @@ impl<S> ConcurrentClient<S>
 where
     S: Stream + Unpin + Send + 'static,
 {
+    /// Creates a builder for configuring timeout, framing, and frame limits.
+    pub fn builder(stream: S) -> ConcurrentClientBuilder<S> {
+        ConcurrentClientBuilder {
+            stream,
+            codec: Codec::json(),
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
+        }
+    }
+
     /// Creates a concurrent JSON client with the default 30-second request timeout.
     pub fn new(stream: S) -> Self {
-        Self::with_codec(stream, Codec::Json, DEFAULT_REQUEST_TIMEOUT)
+        Self::builder(stream).build()
     }
 
     /// Creates a concurrent JSON client with a custom per-request timeout.
     pub fn with_timeout(stream: S, request_timeout: Duration) -> Self {
-        Self::with_codec(stream, Codec::Json, request_timeout)
+        Self::builder(stream).with_timeout(request_timeout).build()
+    }
+
+    /// Creates a concurrent JSON client with a custom maximum wire-frame payload length.
+    pub fn with_max_frame_len(stream: S, max_frame_len: usize) -> Self {
+        Self::builder(stream)
+            .with_max_frame_len(max_frame_len)
+            .build()
     }
 
     /// Creates a concurrent MessagePack client with the default 30-second request timeout.
     #[cfg(feature = "msgpack")]
     pub fn new_msgpack(stream: S) -> Self {
-        Self::with_codec(stream, Codec::Msgpack, DEFAULT_REQUEST_TIMEOUT)
+        Self::builder(stream).with_msgpack().build()
     }
 
     /// Creates a concurrent MessagePack client with a custom per-request timeout.
     #[cfg(feature = "msgpack")]
     pub fn with_timeout_msgpack(stream: S, request_timeout: Duration) -> Self {
-        Self::with_codec(stream, Codec::Msgpack, request_timeout)
+        Self::builder(stream)
+            .with_msgpack()
+            .with_timeout(request_timeout)
+            .build()
     }
 
     fn with_codec(stream: S, codec: Codec, request_timeout: Duration) -> Self {

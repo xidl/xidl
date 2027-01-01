@@ -125,3 +125,42 @@ async fn multi_chunk_oversized_json_line_does_not_smuggle_tail_request() {
     );
     assert_eq!(second["result"], json!("clean"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_max_frame_len_allows_large_frames_and_rejects_over_limit() {
+    let custom_limit = 5 * 1024 * 1024;
+    let uri = format!("inproc://{}", random_endpoint("custom-max-frame"));
+    let serve_uri = uri.clone();
+    let server = tokio::spawn(async move {
+        Server::builder()
+            .with_service(EchoHandler)
+            .with_max_frame_len(custom_limit)
+            .serve_on(&serve_uri)
+            .await
+    });
+
+    let stream = connect_with_retry(&uri).await.expect("connect inproc");
+    let mut client = xidl_jsonrpc::Client::new(stream).with_max_frame_len(custom_limit);
+    let big = "b".repeat(4 * 1024 * 1024 + 8192);
+    let echoed: String = client
+        .call("echo", json!(big))
+        .await
+        .expect("payload above default 4MiB must round-trip under custom 5MiB limit");
+    assert_eq!(echoed.len(), 4 * 1024 * 1024 + 8192);
+
+    let err = client
+        .call::<_, String>("echo", json!("c".repeat(custom_limit + 128)))
+        .await
+        .expect_err("payload above custom 5MiB limit must fail");
+    assert!(matches!(
+        err,
+        Error::FrameTooLarge {
+            max,
+            framing: "json"
+        } if max == custom_limit
+    ));
+
+    drop(client);
+    server.abort();
+    let _ = server.await;
+}

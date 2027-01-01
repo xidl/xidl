@@ -129,23 +129,25 @@ async fn serve_on_ipc_uri() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(all(feature = "transport-ipc", windows))]
-async fn ipc_uri_is_unsupported() {
-    let endpoint = "ipc://xidl-jsonrpc-unsupported";
-    let err = xidl_jsonrpc::Server::builder()
+async fn serve_on_ipc_uri() {
+    let endpoint = format!("ipc://{}", random_endpoint("serve-on-ipc"));
+    let server = xidl_jsonrpc::Server::builder()
         .with_service(EchoHandler)
-        .serve_on(endpoint)
+        .build_on(&endpoint)
         .await
-        .expect_err("ipc should be unsupported");
-    assert!(
-        err.to_string()
-            .contains("ipc transport is unsupported on windows")
-    );
+        .expect("build windows ipc server");
+    let connect_uri = server.endpoint().expect("ipc endpoint").to_string();
+    assert!(connect_uri.starts_with(r"ipc://\\.\pipe\"));
+    let task = tokio::spawn(async move { server.serve().await });
 
-    let err = match xidl_jsonrpc::connect(endpoint).await {
-        Ok(_) => panic!("ipc connect should be unsupported"),
-        Err(err) => err,
-    };
-    assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
+    let stream = xidl_jsonrpc::connect(&connect_uri)
+        .await
+        .expect("connect windows ipc");
+    let result = call_echo_over_stream(stream).await.expect("rpc call");
+    assert_eq!(result, "ok");
+
+    task.abort();
+    let _ = task.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
