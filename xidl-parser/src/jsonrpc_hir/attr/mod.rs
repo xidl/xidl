@@ -124,8 +124,9 @@ impl AttributeProjection<'_, '_> {
                 methods.push(self.stream_source(&watch, shape));
                 watch_methods.push(JsonRpcWatchMethod {
                     getter_name: getter,
-                    item_ty: shape.ty.clone(),
                     stream_rpc_name: rpc_method_name(self.module_path, self.interface_name, &watch),
+                    watch_name: watch,
+                    item_ty: shape.ty.clone(),
                 });
             }
         }
@@ -155,8 +156,9 @@ impl AttributeProjection<'_, '_> {
                 methods.push(self.stream_source(&watch, shape));
                 watch_methods.push(JsonRpcWatchMethod {
                     getter_name: getter,
-                    item_ty: shape.ty.clone(),
                     stream_rpc_name: rpc_method_name(self.module_path, self.interface_name, &watch),
+                    watch_name: watch,
+                    item_ty: shape.ty.clone(),
                 });
             }
         }

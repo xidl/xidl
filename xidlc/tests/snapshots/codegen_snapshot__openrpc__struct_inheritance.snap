@@ -43,13 +43,14 @@ openrpc_struct_inheritance.json
   "methods": [
     {
       "name": "demo.Media.who",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
         "schema": {
           "properties": {
             "return": {
-              "$ref": "#/components/schemas/Participant"
+              "$ref": "#/components/schemas/demo.Participant"
             }
           },
           "required": [

@@ -19,7 +19,7 @@ pub trait {{ ident }} {
         {% if method.kind == "rpc" %}
             async fn {{ method.name }}<'a>(&'a self{% for field in method.params_fields %}, {{ field.name }}: {{ field.ty }}{% endfor %}) -> Result<{{ method.ret }}, xidl_jsonrpc::Error>;
         {% elif method.kind == "stream_op" and method.stream_mode == "server" %}
-            async fn {{ method.name }}<'a>(&'a self{% for field in method.params_fields %}, {{ field.name }}: {{ field.ty }}{% endfor %}) -> Result<xidl_jsonrpc::stream::BoxStream<'a, serde_json::Value>, xidl_jsonrpc::Error>;
+            async fn {{ method.name }}<'a>(&'a self{% for field in method.params_fields %}, {{ field.name }}: {{ field.ty }}{% endfor %}) -> Result<xidl_jsonrpc::stream::BoxStream<'a, {{ method.stream_item_ty }}>, xidl_jsonrpc::Error>;
         {% elif method.kind == "stream_op" and method.stream_mode == "client" %}
             async fn {{ method.name }}<'a>(&'a self, stream: xidl_jsonrpc::stream::BoxStream<'a, serde_json::Value>) -> Result<{{ method.ret }}, xidl_jsonrpc::Error>;
         {% elif method.kind == "stream_op" and method.stream_mode == "bidi" %}
@@ -46,8 +46,8 @@ pub trait {{ ident }} {
 {% endfor %}
 
 {% for method in methods %}
-    {% if (method.kind == "rpc" or method.kind == "stream_op") and method.response_kind != "empty" %}
-        #[derive(::serde::Serialize, ::serde::Deserialize)]
+    {% if method.emit_response_struct %}
+        #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
         pub struct {{ method.response_struct }} {
             {% for field in method.response_fields %}
                 #[serde(rename = "{{ field.json_name }}")]

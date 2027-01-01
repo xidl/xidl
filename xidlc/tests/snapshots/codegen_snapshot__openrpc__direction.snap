@@ -13,6 +13,7 @@ openrpc_direction.json
   "methods": [
     {
       "name": "calc.Calc.add",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "a",
@@ -54,6 +55,7 @@ openrpc_direction.json
     },
     {
       "name": "calc.Calc.bump",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "value",
@@ -82,6 +84,7 @@ openrpc_direction.json
     },
     {
       "name": "calc.Calc.ping",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",

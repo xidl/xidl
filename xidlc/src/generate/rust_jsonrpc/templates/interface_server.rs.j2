@@ -109,33 +109,19 @@ where
                             if params.is_null() { ::serde_json::json!({}) } else { params }
                         )
                         .map_err(|err| xidl_jsonrpc::Error::invalid_params(err.to_string()))?;
-                        let mut out = match self.inner.{{ method.name }}({% for arg in method.args %}params.{{ arg }}{% if not loop.last %}, {% endif %}{% endfor %}).await {
+                        let out = match self.inner.{{ method.name }}({% for arg in method.args %}params.{{ arg }}{% if not loop.last %}, {% endif %}{% endfor %}).await {
                             Ok(out) => out,
                             Err(err) => {
                                 stream.write_error(err).await?;
                                 return Ok(());
                             }
                         };
-                        while let Some(item) = xidl_jsonrpc::futures_util::StreamExt::next(&mut out).await {
-                            match item {
-                                Ok(value) => stream.write(value).await?,
-                                Err(err) => {
-                                    stream.write_error(err).await?;
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        stream.close().await?;
-                        Ok(())
+                        stream.write_stream(out).await
                     }
                 {% elif method.kind == "stream_op" and method.stream_mode == "client" %}
                     "{{ method.rpc_name }}" => {
-                        let (mut outbound, mut inbound_reader) = stream.into_parts();
-                        let inbound = xidl_jsonrpc::stream::boxed(async_stream::try_stream! {
-                            while let Some(item) = inbound_reader.read().await {
-                                yield item?;
-                            }
-                        });
+                        let (mut outbound, inbound_reader) = stream.into_parts();
+                        let inbound = inbound_reader.into_inner();
                         let result = match self.inner.{{ method.name }}(inbound).await {
                             Ok(result) => result,
                             Err(err) => {
@@ -156,27 +142,14 @@ where
                     }
                 {% elif method.kind == "stream_source" %}
                     "{{ method.rpc_name }}" => {
-                        let mut out = match self.inner.{{ method.name }}().await {
+                        let out = match self.inner.{{ method.name }}().await {
                             Ok(out) => out,
                             Err(err) => {
                                 stream.write_error(err).await?;
                                 return Ok(());
                             }
                         };
-                        while let Some(item) = xidl_jsonrpc::futures_util::StreamExt::next(&mut out).await {
-                            match item {
-                                Ok(value) => {
-                                    let value = ::serde_json::to_value(value)?;
-                                    stream.write(value).await?;
-                                }
-                                Err(err) => {
-                                    stream.write_error(err).await?;
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        stream.close().await?;
-                        Ok(())
+                        stream.write_stream(out).await
                     }
                 {% elif method.kind == "stream_op" and method.stream_mode == "bidi" %}
                     "{{ method.rpc_name }}" => self.inner.{{ method.name }}(stream).await,

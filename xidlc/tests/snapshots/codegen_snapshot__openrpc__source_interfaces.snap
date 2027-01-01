@@ -106,6 +106,7 @@ openrpc_source_interfaces.json
   "methods": [
     {
       "name": "Ledger.get_attribute_channel",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -124,6 +125,7 @@ openrpc_source_interfaces.json
     },
     {
       "name": "Ledger.get_attribute_ready",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -142,6 +144,7 @@ openrpc_source_interfaces.json
     },
     {
       "name": "Ledger.inspect",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "request",
@@ -168,6 +171,7 @@ openrpc_source_interfaces.json
     },
     {
       "name": "Ledger.ping",
+      "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "result",
@@ -179,6 +183,7 @@ openrpc_source_interfaces.json
     },
     {
       "name": "Ledger.revise",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "envelope",
@@ -223,6 +228,7 @@ openrpc_source_interfaces.json
     },
     {
       "name": "Ledger.set_attribute_channel",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "channel",

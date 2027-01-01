@@ -91,69 +91,100 @@ fn render_method(method: &JsonRpcMethod, interface_name: &str) -> MethodContext 
         })
         .collect::<Vec<_>>();
     let response_kind = response_kind_name(method.response_kind).to_string();
+    let response_struct = response_struct_name(interface_name, &method_name);
     let unary_ret = response_return_type(
         method.response_kind,
         &response_fields,
         interface_name,
         &method_name,
     );
-    let (kind, stream_mode, params_fields, params_struct, ret, args, stream_item_ty) =
-        match method.kind {
-            JsonRpcMethodKind::Unary => (
-                "rpc".to_string(),
-                String::new(),
-                request_fields,
-                params_struct_name(interface_name, &method_name),
-                unary_ret,
-                args,
-                String::new(),
-            ),
-            JsonRpcMethodKind::ServerStream => (
+    let (
+        kind,
+        stream_mode,
+        params_fields,
+        params_struct,
+        ret,
+        args,
+        emit_response_struct,
+        stream_item_ty,
+    ) = match method.kind {
+        JsonRpcMethodKind::Unary => (
+            "rpc".to_string(),
+            String::new(),
+            request_fields,
+            params_struct_name(interface_name, &method_name),
+            unary_ret,
+            args,
+            method.response_kind != JsonRpcResponseKind::Empty,
+            String::new(),
+        ),
+        JsonRpcMethodKind::ServerStream => {
+            let (emit_struct, item_ty) = match method.response_kind {
+                JsonRpcResponseKind::SingleReturn => (
+                    false,
+                    method
+                        .stream_item
+                        .as_ref()
+                        .map(jsonrpc_type)
+                        .or_else(|| response_fields.first().map(|field| field.ty.clone()))
+                        .unwrap_or_else(|| "serde_json::Value".to_string()),
+                ),
+                JsonRpcResponseKind::SingleOutput | JsonRpcResponseKind::MultiOutput => {
+                    (true, response_struct.clone())
+                }
+                JsonRpcResponseKind::Empty => (false, "serde_json::Value".to_string()),
+            };
+            (
                 "stream_op".to_string(),
                 "server".to_string(),
                 request_fields,
                 params_struct_name(interface_name, &method_name),
                 String::new(),
                 args,
-                String::new(),
-            ),
-            JsonRpcMethodKind::ClientStream => (
-                "stream_op".to_string(),
-                "client".to_string(),
-                Vec::new(),
-                String::new(),
-                unary_ret,
-                Vec::new(),
-                String::new(),
-            ),
-            JsonRpcMethodKind::BidiStream => (
-                "stream_op".to_string(),
-                "bidi".to_string(),
-                Vec::new(),
-                String::new(),
-                "()".to_string(),
-                Vec::new(),
-                String::new(),
-            ),
-            JsonRpcMethodKind::StreamSource => (
-                "stream_source".to_string(),
-                String::new(),
-                Vec::new(),
-                String::new(),
-                String::new(),
-                Vec::new(),
-                method
-                    .stream_item
-                    .as_ref()
-                    .map(jsonrpc_type)
-                    .unwrap_or_else(|| "serde_json::Value".to_string()),
-            ),
-        };
+                emit_struct,
+                item_ty,
+            )
+        }
+        JsonRpcMethodKind::ClientStream => (
+            "stream_op".to_string(),
+            "client".to_string(),
+            Vec::new(),
+            String::new(),
+            unary_ret,
+            Vec::new(),
+            method.response_kind != JsonRpcResponseKind::Empty,
+            String::new(),
+        ),
+        JsonRpcMethodKind::BidiStream => (
+            "stream_op".to_string(),
+            "bidi".to_string(),
+            Vec::new(),
+            String::new(),
+            "()".to_string(),
+            Vec::new(),
+            false,
+            String::new(),
+        ),
+        JsonRpcMethodKind::StreamSource => (
+            "stream_source".to_string(),
+            String::new(),
+            Vec::new(),
+            String::new(),
+            String::new(),
+            Vec::new(),
+            false,
+            method
+                .stream_item
+                .as_ref()
+                .map(jsonrpc_type)
+                .unwrap_or_else(|| "serde_json::Value".to_string()),
+        ),
+    };
 
     MethodContext {
         kind,
         stream_mode,
-        name: method_name.clone(),
+        name: method_name,
         rust_attrs: rust_passthrough_attrs_from_annotations(&method.annotations),
         params_fields,
         params_struct,
@@ -161,20 +192,30 @@ fn render_method(method: &JsonRpcMethod, interface_name: &str) -> MethodContext 
         rpc_name: method.rpc_name.clone(),
         args,
         response_kind,
-        response_struct: response_struct_name(interface_name, &method_name),
+        response_struct,
         response_fields,
         response_single_field: method
             .response_fields
             .first()
             .map(|field| rust_ident(&field.name))
             .unwrap_or_default(),
+        emit_response_struct,
         stream_item_ty,
     }
 }
 
 fn render_watch_method(method: &JsonRpcWatchMethod) -> WatchMethodContext {
+    let watch_name = if !method.watch_name.is_empty() {
+        method.watch_name.as_str()
+    } else {
+        method
+            .stream_rpc_name
+            .rsplit('.')
+            .next()
+            .unwrap_or(method.getter_name.as_str())
+    };
     WatchMethodContext {
-        getter_name: rust_ident(&method.getter_name),
+        watch_name: rust_ident(watch_name),
         item_ty: jsonrpc_type(&method.item_ty),
         stream_rpc_name: method.stream_rpc_name.clone(),
     }

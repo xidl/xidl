@@ -29,6 +29,7 @@ openrpc_versioned_calc.v1.json
   "methods": [
     {
       "name": "v1.Calc.add",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "a",
@@ -65,6 +66,7 @@ openrpc_versioned_calc.v1.json
     },
     {
       "name": "v1.Calc.legacy",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "a",
@@ -121,6 +123,7 @@ openrpc_versioned_calc.v2.json
   "methods": [
     {
       "name": "v2.Calc.add",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "a",
@@ -157,6 +160,7 @@ openrpc_versioned_calc.v2.json
     },
     {
       "name": "v2.Calc.total",
+      "paramStructure": "by-name",
       "params": [
         {
           "name": "values",
@@ -175,7 +179,7 @@ openrpc_versioned_calc.v2.json
         "schema": {
           "properties": {
             "return": {
-              "$ref": "#/components/schemas/Sum"
+              "$ref": "#/components/schemas/v2.Sum"
             }
           },
           "required": [

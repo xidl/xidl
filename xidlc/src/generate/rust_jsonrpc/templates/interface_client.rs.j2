@@ -1,7 +1,18 @@
 {% from "interface_macros.rs.j2" import connect_stream_endpoint, decode_stream_response %}
 pub struct {{ ident }}Client<S> {
-    client: std::sync::Arc<xidl_jsonrpc::ConcurrentClient<S>>,
+    client: ::std::sync::Arc<xidl_jsonrpc::ConcurrentClient<S>>,
     endpoint: Option<String>,
+    stream_options: xidl_jsonrpc::stream::StreamOptions,
+}
+
+impl<S> Clone for {{ ident }}Client<S> {
+    fn clone(&self) -> Self {
+        Self {
+            client: ::std::sync::Arc::clone(&self.client),
+            endpoint: self.endpoint.clone(),
+            stream_options: self.stream_options,
+        }
+    }
 }
 
 type {{ ident }}Transport = Box<dyn xidl_jsonrpc::transport::Stream + Unpin + Send + 'static>;
@@ -9,6 +20,7 @@ type {{ ident }}Transport = Box<dyn xidl_jsonrpc::transport::Stream + Unpin + Se
 pub struct {{ ident }}ClientBuilder {
     endpoint: Option<String>,
     request_timeout: Option<::std::time::Duration>,
+    stream_options: xidl_jsonrpc::stream::StreamOptions,
 }
 
 impl Default for {{ ident }}ClientBuilder {
@@ -22,6 +34,7 @@ impl {{ ident }}ClientBuilder {
         Self {
             endpoint: None,
             request_timeout: None,
+            stream_options: xidl_jsonrpc::stream::StreamOptions::new(),
         }
     }
 
@@ -32,6 +45,21 @@ impl {{ ident }}ClientBuilder {
 
     pub fn with_request_timeout(mut self, timeout: ::std::time::Duration) -> Self {
         self.request_timeout = Some(timeout);
+        self
+    }
+
+    pub fn with_max_frame_len(mut self, max_frame_len: usize) -> Self {
+        self.stream_options = self.stream_options.with_max_frame_len(max_frame_len);
+        self
+    }
+
+    pub fn with_write_timeout(mut self, timeout: ::std::time::Duration) -> Self {
+        self.stream_options = self.stream_options.with_write_timeout(timeout);
+        self
+    }
+
+    pub fn with_handshake_timeout(mut self, timeout: ::std::time::Duration) -> Self {
+        self.stream_options = self.stream_options.with_handshake_timeout(timeout);
         self
     }
 
@@ -46,6 +74,7 @@ impl {{ ident }}ClientBuilder {
             stream,
             Some(endpoint),
             self.request_timeout,
+            self.stream_options,
         ))
     }
 }
@@ -61,29 +90,54 @@ where
     S: xidl_jsonrpc::Stream + Unpin + Send + 'static,
 {
     pub fn new(stream: S) -> Self {
-        Self::from_stream(stream, None, None)
+        Self::from_stream(
+            stream,
+            None,
+            None,
+            xidl_jsonrpc::stream::StreamOptions::new(),
+        )
     }
 
     pub fn with_timeout(stream: S, timeout: ::std::time::Duration) -> Self {
-        Self::from_stream(stream, None, Some(timeout))
+        Self::from_stream(
+            stream,
+            None,
+            Some(timeout),
+            xidl_jsonrpc::stream::StreamOptions::new(),
+        )
     }
 
     pub fn endpoint(&self) -> Option<&str> {
         self.endpoint.as_deref()
     }
 
+    pub async fn close(&self) -> Result<(), xidl_jsonrpc::Error> {
+        self.client.close().await
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.client.is_closed()
+    }
+
+    pub fn raw_client(&self) -> &::std::sync::Arc<xidl_jsonrpc::ConcurrentClient<S>> {
+        &self.client
+    }
+
     fn from_stream(
         stream: S,
         endpoint: Option<String>,
         request_timeout: Option<::std::time::Duration>,
+        stream_options: xidl_jsonrpc::stream::StreamOptions,
     ) -> Self {
-        let client = match request_timeout {
-            Some(timeout) => xidl_jsonrpc::ConcurrentClient::with_timeout(stream, timeout),
-            None => xidl_jsonrpc::ConcurrentClient::new(stream),
-        };
+        let mut builder = xidl_jsonrpc::ConcurrentClient::builder(stream)
+            .with_max_frame_len(stream_options.max_frame_len());
+        if let Some(timeout) = request_timeout {
+            builder = builder.with_timeout(timeout);
+        }
         Self {
-            client: std::sync::Arc::new(client),
+            client: ::std::sync::Arc::new(builder.build()),
             endpoint,
+            stream_options,
         }
     }
 }
@@ -114,35 +168,16 @@ where
                 {% endif %}
             }
         {% elif method.kind == "stream_op" and method.stream_mode == "server" %}
-            async fn {{ method.name }}<'a>(&'a self{% for field in method.params_fields %}, {{ field.name }}: {{ field.ty }}{% endfor %}) -> Result<xidl_jsonrpc::stream::BoxStream<'a, serde_json::Value>, xidl_jsonrpc::Error> {
-                let endpoint = self
-                    .endpoint
-                    .clone()
-                    .ok_or(xidl_jsonrpc::Error::Protocol("missing endpoint for stream method"))?;
-                let params = {{ method.params_struct }} {
-                    {% for field in method.params_fields %}
-                        {{ field.name }},
-                    {% endfor %}
-                };
-                let stream = xidl_jsonrpc::connect(&endpoint)
-                    .await
-                    .map_err(xidl_jsonrpc::Error::Io)?;
-                let reader = xidl_jsonrpc::stream::open_server_stream_client(
-                    stream,
-                    "{{ method.rpc_name }}",
-                    ::serde_json::to_value(params)?,
-                )
-                .await?;
-                Ok(reader.into_inner())
+            async fn {{ method.name }}<'a>(&'a self{% for field in method.params_fields %}, {{ field.name }}: {{ field.ty }}{% endfor %}) -> Result<xidl_jsonrpc::stream::BoxStream<'a, {{ method.stream_item_ty }}>, xidl_jsonrpc::Error> {
+                Ok(Self::{{ method.name }}(self{% for field in method.params_fields %}, {{ field.name }}{% endfor %}).await?.into_inner())
             }
         {% elif method.kind == "stream_op" and method.stream_mode == "client" %}
             async fn {{ method.name }}<'a>(&'a self, mut stream: xidl_jsonrpc::stream::BoxStream<'a, serde_json::Value>) -> Result<{{ method.ret }}, xidl_jsonrpc::Error> {
                 {{ connect_stream_endpoint("missing endpoint for stream method") }}
-                let mut writer = xidl_jsonrpc::stream::Writer::open_json(
-                    io,
-                    "{{ method.rpc_name }}",
-                )
-                .await?;
+                let mut writer = self
+                    .stream_options
+                    .open_client_stream(io, "{{ method.rpc_name }}")
+                    .await?;
                 while let Some(item) = xidl_jsonrpc::futures_util::StreamExt::next(&mut stream).await {
                     writer.write(item?).await?;
                 }
@@ -150,8 +185,8 @@ where
                 {{ decode_stream_response(method) }}
             }
         {% elif method.kind == "stream_source" %}
-            async fn {{ method.name }}(&self) -> Result<xidl_jsonrpc::stream::BoxStream<'_, {{ method.stream_item_ty }}>, xidl_jsonrpc::Error> {
-                Err(xidl_jsonrpc::Error::Protocol("stream source method is server-side only"))
+            async fn {{ method.name }}<'a>(&'a self) -> Result<xidl_jsonrpc::stream::BoxStream<'a, {{ method.stream_item_ty }}>, xidl_jsonrpc::Error> {
+                Ok(Self::{{ method.name }}(self).await?.into_inner())
             }
         {% elif method.kind == "stream_op" and method.stream_mode == "bidi" %}
             async fn {{ method.name }}<'a>(&'a self, stream: xidl_jsonrpc::stream::ReaderWriter<serde_json::Value, serde_json::Value>) -> Result<(), xidl_jsonrpc::Error> {
@@ -161,57 +196,65 @@ where
     {% endfor %}
 }
 
+#[allow(non_snake_case)]
 impl<S> {{ ident }}Client<S>
 where
     S: xidl_jsonrpc::Stream + Unpin + Send + 'static,
 {
     {% for method in watch_methods %}
-        pub async fn {{ method.getter_name }}(&self) -> Result<xidl_jsonrpc::stream::Reader<'static, {{ method.item_ty }}>, xidl_jsonrpc::Error> {
-            let endpoint = self
-                .endpoint
-                .clone()
-                .ok_or(xidl_jsonrpc::Error::Protocol("missing endpoint for stream method"))?;
-            let io = xidl_jsonrpc::connect(&endpoint)
-                .await
-                .map_err(xidl_jsonrpc::Error::Io)?;
-            let mut source = xidl_jsonrpc::stream::open_server_stream_client(
-                io,
-                "{{ method.stream_rpc_name }}",
-                ::serde_json::Value::Null,
-            )
-            .await?;
-            let stream = async_stream::try_stream! {
-                while let Some(item) = source.read().await {
-                    let value: {{ method.item_ty }} = ::serde_json::from_value(item?)?;
-                    yield value;
-                }
-            };
-            Ok(xidl_jsonrpc::stream::Reader::new(xidl_jsonrpc::stream::boxed(stream)))
+        pub async fn {{ method.watch_name }}(&self) -> Result<xidl_jsonrpc::stream::Reader<'static, {{ method.item_ty }}>, xidl_jsonrpc::Error> {
+            {{ connect_stream_endpoint("missing endpoint for stream method") }}
+            let source = self
+                .stream_options
+                .open_server_stream_client(
+                    io,
+                    "{{ method.stream_rpc_name }}",
+                    ::serde_json::Value::Null,
+                )
+                .await?;
+            Ok(source.decode_json())
         }
     {% endfor %}
     {% for method in methods %}
-        {% if method.kind == "stream_op" and method.stream_mode == "client" %}
+        {% if method.kind == "stream_op" and method.stream_mode == "server" %}
+            pub async fn {{ method.name }}(&self{% for field in method.params_fields %}, {{ field.name }}: {{ field.ty }}{% endfor %}) -> Result<xidl_jsonrpc::stream::Reader<'static, {{ method.stream_item_ty }}>, xidl_jsonrpc::Error> {
+                {{ connect_stream_endpoint("missing endpoint for stream method") }}
+                let params = {{ method.params_struct }} {
+                    {% for field in method.params_fields %}
+                        {{ field.name }},
+                    {% endfor %}
+                };
+                let source = self
+                    .stream_options
+                    .open_server_stream_client(
+                        io,
+                        "{{ method.rpc_name }}",
+                        ::serde_json::to_value(params)?,
+                    )
+                    .await?;
+                {% if method.response_kind == "empty" %}
+                    Ok(source)
+                {% else %}
+                    Ok(source.decode_json())
+                {% endif %}
+            }
+        {% elif method.kind == "stream_op" and method.stream_mode == "client" %}
             pub async fn {{ method.name }}(&self) -> Result<xidl_jsonrpc::stream::Writer<serde_json::Value, {{ method.ret }}>, xidl_jsonrpc::Error> {
                 {{ connect_stream_endpoint("missing endpoint for stream method") }}
-                let writer = xidl_jsonrpc::stream::Writer::open_json(
-                    io,
-                    "{{ method.rpc_name }}",
-                )
-                .await?;
+                let writer = self
+                    .stream_options
+                    .open_client_stream(io, "{{ method.rpc_name }}")
+                    .await?;
                 Ok(writer.map_response(|value| {
                     {{ decode_stream_response(method) }}
                 }))
             }
         {% elif method.kind == "stream_op" and method.stream_mode == "bidi" %}
             pub async fn {{ method.name }}(&self) -> Result<xidl_jsonrpc::stream::ReaderWriter<serde_json::Value, serde_json::Value>, xidl_jsonrpc::Error> {
-                let endpoint = self
-                    .endpoint
-                    .clone()
-                    .ok_or(xidl_jsonrpc::Error::Protocol("missing endpoint for bidi stream"))?;
-                let stream = xidl_jsonrpc::connect(&endpoint)
+                {{ connect_stream_endpoint("missing endpoint for bidi stream") }}
+                self.stream_options
+                    .open_bidi_client(io, "{{ method.rpc_name }}")
                     .await
-                    .map_err(xidl_jsonrpc::Error::Io)?;
-                xidl_jsonrpc::stream::open_bidi_client(stream, "{{ method.rpc_name }}").await
             }
         {% endif %}
     {% endfor %}
