@@ -1,6 +1,4 @@
-use std::net::SocketAddr;
-
-use super::{Listener, Stream};
+use super::{Listener, PeerInfo, Stream};
 
 /// TCP transport listener.
 pub struct TcpListener {
@@ -19,9 +17,10 @@ impl TcpListener {
 impl Listener for TcpListener {
     async fn accept(
         &self,
-    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, SocketAddr)> {
+    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, PeerInfo)> {
         let (stream, peer) = self.inner.accept().await?;
-        Ok((Box::new(stream), peer))
+        let _ = stream.set_nodelay(true);
+        Ok((Box::new(stream), PeerInfo::Tcp(peer)))
     }
 
     fn endpoint(&self) -> Option<String> {

@@ -1,12 +1,11 @@
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use dashmap::DashMap;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use super::{Listener, Stream, loopback_peer_addr};
+use super::{Listener, PeerInfo, Stream};
 
 type InprocStream = tokio::io::DuplexStream;
 
@@ -150,12 +149,12 @@ mod tests;
 impl Listener for InprocListener {
     async fn accept(
         &self,
-    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, SocketAddr)> {
+    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, PeerInfo)> {
         let mut rx = self.rx.lock().await;
         let stream = rx.recv().await.ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::BrokenPipe, "inproc listener closed")
         })?;
-        Ok((Box::new(stream), loopback_peer_addr()))
+        Ok((Box::new(stream), PeerInfo::Inproc))
     }
 
     fn endpoint(&self) -> Option<String> {

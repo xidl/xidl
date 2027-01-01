@@ -40,7 +40,7 @@ pub use tokio;
 #[cfg(feature = "transport-tcp")]
 pub use transport::TcpListener;
 #[cfg(feature = "tokio")]
-pub use transport::{BoundListener, Listener, Stream, bind, connect, connect_inproc};
+pub use transport::{BoundListener, Listener, PeerInfo, Stream, bind, connect, connect_inproc};
 pub use transport::{FrameKind, TransportOptions};
 #[cfg(feature = "tokio")]
 pub use transport::{InprocListener, IoListener};

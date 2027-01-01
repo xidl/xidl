@@ -112,7 +112,7 @@ where
 }
 
 struct CodecWriter<S> {
-    writer: Mutex<BufWriter<WriteHalf<S>>>,
+    writer: Mutex<Option<BufWriter<WriteHalf<S>>>>,
     codec: Codec,
 }
 
@@ -127,9 +127,19 @@ where
     }
 
     async fn write_frame(&self, frame: Self::Frame) -> Result<(), Error> {
-        let mut writer = self.writer.lock().await;
+        let mut guard = self.writer.lock().await;
+        let writer = guard.as_mut().ok_or(Error::Protocol("rpc client closed"))?;
         writer.write_all(&frame).await?;
         writer.flush().await?;
+        Ok(())
+    }
+
+    async fn close_writer(&self) -> Result<(), Error> {
+        let writer = self.writer.lock().await.take();
+        if let Some(mut writer) = writer {
+            writer.flush().await?;
+            writer.shutdown().await?;
+        }
         Ok(())
     }
 }
@@ -241,7 +251,7 @@ where
     fn with_codec(stream: S, codec: Codec, request_timeout: Duration) -> Self {
         let (read_half, write_half) = tokio::io::split(stream);
         let writer = CodecWriter {
-            writer: Mutex::new(BufWriter::new(write_half)),
+            writer: Mutex::new(Some(BufWriter::new(write_half))),
             codec,
         };
         let reader = CodecReader {
@@ -268,6 +278,22 @@ where
         self.dispatcher.call(method, params).await
     }
 
+    /// Sends a request and awaits its matching response under a per-call timeout.
+    pub async fn call_with_timeout<P, T>(
+        &self,
+        method: &str,
+        params: P,
+        timeout: Duration,
+    ) -> Result<T, Error>
+    where
+        P: Serialize,
+        T: DeserializeOwned,
+    {
+        self.dispatcher
+            .call_with_timeout(method, params, timeout)
+            .await
+    }
+
     /// Sends a fire-and-forget notification.
     pub async fn notify<P>(&self, method: &str, params: P) -> Result<(), Error>
     where
@@ -279,5 +305,10 @@ where
     /// Returns whether the client's underlying stream has been marked closed.
     pub fn is_closed(&self) -> bool {
         self.dispatcher.is_closed()
+    }
+
+    /// Closes the client, failing pending calls and shutting down the transport writer.
+    pub async fn close(&self) -> Result<(), Error> {
+        self.dispatcher.close().await
     }
 }

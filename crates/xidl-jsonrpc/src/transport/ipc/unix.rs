@@ -1,16 +1,36 @@
 use std::fs::{DirBuilder, Permissions};
-use std::net::SocketAddr;
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::transport::{Listener, Stream, loopback_peer_addr};
+use crate::transport::{Listener, PeerInfo, Stream};
 
 const SOCKET_DIR_MODE: u32 = 0o700;
 const SOCKET_FILE_MODE: u32 = 0o600;
 
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const SUN_PATH_LIMIT: usize = 104;
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)))]
+const SUN_PATH_LIMIT: usize = 108;
+
 /// Unix-domain socket transport listener.
 pub struct IpcListener {
     path: PathBuf,
+    socket_identity: (u64, u64),
     inner: tokio::net::UnixListener,
     expected_uid: u32,
 }
@@ -21,6 +41,7 @@ impl IpcListener {
     /// Reclaims a stale socket file only when no live listener answers.
     pub fn bind(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
+        Self::validate_path(&path)?;
         Self::create_parent_dir(&path)?;
         let inner = match tokio::net::UnixListener::bind(&path) {
             Ok(inner) => inner,
@@ -30,8 +51,10 @@ impl IpcListener {
             }
             Err(err) => return Err(err),
         };
+        let metadata = std::fs::symlink_metadata(&path)?;
         let listener = Self {
             path,
+            socket_identity: (metadata.dev(), metadata.ino()),
             inner,
             expected_uid: Self::current_euid(),
         };
@@ -52,6 +75,33 @@ impl IpcListener {
         // SAFETY: POSIX `geteuid` takes no arguments, has no preconditions,
         // is thread-safe, and cannot fail.
         unsafe { geteuid() }
+    }
+
+    fn validate_path(path: &Path) -> std::io::Result<()> {
+        let bytes = path.as_os_str().as_bytes();
+        if bytes.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "unix ipc socket path must not be empty",
+            ));
+        }
+        if bytes.contains(&0) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "unix ipc socket path must not contain nul bytes",
+            ));
+        }
+        if bytes.len() >= SUN_PATH_LIMIT {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "unix ipc socket path exceeds sun_path limit of {SUN_PATH_LIMIT} bytes (got {} bytes): {}",
+                    bytes.len(),
+                    path.display()
+                ),
+            ));
+        }
+        Ok(())
     }
 
     fn create_parent_dir(path: &Path) -> std::io::Result<()> {
@@ -116,6 +166,12 @@ impl IpcListener {
 
 impl Drop for IpcListener {
     fn drop(&mut self) {
+        let Ok(metadata) = std::fs::symlink_metadata(&self.path) else {
+            return;
+        };
+        if (metadata.dev(), metadata.ino()) != self.socket_identity {
+            return;
+        }
         match std::fs::remove_file(&self.path) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -128,14 +184,23 @@ impl Drop for IpcListener {
 impl Listener for IpcListener {
     async fn accept(
         &self,
-    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, SocketAddr)> {
+    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, PeerInfo)> {
         loop {
             let (stream, _peer) = self.inner.accept().await?;
-            let cred = stream.peer_cred()?;
+            let Ok(cred) = stream.peer_cred() else {
+                drop(stream);
+                continue;
+            };
             if cred.uid() != self.expected_uid {
+                drop(stream);
                 continue;
             }
-            return Ok((Box::new(stream), loopback_peer_addr()));
+            let peer = PeerInfo::Unix {
+                uid: cred.uid(),
+                gid: cred.gid(),
+                pid: cred.pid(),
+            };
+            return Ok((Box::new(stream), peer));
         }
     }
 

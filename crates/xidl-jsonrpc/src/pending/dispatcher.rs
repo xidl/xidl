@@ -81,6 +81,21 @@ where
         P: Serialize,
         T: DeserializeOwned,
     {
+        self.call_with_timeout(method, params, self.request_timeout)
+            .await
+    }
+
+    /// Sends a JSON-RPC request and awaits its correlated response under a single `timeout`.
+    pub(crate) async fn call_with_timeout<P, T>(
+        &self,
+        method: &str,
+        params: P,
+        timeout: Duration,
+    ) -> Result<T, Error>
+    where
+        P: Serialize,
+        T: DeserializeOwned,
+    {
         if self.is_closed() {
             return Err(Error::Protocol("rpc client closed"));
         }
@@ -99,15 +114,22 @@ where
         if self.closed.load(Ordering::SeqCst) {
             return Err(Error::Protocol("rpc client closed"));
         }
-        if let Err(error) = self.writer.write_frame(frame).await {
+        let deadline = tokio::time::Instant::now().checked_add(timeout);
+        if let Err(error) = self.write_with_deadline(frame, deadline).await {
             self.fail_on_write_error();
             return Err(error);
         }
-        match tokio::time::timeout(self.request_timeout, receiver).await {
-            Ok(Ok(Ok(value))) => serde_json::from_value(value).map_err(Error::from),
-            Ok(Ok(Err(error))) => Err(error),
-            Ok(Err(_)) => Err(Error::Protocol("rpc request canceled")),
-            Err(_) => Err(Error::RequestTimeout),
+        let outcome = match deadline {
+            Some(deadline) => match tokio::time::timeout_at(deadline, receiver).await {
+                Ok(received) => received,
+                Err(_) => return Err(Error::RequestTimeout),
+            },
+            None => receiver.await,
+        };
+        match outcome {
+            Ok(Ok(value)) => serde_json::from_value(value).map_err(Error::from),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(Error::Protocol("rpc request canceled")),
         }
     }
 
@@ -124,11 +146,28 @@ where
             method,
             params,
         })?;
-        if let Err(error) = self.writer.write_frame(frame).await {
+        let deadline = tokio::time::Instant::now().checked_add(self.request_timeout);
+        if let Err(error) = self.write_with_deadline(frame, deadline).await {
             self.fail_on_write_error();
             return Err(error);
         }
         Ok(())
+    }
+
+    async fn write_with_deadline(
+        &self,
+        frame: W::Frame,
+        deadline: Option<tokio::time::Instant>,
+    ) -> Result<(), Error> {
+        match deadline {
+            Some(deadline) => {
+                match tokio::time::timeout_at(deadline, self.writer.write_frame(frame)).await {
+                    Ok(result) => result,
+                    Err(_) => Err(Error::RequestTimeout),
+                }
+            }
+            None => self.writer.write_frame(frame).await,
+        }
     }
 
     /// Returns whether the underlying stream has been marked closed.
@@ -147,6 +186,7 @@ where
     fn fail_on_write_error(&self) {
         self.closed.store(true, Ordering::SeqCst);
         self.pending.fail_all(self.write_error_message);
+        self.read_task.abort();
     }
 
     fn spawn_dispatch<R>(

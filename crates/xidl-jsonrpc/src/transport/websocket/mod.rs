@@ -2,19 +2,18 @@ mod io;
 #[cfg(test)]
 mod tests;
 
-use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use super::tls_config::{TransportUrl, build_client_config, build_server_acceptor, io_other};
-use super::{AcceptError, FrameKind, Listener, Stream, TransportOptions};
+use super::{AcceptError, FrameKind, Listener, PeerInfo, Stream, TransportOptions};
 
 pub use io::WebSocketIo;
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
-type AcceptItem = std::io::Result<(DynStream, SocketAddr)>;
+type AcceptItem = std::io::Result<(DynStream, PeerInfo)>;
 
 const ACCEPT_CHANNEL_CAPACITY: usize = 128;
 const MAX_CONCURRENT_HANDSHAKES: usize = 128;
@@ -100,6 +99,7 @@ impl WebSocketListener {
                 accepted = listener.accept(), if handshakes.len() < MAX_CONCURRENT_HANDSHAKES => {
                     match accepted {
                         Ok((tcp, peer)) => {
+                            let _ = tcp.set_nodelay(true);
                             let tx = tx.clone();
                             let tls = config.tls.clone();
                             let options = config.options;
@@ -110,11 +110,19 @@ impl WebSocketListener {
                                 )
                                 .await
                                 {
-                                    let _ = tx.send(Ok((stream, peer))).await;
+                                    let _ = tx.send(Ok((stream, PeerInfo::Tcp(peer)))).await;
                                 }
                             });
                         }
                         Err(err) if AcceptError::is_transient(&err) => continue,
+                        Err(err) if AcceptError::is_resource_exhausted(&err) => {
+                            tokio::select! {
+                                _ = tx.closed() => break,
+                                _ = tokio::time::sleep(AcceptError::RESOURCE_EXHAUSTED_BACKOFF) => {
+                                    continue;
+                                }
+                            }
+                        }
                         Err(err) => {
                             let _ = tx.send(Err(err)).await;
                             break;
@@ -160,7 +168,7 @@ impl Drop for WebSocketListener {
 
 #[async_trait::async_trait]
 impl Listener for WebSocketListener {
-    async fn accept(&self) -> std::io::Result<(DynStream, SocketAddr)> {
+    async fn accept(&self) -> std::io::Result<(DynStream, PeerInfo)> {
         let mut rx = self.rx.lock().await;
         rx.recv().await.unwrap_or_else(|| {
             Err(std::io::Error::new(

@@ -44,7 +44,56 @@ fn helper_constructors_build_expected_rpc_errors() {
         } if message == "bad payload"
     ));
 
+    let internal = Error::internal_error("boom");
+    assert_eq!(internal.rpc_code(), Some(ErrorCode::InternalError));
+    assert!(matches!(
+        internal,
+        Error::Rpc {
+            code: ErrorCode::InternalError,
+            ref message,
+            data: None,
+        } if message == "boom"
+    ));
+
+    let custom = Error::custom(
+        -32042,
+        "rate limited",
+        Some(serde_json::json!({"retry": 3})),
+    );
+    assert_eq!(custom.rpc_code(), Some(ErrorCode::Custom(-32042)));
+    assert!(matches!(
+        custom,
+        Error::Rpc {
+            code: ErrorCode::Custom(-32042),
+            ref message,
+            data: Some(ref data),
+        } if message == "rate limited" && data == &serde_json::json!({"retry": 3})
+    ));
+
+    let mapped_standard = Error::custom(-32601, "missing", None);
+    assert_eq!(mapped_standard.rpc_code(), Some(ErrorCode::MethodNotFound));
+    assert!(mapped_standard.is_method_not_found());
+
+    assert_eq!(Error::Protocol("oops").rpc_code(), None);
     assert!(!Error::Protocol("oops").is_method_not_found());
+
+    assert!(Error::RequestTimeout.is_timeout());
+    assert!(
+        Error::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "write timed out",
+        ))
+        .is_timeout()
+    );
+    assert!(
+        !Error::Io(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "broken",
+        ))
+        .is_timeout()
+    );
+    assert!(!internal.is_timeout());
+    assert!(!Error::Protocol("oops").is_timeout());
 }
 
 #[test]

@@ -1,17 +1,16 @@
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::tls_config::{TransportUrl, build_client_connector, build_server_acceptor, server_name};
-use super::{AcceptError, Listener, Stream};
+use super::{AcceptError, Listener, PeerInfo, Stream};
 
 #[cfg(test)]
 mod tests;
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
-type AcceptItem = std::io::Result<(DynStream, SocketAddr)>;
+type AcceptItem = std::io::Result<(DynStream, PeerInfo)>;
 
 const ACCEPT_CHANNEL_CAPACITY: usize = 128;
 const MAX_CONCURRENT_HANDSHAKES: usize = 128;
@@ -53,6 +52,7 @@ impl TlsListener {
                 accepted = listener.accept(), if handshakes.len() < MAX_CONCURRENT_HANDSHAKES => {
                     match accepted {
                         Ok((tcp, peer)) => {
+                            let _ = tcp.set_nodelay(true);
                             let tx = tx.clone();
                             let acceptor = acceptor.clone();
                             handshakes.spawn(async move {
@@ -60,11 +60,21 @@ impl TlsListener {
                                     tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp))
                                         .await
                                 {
-                                    let _ = tx.send(Ok((Box::new(tls) as DynStream, peer))).await;
+                                    let _ = tx
+                                        .send(Ok((Box::new(tls) as DynStream, PeerInfo::Tcp(peer))))
+                                        .await;
                                 }
                             });
                         }
                         Err(err) if AcceptError::is_transient(&err) => continue,
+                        Err(err) if AcceptError::is_resource_exhausted(&err) => {
+                            tokio::select! {
+                                _ = tx.closed() => break,
+                                _ = tokio::time::sleep(AcceptError::RESOURCE_EXHAUSTED_BACKOFF) => {
+                                    continue;
+                                }
+                            }
+                        }
                         Err(err) => {
                             let _ = tx.send(Err(err)).await;
                             break;
@@ -86,7 +96,7 @@ impl Drop for TlsListener {
 
 #[async_trait::async_trait]
 impl Listener for TlsListener {
-    async fn accept(&self) -> std::io::Result<(DynStream, SocketAddr)> {
+    async fn accept(&self) -> std::io::Result<(DynStream, PeerInfo)> {
         let mut rx = self.rx.lock().await;
         rx.recv().await.unwrap_or_else(|| {
             Err(std::io::Error::new(
@@ -109,6 +119,7 @@ pub async fn connect_tls(endpoint: &str) -> std::io::Result<DynStream> {
     let server_name = server_name(&host, endpoint.optional_param("server_name"))?;
     let connector = build_client_connector(&ca).await?;
     let tcp = tokio::net::TcpStream::connect(format!("{host}:{port}")).await?;
+    let _ = tcp.set_nodelay(true);
     let tls = connector.connect(server_name, tcp).await?;
     Ok(Box::new(tls))
 }

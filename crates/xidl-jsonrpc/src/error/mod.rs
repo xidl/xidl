@@ -152,6 +152,38 @@ impl Error {
         }
     }
 
+    /// Creates an internal-error JSON-RPC error with `message`.
+    pub fn internal_error(message: impl Into<String>) -> Self {
+        Self::Rpc {
+            code: ErrorCode::InternalError,
+            message: message.into(),
+            data: None,
+        }
+    }
+
+    /// Creates a JSON-RPC error with a numeric `code`, `message`, and optional `data`.
+    pub fn custom(code: i64, message: impl Into<String>, data: Option<Value>) -> Self {
+        Self::Rpc {
+            code: ErrorCode::from(code),
+            message: message.into(),
+            data,
+        }
+    }
+
+    /// Returns the JSON-RPC error code when this error is an [`Error::Rpc`].
+    pub fn rpc_code(&self) -> Option<ErrorCode> {
+        match self {
+            Self::Rpc { code, .. } => Some(*code),
+            _ => None,
+        }
+    }
+
+    /// Returns whether this error represents a request or I/O timeout.
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, Self::RequestTimeout)
+            || matches!(self, Self::Io(err) if err.kind() == std::io::ErrorKind::TimedOut)
+    }
+
     /// Returns whether this error is a method-not-found error.
     pub fn is_method_not_found(&self) -> bool {
         matches!(
