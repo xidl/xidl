@@ -2,18 +2,13 @@
 mod tests;
 
 use crate::Error;
+pub(crate) use crate::transport::DEFAULT_MAX_FRAME_LEN;
 use crate::transport::FrameKind;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 #[cfg(feature = "msgpack")]
 use tokio::io::AsyncReadExt;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
-
-/// Maximum accepted wire-frame payload, in bytes, for both JSON and MessagePack.
-pub(crate) const MAX_FRAME_LEN: usize = 4 * 1024 * 1024;
-
-/// Maximum extra bytes drained while attempting to resynchronize an oversized frame.
-const MAX_DRAIN_LEN: usize = MAX_FRAME_LEN;
 
 /// Frame read error annotated with whether the stream remains synchronized.
 pub(crate) enum FrameReadError {
@@ -31,9 +26,8 @@ impl FrameReadError {
     }
 }
 
-/// Wire codec used to frame JSON-RPC messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Codec {
+enum Encoding {
     /// Newline-delimited JSON, as defined by JSON-RPC 2.0.
     Json,
     /// Length-prefixed MessagePack, available with the `msgpack` feature.
@@ -41,13 +35,59 @@ pub(crate) enum Codec {
     Msgpack,
 }
 
+/// Wire codec used to frame JSON-RPC messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Codec {
+    encoding: Encoding,
+    max_frame_len: usize,
+}
+
 impl Codec {
+    /// Creates a newline-delimited JSON codec with the default frame limit.
+    pub(crate) const fn json() -> Self {
+        Self {
+            encoding: Encoding::Json,
+            max_frame_len: DEFAULT_MAX_FRAME_LEN,
+        }
+    }
+
+    /// Creates a length-prefixed MessagePack codec with the default frame limit.
+    #[cfg(feature = "msgpack")]
+    pub(crate) const fn msgpack() -> Self {
+        Self {
+            encoding: Encoding::Msgpack,
+            max_frame_len: DEFAULT_MAX_FRAME_LEN,
+        }
+    }
+
+    /// Switches the wire encoding to MessagePack while preserving the frame limit.
+    #[cfg(feature = "msgpack")]
+    pub(crate) const fn with_msgpack(mut self) -> Self {
+        self.encoding = Encoding::Msgpack;
+        self
+    }
+
+    /// Sets the maximum accepted wire-frame payload size, in bytes.
+    pub(crate) const fn with_max_frame_len(mut self, max_frame_len: usize) -> Self {
+        self.max_frame_len = if max_frame_len == 0 { 1 } else { max_frame_len };
+        self
+    }
+
+    /// Returns the configured maximum accepted wire-frame payload size, in bytes.
+    pub(crate) const fn max_frame_len(self) -> usize {
+        self.max_frame_len
+    }
+
+    const fn max_drain_len(self) -> usize {
+        self.max_frame_len
+    }
+
     /// Returns the payload kind expected by message-oriented transports.
     pub(crate) const fn frame_kind(self) -> FrameKind {
-        match self {
-            Self::Json => FrameKind::Text,
+        match self.encoding {
+            Encoding::Json => FrameKind::Text,
             #[cfg(feature = "msgpack")]
-            Self::Msgpack => FrameKind::Binary,
+            Encoding::Msgpack => FrameKind::Binary,
         }
     }
 
@@ -56,10 +96,10 @@ impl Codec {
     where
         T: Serialize,
     {
-        match self {
-            Self::Json => Self::encode_json_line(value),
+        match self.encoding {
+            Encoding::Json => self.encode_json_line(value),
             #[cfg(feature = "msgpack")]
-            Self::Msgpack => Self::encode_msgpack_frame(value),
+            Encoding::Msgpack => self.encode_msgpack_frame(value),
         }
     }
 
@@ -92,21 +132,21 @@ impl Codec {
         R: AsyncBufRead + Unpin,
         T: DeserializeOwned,
     {
-        match self {
-            Self::Json => Self::read_json_line(reader).await,
+        match self.encoding {
+            Encoding::Json => self.read_json_line(reader).await,
             #[cfg(feature = "msgpack")]
-            Self::Msgpack => Self::read_msgpack_frame(reader).await,
+            Encoding::Msgpack => self.read_msgpack_frame(reader).await,
         }
     }
 
-    fn encode_json_line<T>(value: &T) -> Result<Vec<u8>, Error>
+    fn encode_json_line<T>(self, value: &T) -> Result<Vec<u8>, Error>
     where
         T: Serialize,
     {
         let mut payload = serde_json::to_vec(value)?;
-        if payload.len() > MAX_FRAME_LEN {
+        if payload.len() > self.max_frame_len {
             return Err(Error::FrameTooLarge {
-                max: MAX_FRAME_LEN,
+                max: self.max_frame_len,
                 framing: "json",
             });
         }
@@ -114,7 +154,7 @@ impl Codec {
         Ok(payload)
     }
 
-    async fn read_json_line<R, T>(reader: &mut R) -> Result<Option<T>, FrameReadError>
+    async fn read_json_line<R, T>(self, reader: &mut R) -> Result<Option<T>, FrameReadError>
     where
         R: AsyncBufRead + Unpin,
         T: DeserializeOwned,
@@ -136,7 +176,7 @@ impl Codec {
                 }
                 match available.iter().position(|byte| *byte == b'\n') {
                     Some(index) => {
-                        if buf.len() + index > MAX_FRAME_LEN {
+                        if buf.len().saturating_add(index) > self.max_frame_len {
                             ReadStep::OversizedLine(index + 1)
                         } else {
                             buf.extend_from_slice(&available[..index]);
@@ -144,7 +184,7 @@ impl Codec {
                         }
                     }
                     None => {
-                        if buf.len() + available.len() > MAX_FRAME_LEN {
+                        if buf.len().saturating_add(available.len()) > self.max_frame_len {
                             ReadStep::Oversized
                         } else {
                             buf.extend_from_slice(available);
@@ -163,17 +203,18 @@ impl Codec {
                 ReadStep::OversizedLine(consumed) => {
                     reader.consume(consumed);
                     return Err(FrameReadError::Recoverable(Error::FrameTooLarge {
-                        max: MAX_FRAME_LEN,
+                        max: self.max_frame_len,
                         framing: "json",
                     }));
                 }
                 ReadStep::Chunk(consumed) => reader.consume(consumed),
                 ReadStep::Oversized => {
-                    let resynced = Self::drain_to_newline(reader)
+                    let resynced = self
+                        .drain_to_newline(reader)
                         .await
                         .map_err(FrameReadError::Fatal)?;
                     let err = Error::FrameTooLarge {
-                        max: MAX_FRAME_LEN,
+                        max: self.max_frame_len,
                         framing: "json",
                     };
                     return if resynced {
@@ -188,14 +229,15 @@ impl Codec {
 
     /// Drains an oversized JSON line up to and including its terminating newline.
     ///
-    /// Returns `Ok(true)` once a newline or EOF is reached within [`MAX_DRAIN_LEN`]
-    /// bytes so the next read starts cleanly on a new frame boundary. Returns
+    /// Returns `Ok(true)` once a newline or EOF is reached within the drain
+    /// budget so the next read starts cleanly on a new frame boundary. Returns
     /// `Ok(false)` if the budget is exhausted before a newline arrives, signaling
     /// the caller to close the stream rather than risk frame desynchronization.
-    async fn drain_to_newline<R>(reader: &mut R) -> Result<bool, Error>
+    async fn drain_to_newline<R>(self, reader: &mut R) -> Result<bool, Error>
     where
         R: AsyncBufRead + Unpin,
     {
+        let max_drain_len = self.max_drain_len();
         let mut drained = 0usize;
         loop {
             let (consumed, finished, exceeded) = {
@@ -206,7 +248,7 @@ impl Codec {
                 match available.iter().position(|byte| *byte == b'\n') {
                     Some(index) => {
                         let to_consume = index + 1;
-                        if drained + to_consume > MAX_DRAIN_LEN {
+                        if drained.saturating_add(to_consume) > max_drain_len {
                             (0, false, true)
                         } else {
                             (to_consume, true, false)
@@ -214,7 +256,7 @@ impl Codec {
                     }
                     None => {
                         let len = available.len();
-                        if drained + len > MAX_DRAIN_LEN {
+                        if drained.saturating_add(len) > max_drain_len {
                             (0, false, true)
                         } else {
                             (len, false, false)
@@ -234,20 +276,23 @@ impl Codec {
     }
 
     #[cfg(feature = "msgpack")]
-    fn encode_msgpack_frame<T>(value: &T) -> Result<Vec<u8>, Error>
+    fn encode_msgpack_frame<T>(self, value: &T) -> Result<Vec<u8>, Error>
     where
         T: Serialize,
     {
         let mut payload = Vec::new();
         let mut serializer = rmp_serde::Serializer::new(&mut payload).with_struct_map();
         value.serialize(&mut serializer)?;
-        if payload.len() > MAX_FRAME_LEN {
+        if payload.len() > self.max_frame_len {
             return Err(Error::FrameTooLarge {
-                max: MAX_FRAME_LEN,
+                max: self.max_frame_len,
                 framing: "msgpack",
             });
         }
-        let len = payload.len() as u32;
+        let len = u32::try_from(payload.len()).map_err(|_| Error::FrameTooLarge {
+            max: u32::MAX as usize,
+            framing: "msgpack",
+        })?;
         let mut frame = Vec::with_capacity(4 + payload.len());
         frame.extend_from_slice(&len.to_be_bytes());
         frame.extend_from_slice(&payload);
@@ -255,7 +300,7 @@ impl Codec {
     }
 
     #[cfg(feature = "msgpack")]
-    async fn read_msgpack_frame<R, T>(reader: &mut R) -> Result<Option<T>, FrameReadError>
+    async fn read_msgpack_frame<R, T>(self, reader: &mut R) -> Result<Option<T>, FrameReadError>
     where
         R: AsyncBufRead + Unpin,
         T: DeserializeOwned,
@@ -275,12 +320,12 @@ impl Codec {
             .await
             .map_err(|err| FrameReadError::Fatal(Error::from(err)))?;
         let payload_len = u32::from_be_bytes(len) as usize;
-        if payload_len > MAX_FRAME_LEN {
+        if payload_len > self.max_frame_len {
             let err = Error::FrameTooLarge {
-                max: MAX_FRAME_LEN,
+                max: self.max_frame_len,
                 framing: "msgpack",
             };
-            if payload_len > MAX_FRAME_LEN + MAX_DRAIN_LEN {
+            if payload_len > self.max_frame_len.saturating_add(self.max_drain_len()) {
                 return Err(FrameReadError::Fatal(err));
             }
             Self::drain_msgpack_payload(reader, payload_len)

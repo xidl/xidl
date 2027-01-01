@@ -1,12 +1,15 @@
-use super::{FrameKind, TransportOptions};
+use super::{DEFAULT_MAX_FRAME_LEN, FrameKind, TransportOptions};
 
 #[test]
 fn transport_options_switches_frame_kind() {
     let options = TransportOptions::default();
     assert_eq!(options.frame_kind(), FrameKind::Text);
+    assert_eq!(options.max_frame_len(), DEFAULT_MAX_FRAME_LEN);
     let binary = options.with_frame_kind(FrameKind::Binary);
     assert_eq!(binary.frame_kind(), FrameKind::Binary);
     assert_ne!(options, binary);
+    assert_eq!(options.with_max_frame_len(0).max_frame_len(), 1);
+    assert_eq!(options.with_max_frame_len(1024).max_frame_len(), 1024);
 }
 
 #[cfg(feature = "tokio")]

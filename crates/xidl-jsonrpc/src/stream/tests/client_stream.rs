@@ -162,13 +162,13 @@ async fn client_stream_writer_open_msgpack_roundtrips() {
     let (client, mut server) = tokio::io::duplex(1024);
     let server_task = tokio::spawn(async move {
         let mut reader = tokio::io::BufReader::new(&mut server);
-        let req: serde_json::Value = crate::codec::Codec::Msgpack
+        let req: serde_json::Value = crate::codec::Codec::msgpack()
             .read(&mut reader)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(req["method"], "upload");
-        crate::codec::Codec::Msgpack
+        crate::codec::Codec::msgpack()
             .write(
                 &mut server,
                 &json!({"jsonrpc": "2.0", "id": 1, "result": null}),
@@ -197,19 +197,19 @@ async fn client_stream_writer_open_msgpack_roundtrips() {
 async fn open_bidi_server_msgpack_round_trips() {
     let (mut client, server) = tokio::io::duplex(512);
     let client_task = tokio::spawn(async move {
-        crate::codec::Codec::Msgpack
+        crate::codec::Codec::msgpack()
             .write(&mut client, &json!({"from_client": 7}))
             .await
             .unwrap();
         let mut reader = tokio::io::BufReader::new(client);
-        let reply: serde_json::Value = crate::codec::Codec::Msgpack
+        let reply: serde_json::Value = crate::codec::Codec::msgpack()
             .read(&mut reader)
             .await
             .unwrap()
             .expect("server msgpack frame");
         assert_eq!(reply, json!({"ping": 1}));
         assert!(
-            crate::codec::Codec::Msgpack
+            crate::codec::Codec::msgpack()
                 .read::<_, serde_json::Value>(&mut reader)
                 .await
                 .unwrap()
@@ -222,4 +222,111 @@ async fn open_bidi_server_msgpack_round_trips() {
     reader_writer.write(json!({"ping": 1})).await.unwrap();
     reader_writer.close().await.unwrap();
     client_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn stream_options_enforce_custom_max_frame_len() {
+    let options = crate::stream::StreamOptions::default().with_max_frame_len(128);
+    assert_eq!(options.max_frame_len(), 128);
+    assert_eq!(
+        crate::stream::StreamOptions::new()
+            .with_max_frame_len(0)
+            .max_frame_len(),
+        1
+    );
+
+    let (client, server) = tokio::io::duplex(1024);
+    let server_task = tokio::spawn(async move {
+        let mut server = server;
+        let mut req = [0_u8; 128];
+        let _ = server.read(&mut req).await.unwrap();
+        server
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n")
+            .await
+            .unwrap();
+        let mut bidi = options.open_bidi_server(server);
+        let item = bidi.read().await.unwrap().unwrap();
+        assert_eq!(item, json!({"ok": 1}));
+        bidi.write(json!({"oversized": "x".repeat(200)}))
+            .await
+            .unwrap();
+        let err = bidi
+            .close()
+            .await
+            .expect_err("server stream write above custom limit must fail");
+        assert!(matches!(
+            err,
+            Error::FrameTooLarge {
+                max: 128,
+                framing: "json"
+            }
+        ));
+    });
+
+    let mut bidi = options.open_bidi_client(client, "bidi").await.unwrap();
+    bidi.write(json!({"ok": 1})).await.unwrap();
+    assert!(bidi.read().await.is_none());
+    bidi.close().await.unwrap();
+    server_task.await.unwrap();
+
+    let (client, server) = tokio::io::duplex(1024);
+    let server_task = tokio::spawn(async move {
+        let mut server = server;
+        let mut req = [0_u8; 128];
+        let _ = server.read(&mut req).await.unwrap();
+        server
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n")
+            .await
+            .unwrap();
+        let large = format!("{{\"data\":\"{}\"}}\n", "x".repeat(200));
+        server.write_all(large.as_bytes()).await.unwrap();
+        server.shutdown().await.unwrap();
+    });
+    let mut reader = options
+        .open_server_stream_client(client, "events", json!({}))
+        .await
+        .unwrap();
+    let err = reader
+        .read()
+        .await
+        .expect("stream must yield frame-limit error")
+        .expect_err("frame above custom limit must fail");
+    assert!(matches!(
+        err,
+        Error::FrameTooLarge {
+            max: 128,
+            framing: "json"
+        }
+    ));
+    server_task.await.unwrap();
+
+    let (client, server) = tokio::io::duplex(1024);
+    let server_task = tokio::spawn(async move {
+        let mut server = server;
+        let mut req = [0_u8; 128];
+        let _ = server.read(&mut req).await.unwrap();
+        server
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n")
+            .await
+            .unwrap();
+        let mut bidi = options.open_bidi_server(server);
+        let item = bidi.read().await.unwrap().unwrap();
+        assert_eq!(item, json!({"n": 5}));
+        assert!(bidi.read().await.is_none());
+        bidi.write(json!({"sum": 5})).await.unwrap();
+        bidi.close().await.unwrap();
+    });
+    let mut writer = options.open_client_stream(client, "upload").await.unwrap();
+    writer.write(json!({"n": 5})).await.unwrap();
+    let response = writer.close().await.unwrap();
+    assert_eq!(response, json!({"sum": 5}));
+    server_task.await.unwrap();
+
+    #[cfg(feature = "msgpack")]
+    {
+        let mp_options = crate::stream::StreamOptions::new()
+            .with_max_frame_len(256)
+            .with_msgpack();
+        assert_eq!(mp_options.max_frame_len(), 256);
+    }
 }

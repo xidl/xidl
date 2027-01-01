@@ -1,37 +1,69 @@
-#[cfg(unix)]
-use std::os::unix::fs::FileTypeExt;
-#[cfg(unix)]
+use std::fs::{DirBuilder, Permissions};
+use std::net::SocketAddr;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use std::net::SocketAddr;
+use crate::transport::{Listener, Stream, loopback_peer_addr};
 
-use super::{Listener, Stream, loopback_peer_addr};
+const SOCKET_DIR_MODE: u32 = 0o700;
+const SOCKET_FILE_MODE: u32 = 0o600;
 
 /// Unix-domain socket transport listener.
-#[cfg(unix)]
 pub struct IpcListener {
     path: PathBuf,
     inner: tokio::net::UnixListener,
+    expected_uid: u32,
 }
 
-#[cfg(unix)]
 impl IpcListener {
-    /// Binds a unix domain socket at `path`, reclaiming a stale socket file
-    /// only when no live listener still accepts on it.
+    /// Binds a Unix-domain socket at `path` with owner-only permissions.
+    ///
+    /// Reclaims a stale socket file only when no live listener answers.
     pub fn bind(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        match tokio::net::UnixListener::bind(&path) {
-            Ok(inner) => Ok(Self { path, inner }),
+        Self::create_parent_dir(&path)?;
+        let inner = match tokio::net::UnixListener::bind(&path) {
+            Ok(inner) => inner,
             Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
                 Self::reclaim_stale_socket(&path)?;
-                let inner = tokio::net::UnixListener::bind(&path)?;
-                Ok(Self { path, inner })
+                tokio::net::UnixListener::bind(&path)?
             }
-            Err(err) => Err(err),
+            Err(err) => return Err(err),
+        };
+        let listener = Self {
+            path,
+            inner,
+            expected_uid: Self::current_euid(),
+        };
+        std::fs::set_permissions(&listener.path, Permissions::from_mode(SOCKET_FILE_MODE))?;
+        Ok(listener)
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_expected_uid(mut self, expected_uid: u32) -> Self {
+        self.expected_uid = expected_uid;
+        self
+    }
+
+    pub(super) fn current_euid() -> u32 {
+        unsafe extern "C" {
+            fn geteuid() -> u32;
         }
+        // SAFETY: POSIX `geteuid` takes no arguments, has no preconditions,
+        // is thread-safe, and cannot fail.
+        unsafe { geteuid() }
+    }
+
+    fn create_parent_dir(path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(SOCKET_DIR_MODE)
+                .create(parent)?;
+        }
+        Ok(())
     }
 
     /// Removes a stale socket file at `path` when no live listener answers.
@@ -82,7 +114,6 @@ impl IpcListener {
     }
 }
 
-#[cfg(unix)]
 impl Drop for IpcListener {
     fn drop(&mut self) {
         match std::fs::remove_file(&self.path) {
@@ -93,14 +124,19 @@ impl Drop for IpcListener {
     }
 }
 
-#[cfg(unix)]
 #[async_trait::async_trait]
 impl Listener for IpcListener {
     async fn accept(
         &self,
     ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, SocketAddr)> {
-        let (stream, _peer) = self.inner.accept().await?;
-        Ok((Box::new(stream), loopback_peer_addr()))
+        loop {
+            let (stream, _peer) = self.inner.accept().await?;
+            let cred = stream.peer_cred()?;
+            if cred.uid() != self.expected_uid {
+                continue;
+            }
+            return Ok((Box::new(stream), loopback_peer_addr()));
+        }
     }
 
     fn endpoint(&self) -> Option<String> {
@@ -109,7 +145,6 @@ impl Listener for IpcListener {
 }
 
 /// Connects to the Unix-domain socket at `path`.
-#[cfg(unix)]
 pub async fn connect_ipc(path: &str) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
     let stream = tokio::net::UnixStream::connect(path).await?;
     Ok(Box::new(stream))

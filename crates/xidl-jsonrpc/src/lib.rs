@@ -22,7 +22,7 @@ pub use async_stream;
 #[cfg(feature = "tokio")]
 pub use async_trait;
 #[cfg(feature = "tokio")]
-pub use client::{Client, ConcurrentClient};
+pub use client::{Client, ConcurrentClient, ConcurrentClientBuilder};
 pub use error::{Error, ErrorCode};
 #[cfg(feature = "tokio")]
 pub use futures_util;
@@ -44,7 +44,7 @@ pub use transport::{BoundListener, Listener, Stream, bind, connect, connect_inpr
 pub use transport::{FrameKind, TransportOptions};
 #[cfg(feature = "tokio")]
 pub use transport::{InprocListener, IoListener};
-#[cfg(all(feature = "transport-ipc", unix))]
+#[cfg(all(feature = "transport-ipc", any(unix, windows)))]
 pub use transport::{IpcListener, connect_ipc};
 #[cfg(feature = "transport-quic")]
 pub use transport::{QuicListener, connect_quic};

@@ -38,16 +38,9 @@ impl Endpoint {
         let listener: Box<dyn Listener> = match self {
             Endpoint::Inproc(name) => Box::new(InprocListener::bind(name)?),
             Endpoint::Ipc(path) => {
-                #[cfg(all(feature = "transport-ipc", unix))]
+                #[cfg(all(feature = "transport-ipc", any(unix, windows)))]
                 {
                     Box::new(super::IpcListener::bind(path)?)
-                }
-                #[cfg(all(feature = "transport-ipc", windows))]
-                {
-                    let _ = path;
-                    return Err(super::unsupported(
-                        "ipc transport is unsupported on windows",
-                    ));
                 }
                 #[cfg(not(feature = "transport-ipc"))]
                 {
@@ -93,13 +86,7 @@ impl Endpoint {
             Endpoint::WebSocket(endpoint) => {
                 #[cfg(feature = "transport-websocket")]
                 {
-                    Box::new(
-                        super::WebSocketListener::bind_with_frame_kind(
-                            &endpoint,
-                            options.frame_kind(),
-                        )
-                        .await?,
-                    )
+                    Box::new(super::WebSocketListener::bind_with_options(&endpoint, options).await?)
                 }
                 #[cfg(not(feature = "transport-websocket"))]
                 {
@@ -141,16 +128,9 @@ impl Endpoint {
         match self {
             Endpoint::Inproc(name) => Ok(Box::new(connect_inproc(&name)?)),
             Endpoint::Ipc(path) => {
-                #[cfg(all(feature = "transport-ipc", unix))]
+                #[cfg(all(feature = "transport-ipc", any(unix, windows)))]
                 {
                     super::connect_ipc(&path).await
-                }
-                #[cfg(all(feature = "transport-ipc", windows))]
-                {
-                    let _ = path;
-                    Err(super::unsupported(
-                        "ipc transport is unsupported on windows",
-                    ))
                 }
                 #[cfg(not(feature = "transport-ipc"))]
                 {

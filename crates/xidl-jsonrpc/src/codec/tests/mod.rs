@@ -48,7 +48,7 @@ impl AsyncBufRead for OversizedChunkThenEof {
 async fn json_codec_serializes_and_terminates_with_newline() {
     let (mut writer, mut reader) = tokio::io::duplex(128);
     let task = tokio::spawn(async move {
-        Codec::Json
+        Codec::json()
             .write(&mut writer, &json!({"ok": true}))
             .await
             .unwrap();
@@ -69,14 +69,14 @@ async fn json_codec_handles_success_eof_and_parse_errors() {
     writer.shutdown().await.unwrap();
 
     let mut reader = BufReader::new(reader);
-    let first = Codec::Json
+    let first = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(first, json!({"value": 1}));
     assert!(
-        Codec::Json
+        Codec::json()
             .read::<_, serde_json::Value>(&mut reader)
             .await
             .unwrap()
@@ -88,7 +88,7 @@ async fn json_codec_handles_success_eof_and_parse_errors() {
     writer.shutdown().await.unwrap();
     let mut reader = BufReader::new(reader);
     assert!(
-        Codec::Json
+        Codec::json()
             .read::<_, serde_json::Value>(&mut reader)
             .await
             .is_err()
@@ -100,7 +100,7 @@ async fn json_codec_handles_success_eof_and_parse_errors() {
 async fn msgpack_codec_roundtrips_with_length_prefix() {
     let (mut writer, mut reader) = tokio::io::duplex(256);
     let task = tokio::spawn(async move {
-        Codec::Msgpack
+        Codec::msgpack()
             .write(&mut writer, &json!({"ok": true, "n": 7}))
             .await
             .unwrap();
@@ -130,14 +130,14 @@ async fn msgpack_codec_reads_frames_and_reports_eof() {
     writer.shutdown().await.unwrap();
 
     let mut reader = BufReader::new(reader);
-    let first = Codec::Msgpack
+    let first = Codec::msgpack()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(first, json!({"value": 1}));
     assert!(
-        Codec::Msgpack
+        Codec::msgpack()
             .read::<_, serde_json::Value>(&mut reader)
             .await
             .unwrap()
@@ -148,7 +148,7 @@ async fn msgpack_codec_reads_frames_and_reports_eof() {
 #[tokio::test]
 async fn json_codec_rejects_oversized_frames_and_resyncs() {
     let (mut writer, reader) = tokio::io::duplex(64 * 1024);
-    let oversized = format!("{}x\n", "x".repeat(super::MAX_FRAME_LEN + 1));
+    let oversized = format!("{}x\n", "x".repeat(super::DEFAULT_MAX_FRAME_LEN + 1));
     let writer_task = tokio::spawn(async move {
         writer.write_all(oversized.as_bytes()).await.unwrap();
         writer.write_all(b"{\"ok\":true}\n").await.unwrap();
@@ -156,7 +156,7 @@ async fn json_codec_rejects_oversized_frames_and_resyncs() {
     });
 
     let mut reader = BufReader::new(reader);
-    let err = Codec::Json
+    let err = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("oversized frame should be rejected");
@@ -165,10 +165,10 @@ async fn json_codec_rejects_oversized_frames_and_resyncs() {
         crate::Error::FrameTooLarge {
             max,
             framing: "json"
-        } if *max == super::MAX_FRAME_LEN
+        } if *max == super::DEFAULT_MAX_FRAME_LEN
     ));
 
-    let next = Codec::Json
+    let next = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
@@ -181,7 +181,7 @@ async fn json_codec_rejects_oversized_frames_and_resyncs() {
 #[tokio::test]
 async fn msgpack_codec_rejects_oversized_frames_and_resyncs() {
     let (mut writer, reader) = tokio::io::duplex(64 * 1024);
-    let payload_len = super::MAX_FRAME_LEN + 1;
+    let payload_len = super::DEFAULT_MAX_FRAME_LEN + 1;
     let writer_task = tokio::spawn(async move {
         writer
             .write_all(&(payload_len as u32).to_be_bytes())
@@ -205,7 +205,7 @@ async fn msgpack_codec_rejects_oversized_frames_and_resyncs() {
     });
 
     let mut reader = BufReader::new(reader);
-    let err = Codec::Msgpack
+    let err = Codec::msgpack()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("oversized msgpack frame should be rejected");
@@ -214,10 +214,10 @@ async fn msgpack_codec_rejects_oversized_frames_and_resyncs() {
         crate::Error::FrameTooLarge {
             max,
             framing: "msgpack"
-        } if *max == super::MAX_FRAME_LEN
+        } if *max == super::DEFAULT_MAX_FRAME_LEN
     ));
 
-    let next = Codec::Msgpack
+    let next = Codec::msgpack()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
@@ -233,7 +233,7 @@ async fn json_codec_parses_line_without_trailing_newline_on_eof() {
     writer.shutdown().await.unwrap();
 
     let mut reader = BufReader::new(reader);
-    let value = Codec::Json
+    let value = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
@@ -244,14 +244,14 @@ async fn json_codec_parses_line_without_trailing_newline_on_eof() {
 #[tokio::test]
 async fn json_codec_reports_frame_too_large_when_oversize_line_ends_at_eof() {
     let (mut writer, reader) = tokio::io::duplex(64 * 1024);
-    let oversized = "x".repeat(super::MAX_FRAME_LEN + 1);
+    let oversized = "x".repeat(super::DEFAULT_MAX_FRAME_LEN + 1);
     let writer_task = tokio::spawn(async move {
         writer.write_all(oversized.as_bytes()).await.unwrap();
         writer.shutdown().await.unwrap();
     });
 
     let mut reader = BufReader::new(reader);
-    let err = Codec::Json
+    let err = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("an unterminated oversized line must be rejected");
@@ -260,7 +260,7 @@ async fn json_codec_reports_frame_too_large_when_oversize_line_ends_at_eof() {
         crate::Error::FrameTooLarge {
             max,
             framing: "json"
-        } if *max == super::MAX_FRAME_LEN
+        } if *max == super::DEFAULT_MAX_FRAME_LEN
     ));
     writer_task.await.unwrap();
 }
@@ -269,7 +269,7 @@ async fn json_codec_reports_frame_too_large_when_oversize_line_ends_at_eof() {
 #[tokio::test]
 async fn msgpack_codec_reports_frame_too_large_when_payload_is_truncated() {
     let (mut writer, reader) = tokio::io::duplex(64 * 1024);
-    let payload_len = super::MAX_FRAME_LEN + 1;
+    let payload_len = super::DEFAULT_MAX_FRAME_LEN + 1;
     writer
         .write_all(&(payload_len as u32).to_be_bytes())
         .await
@@ -279,7 +279,7 @@ async fn msgpack_codec_reports_frame_too_large_when_payload_is_truncated() {
     writer.shutdown().await.unwrap();
 
     let mut reader = BufReader::new(reader);
-    let err = Codec::Msgpack
+    let err = Codec::msgpack()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("an oversized truncated msgpack frame must be rejected");
@@ -288,7 +288,7 @@ async fn msgpack_codec_reports_frame_too_large_when_payload_is_truncated() {
         crate::Error::FrameTooLarge {
             max,
             framing: "msgpack"
-        } if *max == super::MAX_FRAME_LEN
+        } if *max == super::DEFAULT_MAX_FRAME_LEN
     ));
 }
 
@@ -305,7 +305,7 @@ async fn json_codec_reads_frame_split_across_chunks() {
     });
 
     let mut reader = BufReader::new(reader);
-    let value = Codec::Json
+    let value = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .unwrap()
@@ -317,10 +317,10 @@ async fn json_codec_reads_frame_split_across_chunks() {
 #[tokio::test]
 async fn json_codec_reports_frame_too_large_when_reader_drains_to_eof() {
     let mut reader = OversizedChunkThenEof {
-        chunk: vec![b'x'; super::MAX_FRAME_LEN + 1],
+        chunk: vec![b'x'; super::DEFAULT_MAX_FRAME_LEN + 1],
         served: false,
     };
-    let err = Codec::Json
+    let err = Codec::json()
         .read::<_, serde_json::Value>(&mut reader)
         .await
         .expect_err("an oversized chunk followed by EOF must be rejected");
@@ -329,6 +329,6 @@ async fn json_codec_reports_frame_too_large_when_reader_drains_to_eof() {
         crate::Error::FrameTooLarge {
             max,
             framing: "json"
-        } if *max == super::MAX_FRAME_LEN
+        } if *max == super::DEFAULT_MAX_FRAME_LEN
     ));
 }

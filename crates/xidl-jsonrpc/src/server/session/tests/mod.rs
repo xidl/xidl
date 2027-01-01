@@ -25,7 +25,7 @@ impl SessionFixture {
         ServerSession::with_limits(
             stream,
             handler,
-            Codec::Json,
+            Codec::json(),
             SessionLimits::new(
                 Arc::new(Semaphore::new(256)),
                 DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,

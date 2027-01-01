@@ -63,7 +63,7 @@ async fn concurrent_client_msgpack_roundtrips_a_call() {
     let (server_read, mut server_write) = tokio::io::split(server_side);
     let server = tokio::spawn(async move {
         let mut server_read = BufReader::new(server_read);
-        let request: serde_json::Value = crate::codec::Codec::Msgpack
+        let request: serde_json::Value = crate::codec::Codec::msgpack()
             .read(&mut server_read)
             .await
             .unwrap()
@@ -72,7 +72,7 @@ async fn concurrent_client_msgpack_roundtrips_a_call() {
             request,
             json!({"jsonrpc": "2.0", "id": 1, "method": "sum", "params": {"a": 1}})
         );
-        crate::codec::Codec::Msgpack
+        crate::codec::Codec::msgpack()
             .write(
                 &mut server_write,
                 &json!({"jsonrpc": "2.0", "id": 1, "result": {"ok": true}}),
@@ -321,12 +321,12 @@ async fn concurrent_client_with_timeout_msgpack_roundtrips() {
     let (server_read, mut server_write) = tokio::io::split(server_side);
     let server = tokio::spawn(async move {
         let mut server_read = BufReader::new(server_read);
-        let _request: serde_json::Value = crate::codec::Codec::Msgpack
+        let _request: serde_json::Value = crate::codec::Codec::msgpack()
             .read(&mut server_read)
             .await
             .unwrap()
             .expect("request");
-        crate::codec::Codec::Msgpack
+        crate::codec::Codec::msgpack()
             .write(
                 &mut server_write,
                 &json!({"jsonrpc": "2.0", "id": 1, "result": "ok"}),

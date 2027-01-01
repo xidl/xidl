@@ -31,8 +31,7 @@ fn core_helpers_return_expected_values() {
         std::net::SocketAddr::from(([127, 0, 0, 1], 0))
     );
     #[cfg(any(
-        windows,
-        not(unix),
+        not(any(unix, windows)),
         not(feature = "transport-ipc"),
         not(feature = "transport-tcp"),
         not(feature = "transport-quic"),
@@ -154,7 +153,7 @@ async fn endpoint_bind_and_connect_cover_supported_and_unsupported_schemes() {
     }
 
     let unsupported_endpoints: &[&str] = &[
-        #[cfg(not(all(feature = "transport-ipc", unix)))]
+        #[cfg(not(all(feature = "transport-ipc", any(unix, windows))))]
         "ipc://unsupported",
         #[cfg(not(feature = "transport-quic"))]
         "quic://127.0.0.1:9999",

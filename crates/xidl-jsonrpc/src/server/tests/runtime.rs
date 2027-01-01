@@ -31,7 +31,7 @@ async fn builder_rejects_invalid_binding_configurations() {
     };
     assert!(matches!(err, Error::Protocol("listener already set")));
 
-    #[cfg(not(all(feature = "transport-ipc", unix)))]
+    #[cfg(not(feature = "transport-ipc"))]
     {
         let err = match Server::builder()
             .with_service(StubHandler)
@@ -91,7 +91,7 @@ async fn builder_supports_io_builders_and_endpoint_shortcuts() {
         assert_eq!(server.endpoint(), Some(endpoint.as_str()));
     }
 
-    #[cfg(not(all(feature = "transport-ipc", unix)))]
+    #[cfg(not(feature = "transport-ipc"))]
     {
         let err = match Server::builder()
             .with_service(StubHandler)

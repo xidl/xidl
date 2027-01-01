@@ -122,7 +122,7 @@ async fn batch_responses_route_out_of_order() {
         let (read_half, write_half) = tokio::io::split(server_side);
         let mut reader = tokio::io::BufReader::new(read_half);
         let mut writer = tokio::io::BufWriter::new(write_half);
-        let codec = crate::codec::Codec::Json;
+        let codec = crate::codec::Codec::json();
         let handshake: Value = codec
             .read(&mut reader)
             .await
