@@ -1,4 +1,5 @@
 mod client_stream;
+mod timeouts;
 
 use crate::Error;
 use crate::stream::{

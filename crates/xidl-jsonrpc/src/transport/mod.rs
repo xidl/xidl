@@ -40,8 +40,6 @@ mod tests;
 
 #[cfg(feature = "tokio")]
 pub(crate) use core::AcceptError;
-#[cfg(feature = "tokio")]
-pub(crate) use core::loopback_peer_addr;
 #[cfg(all(
     feature = "tokio",
     any(
@@ -55,7 +53,7 @@ pub(crate) use core::loopback_peer_addr;
 ))]
 pub(crate) use core::unsupported;
 #[cfg(feature = "tokio")]
-pub use core::{BoundListener, Listener, Stream};
+pub use core::{BoundListener, Listener, PeerInfo, Stream};
 #[cfg(feature = "tokio")]
 pub(crate) use framing::DEFAULT_MAX_FRAME_LEN;
 pub use framing::{FrameKind, TransportOptions};

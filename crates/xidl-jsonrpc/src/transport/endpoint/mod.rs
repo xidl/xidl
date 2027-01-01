@@ -8,6 +8,8 @@ pub(super) enum Endpoint {
     Tls(String),
     WebSocket(String),
     Tcp(String),
+    /// A schemeless filesystem or named-pipe path that requires `ipc://`.
+    InvalidPath(String),
     /// A scheme that is not recognized by any transport.
     Unsupported(String),
 }
@@ -28,6 +30,8 @@ impl Endpoint {
             Self::Tcp(addr.to_string())
         } else if endpoint.contains("://") {
             Self::Unsupported(endpoint.to_string())
+        } else if endpoint.starts_with('/') || endpoint.starts_with('\\') {
+            Self::InvalidPath(endpoint.to_string())
         } else {
             Self::Tcp(endpoint.to_string())
         }
@@ -108,6 +112,14 @@ impl Endpoint {
                         "tcp transport requires `transport-tcp` feature",
                     ));
                 }
+            }
+            Endpoint::InvalidPath(endpoint) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "endpoint path requires `ipc://` scheme (use `ipc://{endpoint}`): {endpoint}"
+                    ),
+                ));
             }
             Endpoint::Unsupported(endpoint) => {
                 return Err(std::io::Error::new(
@@ -190,6 +202,7 @@ impl Endpoint {
                 #[cfg(feature = "transport-tcp")]
                 {
                     let stream = tokio::net::TcpStream::connect(&addr).await?;
+                    let _ = stream.set_nodelay(true);
                     Ok(Box::new(stream))
                 }
                 #[cfg(not(feature = "transport-tcp"))]
@@ -200,6 +213,12 @@ impl Endpoint {
                     ))
                 }
             }
+            Endpoint::InvalidPath(endpoint) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "endpoint path requires `ipc://` scheme (use `ipc://{endpoint}`): {endpoint}"
+                ),
+            )),
             Endpoint::Unsupported(endpoint) => Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 format!("unsupported scheme: {endpoint}"),
@@ -215,7 +234,7 @@ impl Endpoint {
                 endpoint.clone()
             }
             Endpoint::Tcp(addr) => format!("tcp://{addr}"),
-            Endpoint::Unsupported(endpoint) => endpoint.clone(),
+            Endpoint::InvalidPath(endpoint) | Endpoint::Unsupported(endpoint) => endpoint.clone(),
         }
     }
 }

@@ -78,6 +78,44 @@ async fn bind_and_connect_quic_cover_feature_enabled_dispatch() {
 }
 
 #[test]
+fn parse_rejects_schemeless_paths_with_ipc_hint() {
+    for raw in ["/tmp/xidl.sock", r"\\.\pipe\xidl", r"\pipe\xidl"] {
+        match Endpoint::parse(raw) {
+            Endpoint::InvalidPath(path) => assert_eq!(path, raw),
+            _ => panic!("expected invalid path endpoint for {raw}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn bind_and_connect_reject_schemeless_paths_advising_ipc_scheme() {
+    let options = crate::TransportOptions::new();
+    for raw in ["/tmp/xidl-test.sock", r"\\.\pipe\xidl-test"] {
+        let bind_err = options
+            .bind(raw)
+            .await
+            .err()
+            .expect("schemeless path bind must fail");
+        assert_eq!(bind_err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            bind_err.to_string().contains("ipc://"),
+            "bind error must advise ipc://, got: {bind_err}"
+        );
+
+        let connect_err = options
+            .connect(raw)
+            .await
+            .err()
+            .expect("schemeless path connect must fail");
+        assert_eq!(connect_err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            connect_err.to_string().contains("ipc://"),
+            "connect error must advise ipc://, got: {connect_err}"
+        );
+    }
+}
+
+#[test]
 fn parse_marks_unknown_schemes_as_unsupported() {
     match Endpoint::parse("foo://bar") {
         Endpoint::Unsupported(endpoint) => assert_eq!(endpoint, "foo://bar"),

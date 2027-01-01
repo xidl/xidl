@@ -3,7 +3,7 @@ mod security;
 #[cfg(all(feature = "transport-ipc", unix))]
 use super::test_ipc::TempIpcPath;
 use crate::transport::{
-    BoundListener, InprocListener, IoListener, Listener, bind, connect, connect_inproc,
+    BoundListener, InprocListener, IoListener, Listener, PeerInfo, bind, connect, connect_inproc,
 };
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -15,7 +15,7 @@ impl Listener for EndpointlessListener {
         &self,
     ) -> std::io::Result<(
         Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        std::net::SocketAddr,
+        PeerInfo,
     )> {
         Err(std::io::Error::new(
             std::io::ErrorKind::BrokenPipe,
@@ -26,10 +26,29 @@ impl Listener for EndpointlessListener {
 
 #[test]
 fn core_helpers_return_expected_values() {
-    assert_eq!(
-        super::core::loopback_peer_addr(),
-        std::net::SocketAddr::from(([127, 0, 0, 1], 0))
-    );
+    assert!(super::core::AcceptError::is_transient(
+        &std::io::Error::new(
+            std::io::ErrorKind::NotConnected,
+            "peer disconnected before accept"
+        )
+    ));
+    assert!(!super::core::AcceptError::is_transient(
+        &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")
+    ));
+    #[cfg(unix)]
+    {
+        assert!(super::core::AcceptError::is_resource_exhausted(
+            &std::io::Error::from_raw_os_error(24)
+        ));
+        assert!(super::core::AcceptError::is_resource_exhausted(
+            &std::io::Error::from_raw_os_error(23)
+        ));
+        assert!(!super::core::AcceptError::is_resource_exhausted(
+            &std::io::Error::from_raw_os_error(13)
+        ));
+    }
+    assert!(!super::core::AcceptError::is_fd_exhaustion_code(None));
+    assert!(!super::core::AcceptError::is_fd_exhaustion_code(Some(1)));
     #[cfg(any(
         not(any(unix, windows)),
         not(feature = "transport-ipc"),
@@ -66,7 +85,7 @@ async fn io_listener_accepts_once_and_then_breaks() {
     let expected_vectored = listener_stream.is_write_vectored();
     let listener = IoListener::from_stream(listener_stream);
     let (mut stream, peer) = listener.accept().await.unwrap();
-    assert_eq!(peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
+    assert_eq!(peer, PeerInfo::Other);
     let mut buf = [0_u8; 4];
     stream.read_exact(&mut buf).await.unwrap();
     assert_eq!(&buf, b"ping");

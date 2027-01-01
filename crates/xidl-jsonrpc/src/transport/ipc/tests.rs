@@ -1,4 +1,61 @@
 use super::pipe_name::WindowsPipeName;
+use super::pipe_security::{WindowsConnectRetry, WindowsPipeSddl};
+
+#[test]
+fn windows_pipe_sddl_formats_owner_only_dacl_and_rejects_invalid_sids() {
+    let sddl = WindowsPipeSddl::owner_only("S-1-5-21-3623811015-3361044348-30300820-1013")
+        .expect("format domain user SID");
+    assert_eq!(
+        sddl,
+        "D:P(A;;GA;;;S-1-5-21-3623811015-3361044348-30300820-1013)"
+    );
+
+    let trimmed = WindowsPipeSddl::owner_only("  S-1-5-18 \n").expect("trim whitespace");
+    assert_eq!(trimmed, "D:P(A;;GA;;;S-1-5-18)");
+
+    let wide = WindowsPipeSddl::encode_wide(&trimmed);
+    assert_eq!(wide.last().copied(), Some(0));
+    assert_eq!(
+        String::from_utf16(&wide[..wide.len() - 1]).expect("valid utf-16"),
+        trimmed
+    );
+
+    for invalid in [
+        "",
+        "   ",
+        "WD",
+        "S-1",
+        "S-1-5",
+        "S-1-5-",
+        "S-1-5-abc",
+        "S-1-5-18)(A;;GA;;;WD",
+        "S-1-5-18\0",
+    ] {
+        let err = WindowsPipeSddl::owner_only(invalid).expect_err("invalid SID must fail");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    }
+}
+
+#[test]
+fn windows_connect_retry_bounds_busy_and_not_found_errors() {
+    assert_eq!(
+        WindowsConnectRetry::RETRY_DELAY,
+        std::time::Duration::from_millis(5)
+    );
+    let mut retry = WindowsConnectRetry::new();
+    for _ in 0..WindowsConnectRetry::MAX_BUSY_RETRIES {
+        assert!(retry.should_retry(Some(WindowsConnectRetry::ERROR_PIPE_BUSY)));
+    }
+    assert!(!retry.should_retry(Some(WindowsConnectRetry::ERROR_PIPE_BUSY)));
+
+    for _ in 0..WindowsConnectRetry::MAX_NOT_FOUND_RETRIES {
+        assert!(retry.should_retry(Some(WindowsConnectRetry::ERROR_FILE_NOT_FOUND)));
+    }
+    assert!(!retry.should_retry(Some(WindowsConnectRetry::ERROR_FILE_NOT_FOUND)));
+
+    assert!(!retry.should_retry(Some(5)));
+    assert!(!retry.should_retry(None));
+}
 
 #[test]
 fn windows_pipe_name_preserves_prefixed_names_case_insensitively() {
@@ -51,22 +108,22 @@ fn windows_pipe_name_rejects_empty_and_invalid_inputs() {
 #[cfg(unix)]
 mod unix_tests {
     use super::super::{IpcListener, connect_ipc};
-    use crate::transport::Listener;
     use crate::transport::test_ipc::TempIpcPath;
+    use crate::transport::{Listener, PeerInfo};
     use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[tokio::test]
     async fn ipc_bind_enforces_owner_only_socket_and_new_parent_dir_modes() {
-        let base = TempIpcPath::new("secure-parent");
+        let base = TempIpcPath::new("sec");
         let existing_dir = base.path();
         std::fs::create_dir(existing_dir).expect("create existing dir");
         std::fs::set_permissions(existing_dir, std::fs::Permissions::from_mode(0o755))
             .expect("set existing dir mode");
 
-        let nested_parent = existing_dir.join("nested").join("run");
-        let socket_path = nested_parent.join("rpc.sock");
+        let nested_parent = existing_dir.join("a").join("b");
+        let socket_path = nested_parent.join("s");
         let listener = IpcListener::bind(&socket_path).expect("bind secured ipc socket");
 
         let existing_mode = std::fs::metadata(existing_dir)
@@ -103,7 +160,11 @@ mod unix_tests {
             assert_eq!(&reply, b"pong");
         });
 
-        let (mut server, _peer) = listener.accept().await.expect("accept same-uid peer");
+        let (mut server, peer) = listener.accept().await.expect("accept same-uid peer");
+        assert!(matches!(
+            peer,
+            PeerInfo::Unix { uid, .. } if uid == IpcListener::current_euid()
+        ));
         let mut req = [0_u8; 4];
         server.read_exact(&mut req).await.expect("read ping");
         assert_eq!(&req, b"ping");
@@ -141,16 +202,82 @@ mod unix_tests {
         accept_task.abort();
         let _ = accept_task.await;
     }
+
+    #[tokio::test]
+    async fn ipc_drop_does_not_unlink_replaced_socket_with_different_inode() {
+        let ipc = TempIpcPath::new("replaced-inode");
+        let listener1 = IpcListener::bind(ipc.path()).expect("bind first listener");
+        // Simulate another process replacing the socket at the same path.
+        std::fs::remove_file(ipc.path()).expect("unlink first socket");
+        let listener2 = IpcListener::bind(ipc.path()).expect("bind replacement listener");
+
+        // Dropping the older listener must NOT remove listener2's socket.
+        drop(listener1);
+        assert!(
+            ipc.path().exists(),
+            "dropping stale listener must preserve replacement socket"
+        );
+
+        let path_str = ipc.path().to_string_lossy().into_owned();
+        let client = tokio::spawn(async move {
+            let mut stream = connect_ipc(&path_str)
+                .await
+                .expect("replacement socket must remain connectable");
+            stream.write_all(b"hi").await.expect("write hi");
+            stream.shutdown().await.expect("shutdown");
+        });
+        let (mut accepted, _) = listener2
+            .accept()
+            .await
+            .expect("replacement listener must accept");
+        let mut buf = String::new();
+        accepted.read_to_string(&mut buf).await.expect("read hi");
+        assert_eq!(buf, "hi");
+        client.await.expect("client task");
+        drop(listener2);
+    }
+
+    #[test]
+    fn ipc_bind_rejects_oversized_path_without_creating_parent_dir() {
+        let base = TempIpcPath::new("oversized-parent");
+        let uncreated_parent = base.path().join("must-not-be-created");
+        let oversized = uncreated_parent.join(format!("{}.sock", "a".repeat(120)));
+        let err = IpcListener::bind(&oversized)
+            .err()
+            .expect("oversized unix socket path must fail");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            err.to_string().contains("sun_path"),
+            "error must name sun_path limit, got: {err}"
+        );
+        assert!(
+            !uncreated_parent.exists(),
+            "parent directory must not be created for an oversized socket path"
+        );
+
+        let empty_err = IpcListener::bind("")
+            .err()
+            .expect("empty unix socket path must fail");
+        assert_eq!(empty_err.kind(), std::io::ErrorKind::InvalidInput);
+
+        let nul_err = IpcListener::bind("/tmp/bad\0.sock")
+            .err()
+            .expect("nul byte in unix socket path must fail");
+        assert_eq!(nul_err.kind(), std::io::ErrorKind::InvalidInput);
+    }
 }
 
 #[cfg(windows)]
 mod windows_tests {
+    use super::super::pipe_security::WindowsPipeSecurity;
     use super::super::{IpcListener, connect_ipc};
-    use crate::transport::Listener;
+    use crate::transport::{Listener, PeerInfo};
+    use std::os::windows::io::AsRawHandle;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::windows::named_pipe::ClientOptions;
 
     #[tokio::test]
-    async fn windows_named_pipe_accepts_multiple_clients_and_rejects_duplicate_bind() {
+    async fn windows_named_pipe_accepts_multiple_clients_and_enforces_owner_only_dacl() {
         let name = format!("xidl-ipc-test-{}", std::process::id());
         let listener = IpcListener::bind(&name).expect("bind named pipe");
         assert_eq!(
@@ -158,10 +285,38 @@ mod windows_tests {
             Some(format!(r"ipc://\\.\pipe\{name}").as_str())
         );
 
-        assert!(
-            IpcListener::bind(&name).is_err(),
-            "duplicate bind on active pipe must fail"
+        let dup_err = IpcListener::bind(&name)
+            .err()
+            .expect("duplicate bind on active pipe must fail");
+        assert_eq!(
+            dup_err.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "duplicate first_pipe_instance bind must fail with access denied, got: {dup_err}"
         );
+
+        let current_sid = WindowsPipeSecurity::current_user_sid().expect("query current user SID");
+        let pipe_path = format!(r"\\.\pipe\{name}");
+        let raw_client = ClientOptions::new()
+            .open(&pipe_path)
+            .expect("open pipe for DACL inspection");
+        let dacl = WindowsPipeSecurity::query_handle_dacl_sddl(raw_client.as_raw_handle())
+            .expect("query named pipe DACL");
+        assert!(
+            dacl.contains(&current_sid),
+            "pipe DACL must include current user SID {current_sid}, got: {dacl}"
+        );
+        assert!(
+            !dacl.contains(";;;WD)") && !dacl.contains(";;;AU)"),
+            "pipe DACL must not grant Everyone or Authenticated Users, got: {dacl}"
+        );
+        let (_accepted, peer) = listener.accept().await.expect("accept inspection client");
+        assert_eq!(
+            peer,
+            PeerInfo::WindowsPipe {
+                pid: Some(std::process::id())
+            }
+        );
+        drop(raw_client);
 
         for msg in [b"one!", b"two!"] {
             let target = name.clone();
@@ -174,7 +329,13 @@ mod windows_tests {
                 assert_eq!(&reply, msg);
             });
 
-            let (mut server, _peer) = listener.accept().await.expect("accept named pipe");
+            let (mut server, peer) = listener.accept().await.expect("accept named pipe");
+            assert_eq!(
+                peer,
+                PeerInfo::WindowsPipe {
+                    pid: Some(std::process::id())
+                }
+            );
             let mut buf = [0_u8; 4];
             server.read_exact(&mut buf).await.expect("read request");
             assert_eq!(&buf, msg);

@@ -28,7 +28,7 @@ transport-all = [
   "transport-tls",
   "transport-websocket",
 ]
-transport-ipc = ["tokio", "tokio/net"]
+transport-ipc = ["tokio", "tokio/net", "dep:windows-sys"]
 transport-tcp = ["tokio", "tokio/net"]
 transport-quic = ["tokio", "dep:s2n-quic", "dep:url"]
 transport-tls = [
@@ -81,6 +81,15 @@ url = { version = "2", optional = true }
 tokio-rustls = { version = "0.26", optional = true }
 rustls = { version = "0.23", optional = true }
 rustls-pemfile = { version = "2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
 
 
 [[test]]

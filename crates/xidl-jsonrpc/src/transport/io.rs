@@ -1,8 +1,6 @@
-use std::net::SocketAddr;
-
 use tokio::sync::Mutex;
 
-use super::{Listener, Stream};
+use super::{Listener, PeerInfo, Stream};
 
 /// Listener that yields one existing stream exactly once.
 pub struct IoListener<S> {
@@ -25,7 +23,7 @@ where
 {
     async fn accept(
         &self,
-    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, SocketAddr)> {
+    ) -> std::io::Result<(Box<dyn Stream + Unpin + Send + 'static>, PeerInfo)> {
         let mut io = self.io.lock().await;
         let io = io.take().ok_or_else(|| {
             std::io::Error::new(
@@ -33,6 +31,6 @@ where
                 "io listener already consumed",
             )
         })?;
-        Ok((Box::new(io), SocketAddr::from(([127, 0, 0, 1], 0))))
+        Ok((Box::new(io), PeerInfo::Other))
     }
 }

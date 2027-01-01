@@ -18,7 +18,7 @@ impl crate::transport::Listener for TransientThenStreamListener {
         &self,
     ) -> std::io::Result<(
         Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        std::net::SocketAddr,
+        crate::transport::PeerInfo,
     )> {
         let mut step = self.step.lock().await;
         match *step {
@@ -32,7 +32,7 @@ impl crate::transport::Listener for TransientThenStreamListener {
             1 => {
                 *step = 2;
                 let stream = self.stream.lock().await.take().expect("queued stream");
-                Ok((stream, std::net::SocketAddr::from(([127, 0, 0, 1], 0))))
+                Ok((stream, crate::transport::PeerInfo::Other))
             }
             _ => std::future::pending().await,
         }
@@ -150,5 +150,239 @@ async fn server_builder_enforces_max_connections_and_max_batch_size() {
         json!("batch exceeds maximum size")
     );
 
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn serve_with_shutdown_returns_promptly_with_idle_concurrent_client() {
+    let endpoint = format!("inproc://shutdown-idle-{}", std::process::id());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = Server::builder()
+        .with_service(StubHandler)
+        .with_shutdown_grace_period(Duration::from_secs(5))
+        .build_on(&endpoint)
+        .await
+        .unwrap();
+    let task = tokio::spawn(async move {
+        server
+            .serve_with_shutdown(async move {
+                let _ = shutdown_rx.await;
+            })
+            .await
+    });
+
+    let client_stream = crate::connect(&endpoint).await.unwrap();
+    let client = crate::ConcurrentClient::new(client_stream);
+    assert_eq!(
+        client.call::<_, Value>("ok", json!(1)).await.unwrap(),
+        Value::Null
+    );
+
+    // Keep `client` open and idle while triggering shutdown; server must exit
+    // promptly without waiting for the 5s grace period.
+    let _ = shutdown_tx.send(());
+    tokio::time::timeout(Duration::from_millis(500), task)
+        .await
+        .expect("serve_with_shutdown must return promptly with an idle ConcurrentClient")
+        .expect("join server")
+        .expect("server exit ok");
+    drop(client);
+}
+
+#[tokio::test(start_paused = true)]
+async fn serve_with_shutdown_stops_active_endless_server_stream_promptly() {
+    struct EndlessStreamHandler {
+        started: mpsc::Sender<()>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::Handler for EndlessStreamHandler {
+        async fn handle(&self, _method: &str, _params: Value) -> Result<Value, crate::Error> {
+            Ok(Value::Null)
+        }
+
+        fn accepts_bidi(&self, method: &str) -> bool {
+            method == "events" || method == "stuck"
+        }
+
+        async fn handle_bidi(
+            &self,
+            method: &str,
+            _params: Value,
+            mut stream: crate::stream::ReaderWriter<Value, Value>,
+        ) -> Result<(), crate::Error> {
+            let _ = self.started.send(()).await;
+            if method == "stuck" {
+                std::future::pending::<()>().await;
+                return Ok(());
+            }
+            let mut seq = 0u64;
+            loop {
+                tokio::select! {
+                    _ = stream.wait_shutdown() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                        seq += 1;
+                        stream.write(json!({ "seq": seq })).await?;
+                    }
+                }
+            }
+            stream.close().await
+        }
+    }
+
+    // (a) Cooperative endless stream exits well before the 5s grace period.
+    let (started_tx, mut started_rx) = mpsc::channel(1);
+    let (client_stream, server_stream) = tokio::io::duplex(2048);
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = Server::builder()
+        .with_service(EndlessStreamHandler {
+            started: started_tx,
+        })
+        .with_stream(server_stream)
+        .with_shutdown_grace_period(Duration::from_secs(5))
+        .build()
+        .await
+        .unwrap();
+    let task = tokio::spawn(async move {
+        server
+            .serve_with_shutdown(async move {
+                let _ = shutdown_rx.await;
+            })
+            .await
+    });
+
+    let mut reader = crate::stream::open_server_stream_client(client_stream, "events", Value::Null)
+        .await
+        .unwrap();
+    started_rx.recv().await.expect("stream handler started");
+    let first = reader
+        .read()
+        .await
+        .expect("first event")
+        .expect("valid event");
+    assert_eq!(first["seq"], json!(1));
+
+    let _ = shutdown_tx.send(());
+    tokio::time::timeout(Duration::from_millis(500), task)
+        .await
+        .expect("cooperative endless stream must exit promptly on shutdown")
+        .expect("join server")
+        .expect("server exit ok");
+
+    // (b) Uncooperative endless stream is aborted cleanly once grace period elapses
+    // without reporting a spurious panic callback.
+    let (started_tx, mut started_rx) = mpsc::channel(1);
+    let (client_stream, server_stream) = tokio::io::duplex(2048);
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let errors = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let captured = Arc::clone(&errors);
+    let server = Server::builder()
+        .with_service(EndlessStreamHandler {
+            started: started_tx,
+        })
+        .with_stream(server_stream)
+        .with_shutdown_grace_period(Duration::from_millis(60))
+        .with_session_error_handler(move |err| {
+            captured.lock().unwrap().push(err.to_string());
+        })
+        .build()
+        .await
+        .unwrap();
+    let task = tokio::spawn(async move {
+        server
+            .serve_with_shutdown(async move {
+                let _ = shutdown_rx.await;
+            })
+            .await
+    });
+
+    let _reader = crate::stream::open_server_stream_client(client_stream, "stuck", Value::Null)
+        .await
+        .unwrap();
+    started_rx.recv().await.expect("stuck handler started");
+
+    let _ = shutdown_tx.send(());
+    tokio::time::advance(Duration::from_millis(30)).await;
+    assert!(
+        !task.is_finished(),
+        "stuck endless stream must wait until the grace period elapses before aborting"
+    );
+    tokio::time::timeout(Duration::from_millis(500), task)
+        .await
+        .expect("stuck endless stream must be aborted after grace period")
+        .expect("join server")
+        .expect("server exit ok");
+    assert!(
+        errors.lock().unwrap().is_empty(),
+        "grace-period abort must not emit spurious panic callbacks: {:?}",
+        errors.lock().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn serve_recovers_from_transient_not_connected_and_emfile_accept_errors() {
+    struct ResilientAcceptListener {
+        step: tokio::sync::Mutex<u8>,
+        stream:
+            tokio::sync::Mutex<Option<Box<dyn crate::transport::Stream + Unpin + Send + 'static>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::transport::Listener for ResilientAcceptListener {
+        async fn accept(
+            &self,
+        ) -> std::io::Result<(
+            Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
+            crate::transport::PeerInfo,
+        )> {
+            let mut step = self.step.lock().await;
+            match *step {
+                0 => {
+                    *step = 1;
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::NotConnected,
+                        "peer disconnected before accept",
+                    ))
+                }
+                1 => {
+                    *step = 2;
+                    #[cfg(unix)]
+                    let err = std::io::Error::from_raw_os_error(24);
+                    #[cfg(windows)]
+                    let err = std::io::Error::from_raw_os_error(10024);
+                    #[cfg(not(any(unix, windows)))]
+                    let err = std::io::Error::new(std::io::ErrorKind::Interrupted, "retry");
+                    Err(err)
+                }
+                2 => {
+                    *step = 3;
+                    let stream = self.stream.lock().await.take().expect("queued stream");
+                    Ok((stream, crate::transport::PeerInfo::Other))
+                }
+                _ => Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "done")),
+            }
+        }
+    }
+
+    let (client_stream, server_stream) = tokio::io::duplex(1024);
+    let listener = ResilientAcceptListener {
+        step: tokio::sync::Mutex::new(0),
+        stream: tokio::sync::Mutex::new(Some(Box::new(server_stream))),
+    };
+    let server = Server::builder()
+        .with_service(StubHandler)
+        .with_listener(listener)
+        .build()
+        .await
+        .unwrap();
+    let task = tokio::spawn(async move { server.serve().await });
+
+    let mut client = crate::Client::new(client_stream);
+    let reply: Value = tokio::time::timeout(Duration::from_secs(2), client.call("ok", json!(1)))
+        .await
+        .expect("server must survive NotConnected and EMFILE accept errors")
+        .unwrap();
+    assert_eq!(reply, Value::Null);
+    drop(client);
     task.await.unwrap().unwrap();
 }

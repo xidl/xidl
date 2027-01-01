@@ -8,7 +8,7 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::tls_config::{TransportUrl, io_other, socket_bind_addr};
-use super::{Listener, Stream, loopback_peer_addr};
+use super::{Listener, PeerInfo, Stream};
 
 type DynStream = Box<dyn Stream + Unpin + Send + 'static>;
 
@@ -70,7 +70,7 @@ impl QuicConfig {
 /// QUIC transport listener backed by a background accept loop.
 pub struct QuicListener {
     endpoint: String,
-    rx: Mutex<mpsc::Receiver<(DynStream, SocketAddr)>>,
+    rx: Mutex<mpsc::Receiver<(DynStream, PeerInfo)>>,
     accept_task: JoinHandle<()>,
 }
 
@@ -102,7 +102,7 @@ impl QuicListener {
 
     async fn run_accept_loop(
         mut server: s2n_quic::Server,
-        tx: mpsc::Sender<(DynStream, SocketAddr)>,
+        tx: mpsc::Sender<(DynStream, PeerInfo)>,
     ) {
         let mut connections = JoinSet::new();
         loop {
@@ -115,9 +115,10 @@ impl QuicListener {
                     connections.spawn(async move {
                         let peer = connection
                             .remote_addr()
-                            .unwrap_or_else(|_| loopback_peer_addr());
+                            .map(PeerInfo::Tcp)
+                            .unwrap_or(PeerInfo::Other);
                         while let Ok(Some(stream)) = connection.accept_bidirectional_stream().await {
-                            if tx.send((Box::new(stream) as DynStream, peer)).await.is_err() {
+                            if tx.send((Box::new(stream) as DynStream, peer.clone())).await.is_err() {
                                 break;
                             }
                         }
@@ -138,7 +139,7 @@ impl Drop for QuicListener {
 
 #[async_trait::async_trait]
 impl Listener for QuicListener {
-    async fn accept(&self) -> std::io::Result<(DynStream, SocketAddr)> {
+    async fn accept(&self) -> std::io::Result<(DynStream, PeerInfo)> {
         let mut rx = self.rx.lock().await;
         rx.recv().await.ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::BrokenPipe, "quic listener closed")

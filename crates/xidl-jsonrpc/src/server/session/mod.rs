@@ -1,62 +1,29 @@
 mod buffered_stream;
+mod config;
+mod dispatch;
+mod request;
 mod response;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use config::{
+    DEFAULT_MAX_BATCH_SIZE, DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, SessionConfig,
+    SessionErrorCallback, SessionLimits, SessionTimeouts,
+};
+
 use crate::codec::{Codec, FrameReadError};
-use crate::{Error, Handler, JSONRPC_VERSION, RpcResponse};
+use crate::{Error, Handler, RpcResponse};
+use buffered_stream::BufferedStream;
+use dispatch::{BidiRunContext, SessionDispatch};
+use request::{ParsedRequest, RequestParser};
+use response::{ResponseCodec, ResponseWriter};
 use serde_json::Value;
 use std::sync::Arc;
 use tokio::io::{
     AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader, BufWriter, ReadHalf, WriteHalf,
 };
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinSet;
-
-use buffered_stream::BufferedStream;
-use response::ResponseCodec;
-
-pub(crate) const DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION: usize = 64;
-pub(crate) const DEFAULT_MAX_BATCH_SIZE: usize = 128;
-
-/// Concurrency and batching limits applied to a [`ServerSession`].
-#[derive(Clone)]
-pub(crate) struct SessionLimits {
-    global_in_flight: Arc<Semaphore>,
-    max_in_flight_per_connection: usize,
-    max_batch_size: usize,
-}
-
-impl SessionLimits {
-    pub(crate) fn new(
-        global_in_flight: Arc<Semaphore>,
-        max_in_flight_per_connection: usize,
-    ) -> Self {
-        Self {
-            global_in_flight,
-            max_in_flight_per_connection: max_in_flight_per_connection.max(1),
-            max_batch_size: DEFAULT_MAX_BATCH_SIZE,
-        }
-    }
-
-    pub(crate) fn with_max_batch_size(mut self, max_batch_size: usize) -> Self {
-        self.max_batch_size = max_batch_size.max(1);
-        self
-    }
-}
-
-/// A parsed JSON-RPC request with the id separated from the payload.
-struct ParsedRequest {
-    id: Option<Value>,
-    method: String,
-    params: Value,
-}
-
-/// A request that failed structural validation.
-struct InvalidRequest {
-    id: Option<Value>,
-    reason: &'static str,
-}
 
 pub(crate) struct ServerSession<RW, H> {
     reader: Option<BufReader<ReadHalf<RW>>>,
@@ -66,6 +33,9 @@ pub(crate) struct ServerSession<RW, H> {
     local_in_flight: Arc<Semaphore>,
     global_in_flight: Arc<Semaphore>,
     max_batch_size: usize,
+    timeouts: SessionTimeouts,
+    shutdown: Option<watch::Receiver<bool>>,
+    on_session_error: Option<SessionErrorCallback>,
     tasks: JoinSet<Result<(), Error>>,
 }
 
@@ -74,16 +44,19 @@ where
     H: Handler + 'static,
     RW: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    pub(crate) fn with_limits(stream: RW, handler: H, codec: Codec, limits: SessionLimits) -> Self {
+    pub(crate) fn new(stream: RW, handler: H, config: SessionConfig) -> Self {
         let (read_half, write_half) = tokio::io::split(stream);
         Self {
             reader: Some(BufReader::new(read_half)),
             writer: Some(Arc::new(Mutex::new(BufWriter::new(write_half)))),
             handler: Arc::new(handler),
-            codec,
-            local_in_flight: Arc::new(Semaphore::new(limits.max_in_flight_per_connection)),
-            global_in_flight: limits.global_in_flight,
-            max_batch_size: limits.max_batch_size,
+            codec: config.codec,
+            local_in_flight: Arc::new(Semaphore::new(config.limits.max_in_flight_per_connection)),
+            global_in_flight: config.limits.global_in_flight,
+            max_batch_size: config.limits.max_batch_size,
+            timeouts: config.timeouts,
+            shutdown: config.shutdown,
+            on_session_error: config.on_session_error,
             tasks: JoinSet::new(),
         }
     }
@@ -93,21 +66,8 @@ where
             if !self.wait_for_next_frame().await? {
                 break;
             }
-            let Some(reader) = self.reader.as_mut() else {
+            let Some(value) = self.read_next_frame().await? else {
                 break;
-            };
-            let value = match self.codec.read_framed::<_, Value>(reader).await {
-                Ok(Some(value)) => value,
-                Ok(None) => break,
-                Err(FrameReadError::Recoverable(err)) => {
-                    self.write_wire_error(None, err).await?;
-                    continue;
-                }
-                Err(FrameReadError::Fatal(err)) if matches!(err, Error::FrameTooLarge { .. }) => {
-                    self.write_wire_error(None, err).await?;
-                    break;
-                }
-                Err(FrameReadError::Fatal(err)) => return Err(err),
             };
             let continue_loop = match value {
                 Value::Array(items) => self.spawn_batch(items).await?,
@@ -120,77 +80,123 @@ where
         self.await_tasks().await
     }
 
-    /// Waits for bytes on `reader` while reaping finished request tasks.
-    ///
-    /// `fill_buf()` does not consume buffered bytes when cancelled by `select!`,
-    /// keeping framing intact while still noticing task failures on idle streams.
+    /// Waits for bytes on `reader` while reaping finished tasks, honoring shutdown and idle timeouts.
     async fn wait_for_next_frame(&mut self) -> Result<bool, Error> {
         self.reap_finished()?;
+        if self.is_shutting_down() {
+            return Ok(false);
+        }
         let Some(reader) = self.reader.as_mut() else {
             return Ok(false);
         };
+        let mut idle_sleep = self
+            .timeouts
+            .idle_timeout
+            .filter(|_| self.tasks.is_empty())
+            .map(|dur| Box::pin(tokio::time::sleep(dur)));
         loop {
             tokio::select! {
+                biased;
+                _ = Self::wait_shutdown(&mut self.shutdown) => {
+                    return Ok(false);
+                }
                 buffered = reader.fill_buf() => {
                     return Ok(!buffered?.is_empty());
                 }
                 Some(result) = self.tasks.join_next(), if !self.tasks.is_empty() => {
                     result.map_err(|_| Error::Protocol("server request task failed"))??;
+                    if self.tasks.is_empty() {
+                        idle_sleep = self
+                            .timeouts
+                            .idle_timeout
+                            .map(|dur| Box::pin(tokio::time::sleep(dur)));
+                    }
+                }
+                _ = async {
+                    if let Some(sleep) = idle_sleep.as_mut() {
+                        sleep.await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                }, if idle_sleep.is_some() => {
+                    return Err(Error::Io(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "server session idle timeout elapsed",
+                    )));
                 }
             }
         }
     }
 
-    fn is_valid_id(value: &Value) -> bool {
-        value.is_null() || value.is_string() || value.is_number()
+    async fn read_next_frame(&mut self) -> Result<Option<Value>, Error> {
+        loop {
+            let Some(reader) = self.reader.as_mut() else {
+                return Ok(None);
+            };
+            let read_result = match self.timeouts.read_timeout {
+                Some(timeout) => {
+                    tokio::select! {
+                        biased;
+                        _ = Self::wait_shutdown(&mut self.shutdown) => return Ok(None),
+                        timed = tokio::time::timeout(timeout, self.codec.read_framed::<_, Value>(reader)) => {
+                            match timed {
+                                Ok(res) => res,
+                                Err(_) => {
+                                    return Err(Error::Io(std::io::Error::new(
+                                        std::io::ErrorKind::TimedOut,
+                                        "server session frame read timeout elapsed",
+                                    )));
+                                }
+                            }
+                        }
+                    }
+                }
+                None => {
+                    tokio::select! {
+                        biased;
+                        _ = Self::wait_shutdown(&mut self.shutdown) => return Ok(None),
+                        res = self.codec.read_framed::<_, Value>(reader) => res,
+                    }
+                }
+            };
+            match read_result {
+                Ok(value) => return Ok(value),
+                Err(FrameReadError::Recoverable(err)) => {
+                    self.write_wire_error(None, err).await?;
+                    if !self.wait_for_next_frame().await? {
+                        return Ok(None);
+                    }
+                }
+                Err(FrameReadError::Fatal(err)) if matches!(err, Error::FrameTooLarge { .. }) => {
+                    self.write_wire_error(None, err).await?;
+                    return Ok(None);
+                }
+                Err(FrameReadError::Fatal(err)) => return Err(err),
+            }
+        }
     }
 
-    fn valid_echo_id(map: &serde_json::Map<String, Value>) -> Option<Value> {
-        map.get("id")
-            .filter(|value| Self::is_valid_id(value))
-            .cloned()
+    fn is_shutting_down(&self) -> bool {
+        self.shutdown.as_ref().is_some_and(|rx| *rx.borrow())
     }
 
-    fn parse_request(value: Value) -> Result<ParsedRequest, InvalidRequest> {
-        let Value::Object(mut map) = value else {
-            return Err(InvalidRequest {
-                id: None,
-                reason: "request must be an object",
-            });
+    async fn wait_shutdown(shutdown: &mut Option<watch::Receiver<bool>>) {
+        let Some(rx) = shutdown.as_mut() else {
+            std::future::pending::<()>().await;
+            return;
         };
-        if let Some(id) = map.get("id")
-            && !Self::is_valid_id(id)
-        {
-            return Err(InvalidRequest {
-                id: None,
-                reason: "invalid request id",
-            });
+        if *rx.borrow() {
+            return;
         }
-        let version_ok = map
-            .get("jsonrpc")
-            .is_some_and(|value| value.as_str() == Some(JSONRPC_VERSION));
-        if !version_ok {
-            return Err(InvalidRequest {
-                id: Self::valid_echo_id(&map),
-                reason: "missing or invalid jsonrpc version",
-            });
+        while rx.changed().await.is_ok() {
+            if *rx.borrow() {
+                return;
+            }
         }
-        let Some(method) = map
-            .remove("method")
-            .and_then(|value| value.as_str().map(str::to_string))
-        else {
-            return Err(InvalidRequest {
-                id: Self::valid_echo_id(&map),
-                reason: "missing method",
-            });
-        };
-        let id = map.remove("id");
-        let params = map.remove("params").unwrap_or(Value::Null);
-        Ok(ParsedRequest { id, method, params })
     }
 
     async fn handle_value(&mut self, value: Value) -> Result<bool, Error> {
-        match Self::parse_request(value) {
+        match RequestParser::parse(value) {
             Ok(request) => self.handle_request(request).await,
             Err(invalid) => {
                 self.write_wire_error(invalid.id, Error::Protocol(invalid.reason))
@@ -211,102 +217,98 @@ where
                 .await?;
             return Ok(true);
         }
-        let (global, local) =
-            Self::acquire_permits(self.global_in_flight.clone(), self.local_in_flight.clone())
-                .await?;
+        let Some((global, local)) = self.acquire_permits_or_shutdown().await? else {
+            return Ok(false);
+        };
         let Some(writer) = self.writer.as_ref().cloned() else {
             return Err(Error::Protocol("missing stream"));
         };
         let handler = self.handler.clone();
         let codec = self.codec;
+        let write_timeout = self.timeouts.write_timeout;
+        let on_error = self.on_session_error.clone();
         self.tasks.spawn(async move {
             let _permits = (global, local);
-            let responses = Self::process_batch(handler, items).await;
+            let responses = SessionDispatch::process_batch(handler, items, on_error.as_ref()).await;
             if responses.is_empty() {
                 return Ok(());
             }
-            Self::write_responses_to(&writer, codec, responses).await
+            ResponseWriter::write_batch(&writer, codec, write_timeout, responses).await
         });
         Ok(true)
     }
 
-    async fn process_batch(handler: Arc<H>, items: Vec<Value>) -> Vec<RpcResponse> {
-        let mut responses = Vec::with_capacity(items.len());
-        for item in items {
-            let request = match Self::parse_request(item) {
-                Ok(request) => request,
-                Err(invalid) => {
-                    responses.push(ResponseCodec::wire_error(
-                        invalid.id,
-                        Error::Protocol(invalid.reason),
-                    ));
-                    continue;
-                }
-            };
-            if handler.accepts_bidi(&request.method) {
-                if request.id.is_some() {
-                    responses.push(ResponseCodec::wire_error(
-                        request.id,
-                        Error::Protocol("bidi method not allowed in batch"),
-                    ));
-                }
-                continue;
-            }
-            let response = match handler.handle(&request.method, request.params).await {
-                Ok(value) => ResponseCodec::success(request.id, value),
-                Err(err) => ResponseCodec::handler_error(request.id, err),
-            };
-            if response.id.is_some() {
-                responses.push(response);
-            }
-        }
-        responses
+    #[cfg(test)]
+    async fn process_batch(
+        handler: Arc<H>,
+        items: Vec<Value>,
+        on_error: Option<&SessionErrorCallback>,
+    ) -> Vec<RpcResponse> {
+        SessionDispatch::process_batch(handler, items, on_error).await
     }
 
     async fn handle_request(&mut self, request: ParsedRequest) -> Result<bool, Error> {
         if self.handler.accepts_bidi(&request.method) {
-            if let Err(error) = self
-                .handler
-                .validate_bidi(&request.method, &request.params)
-                .await
-            {
-                if request.id.is_some() {
-                    self.write_handler_error(request.id, error).await?;
-                }
-                return Ok(true);
-            }
-            self.await_tasks().await?;
-            if request.id.is_some() {
-                self.write_result(request.id, Value::Null).await?;
-            }
-            let stream = self.take_stream().await?;
-            let bidi = crate::stream::open_bidi_server_with(stream, self.codec);
-            self.handler
-                .handle_bidi(&request.method, request.params, bidi)
-                .await?;
-            return Ok(false);
+            return self.handle_bidi_request(request).await;
         }
-
-        let (global, local) =
-            Self::acquire_permits(self.global_in_flight.clone(), self.local_in_flight.clone())
-                .await?;
+        let Some((global, local)) = self.acquire_permits_or_shutdown().await? else {
+            return Ok(false);
+        };
         let Some(writer) = self.writer.as_ref().cloned() else {
             return Err(Error::Protocol("missing stream"));
         };
         let handler = self.handler.clone();
         let codec = self.codec;
+        let write_timeout = self.timeouts.write_timeout;
+        let on_error = self.on_session_error.clone();
         self.tasks.spawn(async move {
             let _permits = (global, local);
-            let response = match handler.handle(&request.method, request.params).await {
-                Ok(value) => ResponseCodec::success(request.id, value),
-                Err(error) => ResponseCodec::handler_error(request.id, error),
-            };
+            let response =
+                SessionDispatch::invoke_unary(&*handler, request, on_error.as_ref()).await;
             if response.id.is_some() {
-                Self::write_response_to(&writer, codec, response).await?;
+                ResponseWriter::write_response(&writer, codec, write_timeout, response).await?;
             }
             Ok(())
         });
         Ok(true)
+    }
+
+    async fn handle_bidi_request(&mut self, request: ParsedRequest) -> Result<bool, Error> {
+        if request.id.is_none() {
+            // Notifications cannot perform a streaming handshake; reject without
+            // calling `take_stream()` and stay silent per JSON-RPC 2.0.
+            return Ok(true);
+        }
+        if let Some(response) =
+            SessionDispatch::validate_bidi(&*self.handler, &request, self.on_session_error.as_ref())
+                .await
+        {
+            self.write_response(response).await?;
+            return Ok(true);
+        }
+        self.await_tasks().await?;
+        self.write_result(request.id.clone(), Value::Null).await?;
+        let stream = self.take_stream().await?;
+        let context = BidiRunContext::new(
+            self.codec,
+            self.timeouts.write_timeout,
+            self.shutdown.clone(),
+            self.on_session_error.as_ref(),
+        );
+        SessionDispatch::run_bidi(&*self.handler, request, stream, context).await?;
+        Ok(false)
+    }
+
+    async fn acquire_permits_or_shutdown(
+        &mut self,
+    ) -> Result<Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)>, Error> {
+        let global = self.global_in_flight.clone();
+        let local = self.local_in_flight.clone();
+        tokio::select! {
+            biased;
+            _ = Self::wait_shutdown(&mut self.shutdown) => Ok(None),
+            permits = Self::acquire_permits(global, local) => permits.map(Some),
+        }
     }
 
     async fn acquire_permits(
@@ -366,35 +368,13 @@ where
             .await
     }
 
-    async fn write_handler_error(&mut self, id: Option<Value>, error: Error) -> Result<(), Error> {
-        self.write_response(ResponseCodec::handler_error(id, error))
-            .await
-    }
-
     async fn write_response(&mut self, response: RpcResponse) -> Result<(), Error> {
         let writer = self
             .writer
             .as_ref()
             .cloned()
             .ok_or(Error::Protocol("missing stream"))?;
-        Self::write_response_to(&writer, self.codec, response).await
-    }
-
-    async fn write_response_to(
-        stream: &Arc<Mutex<BufWriter<WriteHalf<RW>>>>,
-        codec: Codec,
-        response: RpcResponse,
-    ) -> Result<(), Error> {
-        let mut stream = stream.lock().await;
-        codec.write(&mut *stream, &response).await
-    }
-
-    async fn write_responses_to(
-        stream: &Arc<Mutex<BufWriter<WriteHalf<RW>>>>,
-        codec: Codec,
-        responses: Vec<RpcResponse>,
-    ) -> Result<(), Error> {
-        let mut stream = stream.lock().await;
-        codec.write(&mut *stream, &responses).await
+        ResponseWriter::write_response(&writer, self.codec, self.timeouts.write_timeout, response)
+            .await
     }
 }

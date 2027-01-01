@@ -1,7 +1,6 @@
-use crate::transport::Listener;
+use crate::transport::{Listener, PeerInfo};
 use crate::{Error, Handler};
 use serde_json::Value;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc};
@@ -64,7 +63,7 @@ impl Listener for BrokenPipeListener {
         &self,
     ) -> std::io::Result<(
         Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
+        PeerInfo,
     )> {
         Err(std::io::Error::new(
             std::io::ErrorKind::BrokenPipe,
@@ -88,7 +87,7 @@ impl Listener for SingleAcceptListener {
         &self,
     ) -> std::io::Result<(
         Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
+        PeerInfo,
     )> {
         let mut accepted = self.accepted.lock().await;
         if *accepted {
@@ -120,7 +119,7 @@ impl Listener for SingleAcceptListener {
         });
         *self.client_task.lock().await = Some(handle);
 
-        Ok((Box::new(server), SocketAddr::from(([127, 0, 0, 1], 0))))
+        Ok((Box::new(server), PeerInfo::Other))
     }
 }
 
@@ -174,7 +173,7 @@ impl Listener for ReadErrorListener {
         &self,
     ) -> std::io::Result<(
         Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
+        PeerInfo,
     )> {
         let mut accepted = self.accepted.lock().await;
         if *accepted {
@@ -189,7 +188,7 @@ impl Listener for ReadErrorListener {
             Box::new(ReadErrorStream {
                 attempted: self.attempted.clone(),
             }),
-            SocketAddr::from(([127, 0, 0, 1], 0)),
+            PeerInfo::Other,
         ))
     }
 }
@@ -268,13 +267,13 @@ impl Listener for StreamQueueListener {
         &self,
     ) -> std::io::Result<(
         Box<dyn crate::transport::Stream + Unpin + Send + 'static>,
-        SocketAddr,
+        PeerInfo,
     )> {
         self.streams
             .lock()
             .await
             .pop_front()
-            .map(|stream| (stream, SocketAddr::from(([127, 0, 0, 1], 0))))
+            .map(|stream| (stream, PeerInfo::Other))
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "queue drained"))
     }
 }

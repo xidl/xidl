@@ -1,5 +1,7 @@
 #[cfg(any(windows, test))]
 mod pipe_name;
+#[cfg(any(windows, test))]
+mod pipe_security;
 #[cfg(test)]
 mod tests;
 #[cfg(unix)]

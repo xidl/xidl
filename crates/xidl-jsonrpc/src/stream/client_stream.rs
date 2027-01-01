@@ -1,9 +1,10 @@
 use super::error_frame::{AbortOnDrop, StreamErrorFrame};
-use super::{ClientStreamWriter, DuplexStream, read_handshake, write_request_line};
+use super::handshake::{HandshakeRequest, StreamHandshake};
+use super::writer::{SharedStreamWriter, StreamWriterTask, WriterErrorState, WriterTaskConfig};
+use super::{ClientStreamWriter, DuplexStream, StreamOptions};
 use crate::Error;
-use crate::codec::Codec;
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
 impl ClientStreamWriter<Value, ()> {
@@ -31,7 +32,7 @@ impl ClientStreamWriter<Value, Value> {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        Self::open_with_codec(io, method, Codec::json()).await
+        Self::open_with_options(io, method, StreamOptions::new()).await
     }
 
     /// Opens a client-streaming call using length-prefixed MessagePack framing.
@@ -40,32 +41,36 @@ impl ClientStreamWriter<Value, Value> {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        Self::open_with_codec(io, method, Codec::msgpack()).await
+        Self::open_with_options(io, method, StreamOptions::new().with_msgpack()).await
     }
 
-    pub(super) async fn open_with_codec<S>(
-        mut io: S,
+    pub(super) async fn open_with_options<S>(
+        io: S,
         method: &str,
-        codec: Codec,
+        options: StreamOptions,
     ) -> Result<Self, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        write_request_line(&mut io, method, Value::Null, codec).await?;
-        let (read_half, write_half) = tokio::io::split(io);
-        let mut reader = BufReader::new(read_half);
-        read_handshake(&mut reader, codec).await?;
+        let codec = options.codec();
+        let (mut reader, write_half) =
+            StreamHandshake::exchange(io, HandshakeRequest::new(method, Value::Null), options)
+                .await?;
 
-        let (tx, mut rx) = mpsc::channel::<Result<Value, Error>>(32);
-        let writer_task = tokio::spawn(async move {
-            let mut writer = BufWriter::new(write_half);
-            while let Some(item) = rx.recv().await {
-                let value = item?;
-                codec.write(&mut writer, &value).await?;
-            }
-            writer.shutdown().await?;
-            Ok::<(), Error>(())
-        });
+        let (tx, rx) = mpsc::channel::<Result<Value, Error>>(32);
+        let error_state = WriterErrorState::new();
+        let shared = SharedStreamWriter::new(write_half);
+        let config = WriterTaskConfig {
+            codec,
+            write_timeout: options.write_timeout(),
+            shutdown: None,
+        };
+        let writer_task = tokio::spawn(StreamWriterTask::run(
+            rx,
+            shared,
+            config,
+            error_state.clone(),
+        ));
         let writer_abort = writer_task.abort_handle();
         let response_task = tokio::spawn(async move {
             let _abort_guard = AbortOnDrop(writer_abort);
@@ -87,6 +92,6 @@ impl ClientStreamWriter<Value, Value> {
                 }
             }
         });
-        Ok(Self::new(tx, response_task))
+        Ok(Self::with_error_state(tx, response_task, error_state))
     }
 }

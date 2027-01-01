@@ -42,11 +42,10 @@ async fn run_rejects_batches_exceeding_max_batch_size() {
     let limits =
         super::super::SessionLimits::new(std::sync::Arc::new(tokio::sync::Semaphore::new(4)), 4)
             .with_max_batch_size(2);
-    let mut session = super::super::ServerSession::with_limits(
+    let mut session = super::super::ServerSession::new(
         server,
         SessionHandler,
-        crate::codec::Codec::json(),
-        limits,
+        super::super::SessionConfig::new(crate::codec::Codec::json(), limits),
     );
     let task = tokio::spawn(async move { session.run().await.unwrap() });
     client

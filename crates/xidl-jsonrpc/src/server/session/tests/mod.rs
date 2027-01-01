@@ -1,4 +1,4 @@
-use super::{DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, ServerSession, SessionLimits};
+use super::{DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION, ServerSession, SessionConfig, SessionLimits};
 use crate::codec::Codec;
 use crate::stream::ReaderWriter;
 use crate::{Error, Handler};
@@ -22,15 +22,11 @@ impl SessionFixture {
         H: Handler + 'static,
         RW: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        ServerSession::with_limits(
-            stream,
-            handler,
-            Codec::json(),
-            SessionLimits::new(
-                Arc::new(Semaphore::new(256)),
-                DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
-            ),
-        )
+        let limits = SessionLimits::new(
+            Arc::new(Semaphore::new(256)),
+            DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
+        );
+        ServerSession::new(stream, handler, SessionConfig::new(Codec::json(), limits))
     }
 }
 

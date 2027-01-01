@@ -87,43 +87,44 @@ async fn bidi_with_id_streams_items_after_handshake() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn id_less_bidi_request_streams_without_ack() {
+async fn id_less_bidi_notification_is_rejected_without_taking_stream() {
     let uri = format!("inproc://{}", random_endpoint("bidi-idless"));
-    let serve_uri = uri.clone();
-    let server = tokio::spawn(async move {
-        Server::builder()
-            .with_service(EchoBidiHandler)
-            .serve_on(&serve_uri)
-            .await
-    });
-    let stream = connect_with_retry(&uri).await.expect("connect inproc");
+    let server = Server::builder()
+        .with_service(EchoBidiHandler)
+        .build_on(&uri)
+        .await
+        .expect("bind inproc server");
+    let server_task = tokio::spawn(async move { server.serve().await });
+    let stream = xidl_jsonrpc::connect(&uri).await.expect("connect inproc");
     let (read_half, mut write_half) = tokio::io::split(stream);
     let mut reader = BufReader::new(read_half);
 
-    // Notification-style bidi request: no id, so the server must not emit an
-    // ack and must switch straight to the stream.
+    // Notification targeting a bidi method must NOT take over the stream and
+    // must emit no response (JSON-RPC 2.0), keeping the session usable.
     write_json_line(
         &mut write_half,
         &json!({ "jsonrpc": "2.0", "method": "bidi", "params": null }),
     )
     .await
-    .expect("write id-less bidi request");
-    write_json_line(&mut write_half, &json!({ "n": 2 }))
-        .await
-        .expect("write stream item");
+    .expect("write id-less bidi notification");
+    write_json_line(
+        &mut write_half,
+        &json!({ "jsonrpc": "2.0", "id": 4, "method": "echo", "params": "still-alive" }),
+    )
+    .await
+    .expect("write follow-up unary call");
     write_half.shutdown().await.expect("shutdown write half");
 
-    let echoed = read_response(&mut reader).await;
-    assert_eq!(echoed, json!({ "n": 2 }));
+    let response = read_response(&mut reader).await;
+    assert_eq!(response["id"], json!(4));
+    assert_eq!(response["result"], json!("still-alive"));
 
-    // After the client shuts down its write half, the server's bidi handler
-    // sees EOF and closes the connection: the client must observe EOF, not a
-    // further frame.
     let mut line = String::new();
     let bytes = tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line))
         .await
-        .expect("timed out waiting for the server to close the stream")
+        .expect("timed out waiting for clean EOF")
         .expect("failed to read after shutdown");
-    assert_eq!(bytes, 0, "expected stream close, got: {line:?}");
-    server.abort();
+    assert_eq!(bytes, 0, "expected clean EOF, got: {line:?}");
+    server_task.abort();
+    let _ = server_task.await;
 }
