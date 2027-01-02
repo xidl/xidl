@@ -242,6 +242,7 @@ fn openrpc_resolves_module_scoped_refs_emits_by_name_and_preserves_ref_descripti
             "type": "object",
             "properties": {
                 "tag": { "type": "string", "enum": ["1"] },
+                "envelope": { "$ref": "#/components/schemas/app.Envelope" },
                 "data": { "$ref": "#/components/schemas/app.Envelope" }
             },
             "required": ["tag", "data"]
@@ -253,6 +254,7 @@ fn openrpc_resolves_module_scoped_refs_emits_by_name_and_preserves_ref_descripti
             "type": "object",
             "properties": {
                 "tag": { "type": "string", "enum": ["default"] },
+                "fallback": { "$ref": "#/components/schemas/app.Payload" },
                 "data": { "$ref": "#/components/schemas/app.Payload" }
             },
             "required": ["tag", "data"]

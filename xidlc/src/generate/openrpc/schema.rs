@@ -152,6 +152,7 @@ impl OpenRpcContext {
         mode: (bool, Option<&str>),
     ) -> Value {
         let (is_http, discriminator) = mode;
+        let name = declarator_name(&case.element.value).to_string();
         let deprecated = OpenRpcAnnotations::deprecated_info(&case.element.annotations);
         let payload = OpenRpcAnnotations::apply_doc_and_deprecation(
             self.schema_for_element(module_path, &case.element.ty, &case.element.value),
@@ -160,7 +161,6 @@ impl OpenRpcContext {
         );
 
         if is_http {
-            let name = declarator_name(&case.element.value).to_string();
             let mut properties = Map::new();
             properties.insert(name.clone(), payload);
             return json!({
@@ -192,12 +192,15 @@ impl OpenRpcContext {
             });
         }
 
+        let mut properties = Map::new();
+        properties.insert("tag".to_string(), tag_schema);
+        if name != "tag" && name != "data" {
+            properties.insert(name, payload.clone());
+        }
+        properties.insert("data".to_string(), payload);
         json!({
             "type": "object",
-            "properties": {
-                "tag": tag_schema,
-                "data": payload,
-            },
+            "properties": properties,
             "required": ["tag", "data"],
         })
     }

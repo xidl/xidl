@@ -250,25 +250,31 @@ xidl-jsonrpc = {{ path = {:?}, default-features = false, features = ["tokio"] }}
 
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
 
-    let clippy = Command::new(&cargo)
-        .args([
-            "clippy",
-            "--offline",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ])
-        .current_dir(proj)
-        .env("CARGO_TARGET_DIR", &target_dir)
+    let clippy_probe = Command::new(&cargo)
+        .args(["clippy", "--version"])
         .output()
-        .expect("run cargo clippy on generated edition 2024 crate");
-    assert!(
-        clippy.status.success(),
-        "generated Rust Edition 2024 failed strict clippy:\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&clippy.stdout),
-        String::from_utf8_lossy(&clippy.stderr)
-    );
+        .expect("probe cargo clippy availability for generated edition 2024 crate");
+    if clippy_probe.status.success() {
+        let clippy = Command::new(&cargo)
+            .args([
+                "clippy",
+                "--offline",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ])
+            .current_dir(proj)
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .output()
+            .expect("run cargo clippy on generated edition 2024 crate");
+        assert!(
+            clippy.status.success(),
+            "generated Rust Edition 2024 failed strict clippy:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&clippy.stdout),
+            String::from_utf8_lossy(&clippy.stderr)
+        );
+    }
 
     let test_out = Command::new(&cargo)
         .args(["test", "--offline"])
