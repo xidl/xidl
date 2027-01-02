@@ -4,7 +4,7 @@ mod helpers;
 mod indent;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "gen-typescript-rest")]
+#[cfg(any(feature = "gen-typescript-rest", feature = "gen-typescript-jsonrpc"))]
 mod typescript;
 mod whitespace;
 
@@ -86,7 +86,7 @@ pub fn format_rust_source(source: &str) -> IdlcResult<String> {
 }
 
 /// Parses generated TypeScript source and re-prints it with canonical formatting.
-#[cfg(feature = "gen-typescript-rest")]
+#[cfg(any(feature = "gen-typescript-rest", feature = "gen-typescript-jsonrpc"))]
 pub fn format_typescript_source(source: &str) -> IdlcResult<String> {
     typescript::format_typescript_source(source)
 }

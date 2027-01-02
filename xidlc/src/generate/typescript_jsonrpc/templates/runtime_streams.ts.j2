@@ -1,0 +1,822 @@
+export interface JsonRpcCallOptions {
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+}
+
+export interface JsonRpcDuplexStream {
+    read(): Promise<IteratorResult<unknown>>;
+    write(frame: unknown): Promise<void>;
+    closeWrite(): Promise<void>;
+    close(): Promise<void>;
+    abort?(reason?: unknown): Promise<void> | void;
+}
+
+export interface JsonRpcTransport {
+    call<TResult = unknown>(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<TResult>;
+    notify?(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<void>;
+    openStream?(
+        options?: JsonRpcCallOptions,
+    ): Promise<JsonRpcDuplexStream> | JsonRpcDuplexStream;
+    close?(): Promise<void>;
+}
+
+export interface NdjsonWritableLike {
+    write(
+        chunk: string | Uint8Array,
+        cb?: (error?: Error | null) => void,
+    ): unknown;
+    end?(cb?: () => void): unknown;
+    destroy?(): unknown;
+}
+
+export interface NdjsonEndpoint {
+    readable: ReadableStream<Uint8Array | string> | AsyncIterable<Uint8Array | string>;
+    writable: WritableStream<Uint8Array | string> | NdjsonWritableLike;
+}
+
+export interface WebSocketLike {
+    readonly readyState: number;
+    send(data: string): void;
+    close(code?: number, reason?: string): void;
+    addEventListener?(
+        type: string,
+        listener: (event: unknown) => void,
+    ): void;
+    removeEventListener?(
+        type: string,
+        listener: (event: unknown) => void,
+    ): void;
+    on?(event: string, listener: (...args: unknown[]) => void): unknown;
+    off?(event: string, listener: (...args: unknown[]) => void): unknown;
+}
+
+export function $xidlAbortReason(signal: AbortSignal): Error {
+    const raw = (signal as { readonly reason?: unknown }).reason;
+    if (raw instanceof Error) {
+        return raw;
+    }
+    if (raw !== undefined) {
+        const wrapped = new Error(String(raw));
+        wrapped.name = "AbortError";
+        return wrapped;
+    }
+    if (typeof DOMException === "function") {
+        return new DOMException("The operation was aborted.", "AbortError");
+    }
+    const fallback = new Error("The operation was aborted.");
+    fallback.name = "AbortError";
+    return fallback;
+}
+
+export function $xidlThrowIfAborted(signal?: AbortSignal): void {
+    if (signal?.aborted) {
+        throw $xidlAbortReason(signal);
+    }
+}
+
+export function $xidlWithAbort<T>(
+    signal: AbortSignal | undefined,
+    work: () => Promise<T>,
+    onAbort?: (reason: Error) => void,
+): Promise<T> {
+    $xidlThrowIfAborted(signal);
+    if (signal === undefined) {
+        return work();
+    }
+    return new Promise<T>((resolve, reject) => {
+        const handleAbort = () => {
+            const reason = $xidlAbortReason(signal);
+            onAbort?.(reason);
+            reject(reason);
+        };
+        signal.addEventListener("abort", handleAbort, { once: true });
+        work().then(
+            (val) => {
+                signal.removeEventListener("abort", handleAbort);
+                resolve(val);
+            },
+            (err: unknown) => {
+                signal.removeEventListener("abort", handleAbort);
+                reject(err);
+            },
+        );
+    });
+}
+
+export function $xidlBindStreamAbort(
+    stream: JsonRpcDuplexStream,
+    signal?: AbortSignal,
+): () => void {
+    $xidlThrowIfAborted(signal);
+    if (signal === undefined) {
+        return () => {};
+    }
+    const onAbort = () => {
+        const reason = $xidlAbortReason(signal);
+        if (typeof stream.abort === "function") {
+            void Promise.resolve(stream.abort(reason)).catch(() => {});
+        } else {
+            void stream.close().catch(() => {});
+        }
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    return () => {
+        signal.removeEventListener("abort", onAbort);
+    };
+}
+
+export function $xidlEncodeStreamErrorFrame(err: unknown): JsonRpcErrorResponse {
+    const rpcErr =
+        err instanceof JsonRpcError
+            ? err
+            : JsonRpcError.internalError("internal server error");
+    return {
+        jsonrpc: JSONRPC_VERSION,
+        id: null,
+        error: rpcErr.toErrorObject(),
+    };
+}
+
+export function $xidlDecodeStreamErrorFrame(value: unknown): JsonRpcError | null {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return null;
+    }
+    const record = value as Record<string, unknown>;
+    if (
+        !$xidlHasOwn(record, "jsonrpc") ||
+        record.jsonrpc !== JSONRPC_VERSION ||
+        $xidlHasOwn(record, "result")
+    ) {
+        return null;
+    }
+    if (
+        $xidlHasOwn(record, "id") &&
+        record.id !== undefined &&
+        record.id !== null
+    ) {
+        return null;
+    }
+    if (!$xidlHasOwn(record, "error")) {
+        return null;
+    }
+    const rawErr = record.error;
+    if (typeof rawErr !== "object" || rawErr === null || Array.isArray(rawErr)) {
+        return null;
+    }
+    const errRecord = rawErr as Record<string, unknown>;
+    if (
+        !$xidlHasOwn(errRecord, "code") ||
+        !$xidlHasOwn(errRecord, "message") ||
+        typeof errRecord.code !== "number" ||
+        typeof errRecord.message !== "string"
+    ) {
+        return null;
+    }
+    return new JsonRpcError(
+        errRecord.code,
+        errRecord.message,
+        $xidlHasOwn(errRecord, "data") ? errRecord.data : undefined,
+    );
+}
+
+export function $xidlValidateResponse(raw: unknown): JsonRpcResponse {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        throw JsonRpcError.invalidRequest("invalid JSON-RPC response payload");
+    }
+    const record = raw as Record<string, unknown>;
+    if (!$xidlHasOwn(record, "jsonrpc") || record.jsonrpc !== JSONRPC_VERSION) {
+        throw JsonRpcError.invalidRequest("invalid JSON-RPC response version");
+    }
+    const hasId = $xidlHasOwn(record, "id") && record.id !== undefined;
+    if (
+        hasId &&
+        record.id !== null &&
+        typeof record.id !== "string" &&
+        typeof record.id !== "number"
+    ) {
+        throw JsonRpcError.invalidRequest("invalid JSON-RPC response id");
+    }
+    const hasResult = $xidlHasOwn(record, "result") && record.result !== undefined;
+    const hasError = $xidlHasOwn(record, "error") && record.error !== undefined;
+    if (hasResult === hasError) {
+        throw JsonRpcError.invalidRequest(
+            "JSON-RPC response must contain exactly one result or error",
+        );
+    }
+    const id: JsonRpcId = hasId ? (record.id as JsonRpcId) : null;
+    if (hasError) {
+        const errObj = record.error as Record<string, unknown> | null;
+        if (
+            typeof errObj !== "object" ||
+            errObj === null ||
+            Array.isArray(errObj) ||
+            !$xidlHasOwn(errObj, "code") ||
+            !$xidlHasOwn(errObj, "message") ||
+            typeof errObj.code !== "number" ||
+            typeof errObj.message !== "string"
+        ) {
+            throw JsonRpcError.invalidRequest("invalid JSON-RPC error object");
+        }
+        return {
+            jsonrpc: JSONRPC_VERSION,
+            id,
+            error: {
+                code: errObj.code,
+                message: errObj.message,
+                ...($xidlHasOwn(errObj, "data") && errObj.data !== undefined
+                    ? { data: errObj.data }
+                    : {}),
+            },
+        };
+    }
+    return {
+        jsonrpc: JSONRPC_VERSION,
+        id,
+        result: record.result,
+    };
+}
+
+export function $xidlUnwrapResponse<TResult>(raw: unknown): TResult {
+    const validated = $xidlValidateResponse(raw);
+    if ("error" in validated && validated.error !== undefined) {
+        throw JsonRpcError.fromErrorObject(validated.error);
+    }
+    return (validated as JsonRpcSuccessResponse<TResult>).result;
+}
+
+export function $xidlUnwrapSingleField<T>(wire: unknown, field: string): T {
+    if (
+        typeof wire !== "object" ||
+        wire === null ||
+        Array.isArray(wire) ||
+        !$xidlHasOwn(wire, field)
+    ) {
+        throw JsonRpcError.invalidRequest("invalid JSON-RPC result object");
+    }
+    return (wire as Record<string, unknown>)[field] as T;
+}
+
+export async function $xidlPerformStreamHandshake(
+    stream: JsonRpcDuplexStream,
+    method: string,
+    params: unknown,
+): Promise<void> {
+    await stream.write({
+        jsonrpc: JSONRPC_VERSION,
+        id: 1,
+        method,
+        params,
+    });
+    const first = await stream.read();
+    if (first.done) {
+        throw JsonRpcError.invalidRequest("missing stream handshake response");
+    }
+    const validated = $xidlValidateResponse(first.value);
+    if ("error" in validated && validated.error !== undefined) {
+        throw JsonRpcError.fromErrorObject(validated.error);
+    }
+    if (validated.id !== 1) {
+        throw JsonRpcError.invalidRequest("unexpected stream handshake id");
+    }
+}
+
+class AsyncFrameQueue<T> {
+    private readonly values: IteratorResult<T>[] = [];
+    private readonly waiters: Array<{
+        resolve: (result: IteratorResult<T>) => void;
+        reject: (err: unknown) => void;
+    }> = [];
+    private failure: unknown = undefined;
+    private closed = false;
+
+    get isClosed(): boolean {
+        return this.closed;
+    }
+
+    push(value: T): boolean {
+        if (this.closed) {
+            return false;
+        }
+        const waiter = this.waiters.shift();
+        if (waiter !== undefined) {
+            waiter.resolve({ value, done: false });
+        } else {
+            this.values.push({ value, done: false });
+        }
+        return true;
+    }
+
+    fail(err: unknown): void {
+        if (this.closed) {
+            return;
+        }
+        this.closed = true;
+        this.failure = err;
+        while (this.waiters.length > 0) {
+            const waiter = this.waiters.shift();
+            waiter?.reject(err);
+        }
+    }
+
+    end(): void {
+        if (this.closed) {
+            return;
+        }
+        this.closed = true;
+        while (this.waiters.length > 0) {
+            const waiter = this.waiters.shift();
+            waiter?.resolve({ value: undefined, done: true });
+        }
+    }
+
+    next(): Promise<IteratorResult<T>> {
+        if (this.failure !== undefined) {
+            return Promise.reject(this.failure);
+        }
+        const queued = this.values.shift();
+        if (queued !== undefined) {
+            return Promise.resolve(queued);
+        }
+        if (this.closed) {
+            return Promise.resolve({ value: undefined, done: true });
+        }
+        return new Promise<IteratorResult<T>>((resolve, reject) => {
+            this.waiters.push({ resolve, reject });
+        });
+    }
+}
+
+function isReadableStream(
+    input: ReadableStream<Uint8Array | string> | AsyncIterable<Uint8Array | string>,
+): input is ReadableStream<Uint8Array | string> {
+    return typeof (input as ReadableStream<Uint8Array | string>).getReader === "function";
+}
+
+function isWritableStream(
+    output: WritableStream<Uint8Array | string> | NdjsonWritableLike,
+): output is WritableStream<Uint8Array | string> {
+    return typeof (output as WritableStream<Uint8Array | string>).getWriter === "function";
+}
+
+async function* iterateChunks(
+    readable: ReadableStream<Uint8Array | string> | AsyncIterable<Uint8Array | string>,
+): AsyncGenerator<string, void, undefined> {
+    const decoder = new TextDecoder();
+    if (isReadableStream(readable)) {
+        const reader = readable.getReader();
+        try {
+            while (true) {
+                const step = await reader.read();
+                if (step.done) {
+                    break;
+                }
+                yield typeof step.value === "string"
+                    ? step.value
+                    : decoder.decode(step.value, { stream: true });
+            }
+            const tail = decoder.decode();
+            if (tail.length > 0) {
+                yield tail;
+            }
+        } finally {
+            reader.releaseLock();
+        }
+        return;
+    }
+    for await (const chunk of readable) {
+        yield typeof chunk === "string"
+            ? chunk
+            : decoder.decode(chunk, { stream: true });
+    }
+    const tail = decoder.decode();
+    if (tail.length > 0) {
+        yield tail;
+    }
+}
+
+export function createNdjsonDuplexStream(endpoint: NdjsonEndpoint): JsonRpcDuplexStream {
+    const queue = new AsyncFrameQueue<unknown>();
+    const encoder = new TextEncoder();
+    let writeClosed = false;
+    let writer: WritableStreamDefaultWriter<Uint8Array | string> | null = null;
+    if (isWritableStream(endpoint.writable)) {
+        writer = endpoint.writable.getWriter();
+    }
+
+    void (async () => {
+        let buffer = "";
+        try {
+            for await (const text of iterateChunks(endpoint.readable)) {
+                buffer += text;
+                let newlineIdx = buffer.indexOf("\n");
+                while (newlineIdx !== -1) {
+                    const line = buffer.slice(0, newlineIdx).trim();
+                    buffer = buffer.slice(newlineIdx + 1);
+                    if (line.length > 0) {
+                        queue.push(JSON.parse(line));
+                    }
+                    newlineIdx = buffer.indexOf("\n");
+                }
+            }
+            const trailing = buffer.trim();
+            if (trailing.length > 0) {
+                queue.push(JSON.parse(trailing));
+            }
+            queue.end();
+        } catch (err: unknown) {
+            queue.fail(
+                err instanceof SyntaxError
+                    ? JsonRpcError.parseError(err.message)
+                    : err,
+            );
+        }
+    })();
+
+    const writeLine = async (line: string): Promise<void> => {
+        if (writeClosed) {
+            throw JsonRpcError.invalidRequest("stream writer is already closed");
+        }
+        if (writer !== null) {
+            await writer.write(encoder.encode(line));
+            return;
+        }
+        const nodeWritable = endpoint.writable as NdjsonWritableLike;
+        await new Promise<void>((resolve, reject) => {
+            let settled = false;
+            const res = nodeWritable.write(line, (err) => {
+                if (!settled) {
+                    settled = true;
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve();
+                    }
+                }
+            });
+            if (!settled && nodeWritable.write.length < 2 && res !== false) {
+                settled = true;
+                resolve();
+            }
+        });
+    };
+
+    const closeWrite = async (): Promise<void> => {
+        if (writeClosed) {
+            return;
+        }
+        writeClosed = true;
+        if (writer !== null) {
+            try {
+                await writer.close();
+            } finally {
+                writer.releaseLock();
+                writer = null;
+            }
+            return;
+        }
+        const nodeWritable = endpoint.writable as NdjsonWritableLike;
+        if (typeof nodeWritable.end === "function") {
+            await new Promise<void>((resolve) => {
+                if (nodeWritable.end!.length > 0) {
+                    nodeWritable.end!(() => resolve());
+                } else {
+                    nodeWritable.end!();
+                    resolve();
+                }
+            });
+        }
+    };
+
+    const destroyTransport = async (): Promise<void> => {
+        if (writer !== null) {
+            writeClosed = true;
+            try {
+                await writer.abort();
+            } catch {
+                // ignore abort errors during teardown
+            } finally {
+                writer.releaseLock();
+                writer = null;
+            }
+            return;
+        }
+        await closeWrite().catch(() => {});
+        if (!isWritableStream(endpoint.writable)) {
+            endpoint.writable.destroy?.();
+        }
+    };
+
+    return {
+        read: () => queue.next(),
+        write: (frame: unknown) => writeLine(`${JSON.stringify(frame)}\n`),
+        closeWrite,
+        async close(): Promise<void> {
+            queue.end();
+            await destroyTransport();
+        },
+        async abort(reason?: unknown): Promise<void> {
+            queue.fail(reason ?? new Error("stream aborted"));
+            await destroyTransport();
+        },
+    };
+}
+
+const WS_STREAM_EOF = "__xidl_jsonrpc_stream_eof__";
+
+function attachWsEvents(
+    ws: WebSocketLike,
+    handlers: {
+        onMessage: (text: string) => void;
+        onClose: () => void;
+        onError: (err: unknown) => void;
+    },
+): () => void {
+    const extractText = (payload: unknown): string | null => {
+        if (typeof payload === "string") {
+            return payload;
+        }
+        if (payload instanceof Uint8Array) {
+            return new TextDecoder().decode(payload);
+        }
+        if (payload instanceof ArrayBuffer) {
+            return new TextDecoder().decode(new Uint8Array(payload));
+        }
+        return null;
+    };
+
+    if (typeof ws.addEventListener === "function") {
+        const msgListener = (ev: unknown) => {
+            const data = (ev as { data?: unknown })?.data;
+            const text = extractText(data);
+            if (text !== null) {
+                handlers.onMessage(text);
+            }
+        };
+        const closeListener = () => handlers.onClose();
+        const errListener = (ev: unknown) =>
+            handlers.onError(
+                new Error(
+                    String((ev as { message?: unknown })?.message ?? "WebSocket error"),
+                ),
+            );
+        ws.addEventListener("message", msgListener);
+        ws.addEventListener("close", closeListener);
+        ws.addEventListener("error", errListener);
+        return () => {
+            ws.removeEventListener?.("message", msgListener);
+            ws.removeEventListener?.("close", closeListener);
+            ws.removeEventListener?.("error", errListener);
+        };
+    }
+
+    if (typeof ws.on === "function") {
+        const msgListener = (data: unknown) => {
+            const text = extractText(data);
+            if (text !== null) {
+                handlers.onMessage(text);
+            }
+        };
+        const closeListener = () => handlers.onClose();
+        const errListener = (err: unknown) => handlers.onError(err);
+        ws.on("message", msgListener);
+        ws.on("close", closeListener);
+        ws.on("error", errListener);
+        return () => {
+            ws.off?.("message", msgListener);
+            ws.off?.("close", closeListener);
+            ws.off?.("error", errListener);
+        };
+    }
+
+    return () => {};
+}
+
+export async function waitForWebSocketOpen(ws: WebSocketLike): Promise<WebSocketLike> {
+    if (ws.readyState === 1) {
+        return ws;
+    }
+    if (ws.readyState >= 2) {
+        throw new Error("WebSocket is already closing or closed");
+    }
+    return new Promise<WebSocketLike>((resolve, reject) => {
+        if (typeof ws.addEventListener === "function") {
+            const onOpen = () => {
+                cleanup();
+                resolve(ws);
+            };
+            const onError = () => {
+                cleanup();
+                reject(new Error("WebSocket connection failed"));
+            };
+            const cleanup = () => {
+                ws.removeEventListener?.("open", onOpen);
+                ws.removeEventListener?.("error", onError);
+            };
+            ws.addEventListener("open", onOpen);
+            ws.addEventListener("error", onError);
+            return;
+        }
+        if (typeof ws.on === "function") {
+            const onOpen = () => {
+                cleanup();
+                resolve(ws);
+            };
+            const onError = (err: unknown) => {
+                cleanup();
+                reject(err instanceof Error ? err : new Error(String(err)));
+            };
+            const cleanup = () => {
+                ws.off?.("open", onOpen);
+                ws.off?.("error", onError);
+            };
+            ws.on("open", onOpen);
+            ws.on("error", onError);
+            return;
+        }
+        resolve(ws);
+    });
+}
+
+export function createWebSocketDuplexStream(
+    ws: WebSocketLike,
+    options?: { halfCloseSentinel?: boolean },
+): JsonRpcDuplexStream {
+    const queue = new AsyncFrameQueue<unknown>();
+    const useSentinel = options?.halfCloseSentinel ?? false;
+    let writeClosed = false;
+    const detach = attachWsEvents(ws, {
+        onMessage(text: string) {
+            for (const rawLine of text.split("\n")) {
+                const line = rawLine.trim();
+                if (line.length === 0) {
+                    continue;
+                }
+                try {
+                    const parsed: unknown = JSON.parse(line);
+                    if (
+                        useSentinel &&
+                        typeof parsed === "object" &&
+                        parsed !== null &&
+                        $xidlHasOwn(parsed, WS_STREAM_EOF) &&
+                        (parsed as Record<string, unknown>)[WS_STREAM_EOF] === true
+                    ) {
+                        queue.end();
+                        return;
+                    }
+                    queue.push(parsed);
+                } catch (err: unknown) {
+                    queue.fail(
+                        err instanceof SyntaxError
+                            ? JsonRpcError.parseError(err.message)
+                            : err,
+                    );
+                    return;
+                }
+            }
+        },
+        onClose() {
+            queue.end();
+        },
+        onError(err: unknown) {
+            queue.fail(err);
+        },
+    });
+
+    const closeSocket = () => {
+        writeClosed = true;
+        detach();
+        if (ws.readyState < 2) {
+            ws.close();
+        }
+    };
+
+    return {
+        read: () => queue.next(),
+        async write(frame: unknown): Promise<void> {
+            if (writeClosed) {
+                throw JsonRpcError.invalidRequest("WebSocket stream writer is closed");
+            }
+            const ready = await waitForWebSocketOpen(ws);
+            ready.send(`${JSON.stringify(frame)}\n`);
+        },
+        async closeWrite(): Promise<void> {
+            if (writeClosed) {
+                return;
+            }
+            writeClosed = true;
+            if (useSentinel && ws.readyState === 1) {
+                ws.send(`${JSON.stringify({ [WS_STREAM_EOF]: true })}\n`);
+            }
+        },
+        async close(): Promise<void> {
+            queue.end();
+            closeSocket();
+        },
+        async abort(reason?: unknown): Promise<void> {
+            queue.fail(reason ?? new Error("stream aborted"));
+            closeSocket();
+        },
+    };
+}
+
+export function createDuplexPair(): [JsonRpcDuplexStream, JsonRpcDuplexStream] {
+    const aToB = new AsyncFrameQueue<unknown>();
+    const bToA = new AsyncFrameQueue<unknown>();
+    let aWriteClosed = false;
+    let bWriteClosed = false;
+    const clone = (value: unknown): unknown =>
+        value === undefined ? null : JSON.parse(JSON.stringify(value));
+
+    const sideA: JsonRpcDuplexStream = {
+        read: () => bToA.next(),
+        async write(frame: unknown): Promise<void> {
+            if (aWriteClosed || aToB.isClosed) {
+                throw JsonRpcError.internalError("stream closed by peer");
+            }
+            aToB.push(clone(frame));
+        },
+        async closeWrite(): Promise<void> {
+            aWriteClosed = true;
+            aToB.end();
+        },
+        async close(): Promise<void> {
+            aWriteClosed = true;
+            bWriteClosed = true;
+            aToB.end();
+            bToA.end();
+        },
+        async abort(reason?: unknown): Promise<void> {
+            aWriteClosed = true;
+            bWriteClosed = true;
+            bToA.fail(reason ?? new Error("stream aborted"));
+            aToB.end();
+        },
+    };
+
+    const sideB: JsonRpcDuplexStream = {
+        read: () => aToB.next(),
+        async write(frame: unknown): Promise<void> {
+            if (bWriteClosed || bToA.isClosed) {
+                throw JsonRpcError.internalError("stream closed by peer");
+            }
+            bToA.push(clone(frame));
+        },
+        async closeWrite(): Promise<void> {
+            bWriteClosed = true;
+            bToA.end();
+        },
+        async close(): Promise<void> {
+            bWriteClosed = true;
+            aWriteClosed = true;
+            bToA.end();
+            aToB.end();
+        },
+        async abort(reason?: unknown): Promise<void> {
+            bWriteClosed = true;
+            aWriteClosed = true;
+            aToB.fail(reason ?? new Error("stream aborted"));
+            bToA.end();
+        },
+    };
+
+    return [sideA, sideB];
+}
+
+export function $xidlStreamToAsyncIterable<T>(
+    stream: JsonRpcDuplexStream,
+    mapItem: (raw: unknown) => T,
+    deserializers: readonly JsonRpcExceptionDeserializer[],
+    closeOnExit: boolean,
+): AsyncIterable<T> {
+    return {
+        async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+            try {
+                while (true) {
+                    const step = await stream.read();
+                    if (step.done) {
+                        break;
+                    }
+                    const streamErr = $xidlDecodeStreamErrorFrame(step.value);
+                    if (streamErr !== null) {
+                        throw $xidlRehydrateError(streamErr, deserializers);
+                    }
+                    yield mapItem(step.value);
+                }
+            } catch (err: unknown) {
+                throw $xidlRehydrateError(err, deserializers);
+            } finally {
+                if (closeOnExit) {
+                    await stream.close();
+                }
+            }
+        },
+    };
+}

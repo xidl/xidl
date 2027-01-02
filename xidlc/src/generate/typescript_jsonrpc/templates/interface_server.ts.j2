@@ -1,0 +1,210 @@
+{% from "base_macros.j2" import render_type %}
+{% from "macros.j2" import render_rpc_type %}
+{% if doc and doc | length > 0 %}
+/**
+{% for line in doc %} * {{ line }}
+{% endfor %} */
+{% endif %}
+export interface {{ ident }}Handler {
+{% for method in methods %}
+{% if method.doc and method.doc | length > 0 %}
+    /**
+{% for line in method.doc %}     * {{ line }}
+{% endfor %}     */
+{% endif %}
+{% if method.kind == "rpc" %}
+    {{ method.name }}({% for field in method.params_fields %}{{ field.ident }}{% if field.trailing_optional %}?{% endif %}: {{ render_type(field.ty) }}{% if field.optional and not field.trailing_optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}): Promise<{{ render_rpc_type(method.ret_ty) }}> | {{ render_rpc_type(method.ret_ty) }};
+{% elif method.kind == "server_stream" %}
+    {{ method.name }}({% for field in method.params_fields %}{{ field.ident }}{% if field.trailing_optional %}?{% endif %}: {{ render_type(field.ty) }}{% if field.optional and not field.trailing_optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}> | Promise<AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}>>;
+{% elif method.kind == "stream_source" %}
+    {{ method.name }}(): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}> | Promise<AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}>>;
+{% elif method.kind == "client_stream" %}
+    {{ method.name }}($stream: AsyncIterable<{{ render_rpc_type(method.stream_in_ty) }}>): Promise<{{ render_rpc_type(method.ret_ty) }}> | {{ render_rpc_type(method.ret_ty) }};
+{% elif method.kind == "bidi_stream" %}
+    {{ method.name }}($stream: AsyncIterable<{{ render_rpc_type(method.stream_in_ty) }}>): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}> | Promise<AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}>>;
+{% endif %}
+{% endfor %}
+}
+
+const ${{ ident }}_UNARY_METHODS = new Set<string>([
+{% for name in unary_method_names %}
+    {{ name | tojson }},
+{% endfor %}
+]);
+
+const ${{ ident }}_STREAM_METHODS = new Set<string>([
+{% for name in stream_method_names %}
+    {{ name | tojson }},
+{% endfor %}
+]);
+
+export class {{ ident }}Server implements JsonRpcService {
+    private readonly handler: {{ ident }}Handler;
+
+    constructor(handler: {{ ident }}Handler) {
+        this.handler = handler;
+    }
+
+    acceptsMethod(method: string): boolean {
+        return ${{ ident }}_UNARY_METHODS.has(method);
+    }
+
+    acceptsStream(method: string): boolean {
+        return ${{ ident }}_STREAM_METHODS.has(method);
+    }
+
+    async handleUnary(method: string, _$params: unknown): Promise<unknown> {
+        switch (method) {
+{% for method in methods %}
+{% if method.kind == "rpc" %}
+            case {{ method.rpc_name | tojson }}: {
+{% if method.params_fields | length > 0 %}
+                const $obj = $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]);
+{% else %}
+                $xidlAsParamsObject(_$params, []);
+{% endif %}
+{% if method.response_kind == "empty" %}
+                await this.handler.{{ method.name }}({% for field in method.params_fields %}$obj[{{ field.wire_name | tojson }}] as {{ render_type(field.ty) }}{% if field.optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %});
+                return {};
+{% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+                const $result = await this.handler.{{ method.name }}({% for field in method.params_fields %}$obj[{{ field.wire_name | tojson }}] as {{ render_type(field.ty) }}{% if field.optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %});
+                return { [{{ method.response_single_wire_name | tojson }}]: $result };
+{% else %}
+                return await this.handler.{{ method.name }}({% for field in method.params_fields %}$obj[{{ field.wire_name | tojson }}] as {{ render_type(field.ty) }}{% if field.optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %});
+{% endif %}
+            }
+{% endif %}
+{% endfor %}
+            default:
+                throw JsonRpcError.methodNotFound(method);
+        }
+    }
+
+    async validateStream(method: string, _$params: unknown): Promise<void> {
+        switch (method) {
+{% for method in methods %}
+{% if method.kind == "server_stream" %}
+            case {{ method.rpc_name | tojson }}: {
+                $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]);
+                return;
+            }
+{% endif %}
+{% endfor %}
+            default:
+                return;
+        }
+    }
+
+    async handleStream(
+        method: string,
+        _$params: unknown,
+        _$stream: JsonRpcDuplexStream,
+    ): Promise<void> {
+        switch (method) {
+{% for method in methods %}
+{% if method.kind == "server_stream" %}
+            case {{ method.rpc_name | tojson }}: {
+{% if method.params_fields | length > 0 %}
+                const $obj = $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]);
+{% else %}
+                $xidlAsParamsObject(_$params, []);
+{% endif %}
+                await $xidlPumpServerStream(_$stream, () =>
+                    this.handler.{{ method.name }}({% for field in method.params_fields %}$obj[{{ field.wire_name | tojson }}] as {{ render_type(field.ty) }}{% if field.optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}),
+                );
+                return;
+            }
+{% elif method.kind == "stream_source" %}
+            case {{ method.rpc_name | tojson }}: {
+                await $xidlPumpServerStream(_$stream, () =>
+                    this.handler.{{ method.name }}(),
+                );
+                return;
+            }
+{% elif method.kind == "client_stream" %}
+            case {{ method.rpc_name | tojson }}: {
+                const $inbound = $xidlStreamToAsyncIterable(
+                    _$stream,
+                    ($raw) => $raw as {{ render_rpc_type(method.stream_in_ty) }},
+                    [],
+                    false,
+                );
+{% if method.response_kind == "empty" %}
+                try {
+                    await this.handler.{{ method.name }}($inbound);
+                } catch ($err: unknown) {
+                    await $xidlFinishStreamWithError(_$stream, $err);
+                    return;
+                }
+                const $payload: unknown = null;
+{% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+                let $result: {{ render_rpc_type(method.ret_ty) }};
+                try {
+                    $result = await this.handler.{{ method.name }}($inbound);
+                } catch ($err: unknown) {
+                    await $xidlFinishStreamWithError(_$stream, $err);
+                    return;
+                }
+                const $payload: unknown = { [{{ method.response_single_wire_name | tojson }}]: $result };
+{% else %}
+                let $result: {{ render_rpc_type(method.ret_ty) }};
+                try {
+                    $result = await this.handler.{{ method.name }}($inbound);
+                } catch ($err: unknown) {
+                    await $xidlFinishStreamWithError(_$stream, $err);
+                    return;
+                }
+                const $payload: unknown = $result;
+{% endif %}
+                try {
+                    await _$stream.write($payload);
+                    await _$stream.closeWrite();
+                } catch {
+                    // peer disconnected before final response
+                }
+                return;
+            }
+{% elif method.kind == "bidi_stream" %}
+            case {{ method.rpc_name | tojson }}: {
+                const $inbound = $xidlStreamToAsyncIterable(
+                    _$stream,
+                    ($raw) => $raw as {{ render_rpc_type(method.stream_in_ty) }},
+                    [],
+                    false,
+                );
+{% if method.response_kind == "single_return" %}
+                await $xidlPumpServerStream(
+                    _$stream,
+                    () => this.handler.{{ method.name }}($inbound),
+                    ($item) => ({ [{{ method.response_single_wire_name | tojson }}]: $item }),
+                );
+{% else %}
+                await $xidlPumpServerStream(_$stream, () =>
+                    this.handler.{{ method.name }}($inbound),
+                );
+{% endif %}
+                return;
+            }
+{% endif %}
+{% endfor %}
+            default:
+                throw JsonRpcError.methodNotFound(method);
+        }
+    }
+
+    dispatch(request: unknown): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+        return $xidlDispatchService(this, request);
+    }
+
+    dispatchJson(rawJson: string): Promise<string | null> {
+        return $xidlDispatchJson(this, rawJson);
+    }
+
+    fetch(request: Request): Promise<Response> {
+        return $xidlFetchHandler(this, request);
+    }
+
+    handleStreamSession(duplex: JsonRpcDuplexStream): Promise<void> {
+        return $xidlRunStreamSession(this, duplex);
+    }
+}

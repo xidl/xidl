@@ -1,0 +1,347 @@
+---
+source: xidlc/tests/typescript_jsonrpc.rs
+expression: defs
+---
+export namespace billing {
+	export type PlanTier = 'FREE' | 'PRO' | 'ENTERPRISE';
+
+	export interface BaseEntity {
+		id: string;
+	}
+
+	export interface Account extends BaseEntity {
+		email: string;
+
+		tier: PlanTier;
+
+		nickname?: string;
+
+		tags: Array<string>;
+
+		quotas: Record<string, number>;
+	}
+
+	export interface CancelledNotice {
+		reason: string;
+	}
+
+	export type PaymentEvent = ({ kind: '1' } & Account) | ({ kind: '2' } & CancelledNotice);
+
+	export type MetricValue = { tag: '1'; data: number } | { tag: '2'; data: string };
+
+	export type AccountList = Array<Account>;
+
+	export interface AccountNotFoundData {
+		account_id: string;
+
+		reason?: string;
+	}
+
+	export class AccountNotFound extends JsonRpcError<AccountNotFoundData> {
+		static readonly errorName = 'AccountNotFound' as const;
+		declare readonly data: AccountNotFoundData;
+
+		readonly account_id: string;
+
+		readonly reason?: string;
+
+		constructor(fields: AccountNotFoundData, options?: { code?: number; message?: string }) {
+			const payload = (fields ?? {}) as AccountNotFoundData;
+			super(
+				options?.code ?? JsonRpcErrorCode.ServerError,
+				options?.message ?? 'AccountNotFound',
+				payload
+			);
+			this.name = 'AccountNotFound';
+
+			this.account_id = payload['account_id'];
+
+			if (payload['reason'] !== undefined) {
+				this.reason = payload['reason'];
+			}
+		}
+
+		static decodeErrorObject(error: JsonRpcErrorObject): AccountNotFound | null {
+			const data = error.data;
+			const isRecord = typeof data === 'object' && data !== null && !Array.isArray(data);
+			if (error.message !== 'AccountNotFound' && !isRecord) {
+				return null;
+			}
+			const record = (isRecord ? data : {}) as Record<string, unknown>;
+
+			if (!$xidlHasOwn(record, 'account_id') || record['account_id'] === undefined) {
+				return null;
+			}
+
+			return new AccountNotFound(record as unknown as AccountNotFoundData, {
+				code: error.code,
+				message: error.message
+			});
+		}
+	}
+
+	export interface BillingServiceGetAccountParams {
+		account_id: string;
+
+		include_quotas?: boolean;
+	}
+
+	export interface BillingServiceGetAccountResult {
+		return: Account;
+	}
+
+	export interface BillingServiceApplyCreditParams {
+		account_id: string;
+
+		cents: number;
+	}
+
+	export interface BillingServiceApplyCreditResult {
+		return: number;
+
+		cents: number;
+
+		receipt_id: string;
+	}
+
+	export interface BillingServiceRecordEventParams {
+		event: PaymentEvent;
+	}
+
+	export interface BillingServiceListAccountsResult {
+		return: AccountList;
+	}
+
+	export interface BillingService {
+		get_account(
+			account_id: string,
+			include_quotas?: boolean,
+			$options?: JsonRpcCallOptions
+		): Promise<Account>;
+
+		apply_credit(
+			account_id: string,
+			cents: number,
+			$options?: JsonRpcCallOptions
+		): Promise<BillingServiceApplyCreditResult>;
+
+		record_event(event: PaymentEvent, $options?: JsonRpcCallOptions): Promise<void>;
+
+		list_accounts($options?: JsonRpcCallOptions): Promise<AccountList>;
+	}
+
+	export class BillingServiceClient implements BillingService {
+		private readonly transport: JsonRpcTransport;
+
+		constructor(transport: string | HttpTransportOptions | JsonRpcTransport) {
+			if (typeof transport === 'string' || !('call' in transport)) {
+				this.transport = new HttpJsonRpcTransport(transport);
+			} else {
+				this.transport = transport;
+			}
+		}
+
+		rawTransport(): JsonRpcTransport {
+			return this.transport;
+		}
+
+		async close(): Promise<void> {
+			await this.transport.close?.();
+		}
+
+		async get_account(
+			account_id: string,
+			include_quotas?: boolean,
+			$options?: JsonRpcCallOptions
+		): Promise<Account> {
+			const $params = Object.create(null) as Record<string, unknown>;
+
+			$params['account_id'] = account_id;
+
+			if (include_quotas !== undefined) {
+				$params['include_quotas'] = include_quotas;
+			}
+
+			try {
+				const $wire = await this.transport.call<BillingServiceGetAccountResult>(
+					'billing.BillingService.get_account',
+					$params,
+					$options
+				);
+				return $xidlUnwrapSingleField<Account>($wire, 'return');
+			} catch ($err: unknown) {
+				throw $xidlRehydrateError($err, [AccountNotFound.decodeErrorObject]);
+			}
+		}
+
+		async apply_credit(
+			account_id: string,
+			cents: number,
+			$options?: JsonRpcCallOptions
+		): Promise<BillingServiceApplyCreditResult> {
+			const $params = Object.create(null) as Record<string, unknown>;
+
+			$params['account_id'] = account_id;
+
+			$params['cents'] = cents;
+
+			try {
+				return await this.transport.call<BillingServiceApplyCreditResult>(
+					'billing.BillingService.apply_credit',
+					$params,
+					$options
+				);
+			} catch ($err: unknown) {
+				throw $xidlRehydrateError($err, [AccountNotFound.decodeErrorObject]);
+			}
+		}
+
+		async record_event(event: PaymentEvent, $options?: JsonRpcCallOptions): Promise<void> {
+			const $params = Object.create(null) as Record<string, unknown>;
+
+			$params['event'] = event;
+
+			if (typeof this.transport.notify === 'function') {
+				await this.transport.notify('billing.BillingService.record_event', $params, $options);
+			} else {
+				await this.transport.call<unknown>(
+					'billing.BillingService.record_event',
+					$params,
+					$options
+				);
+			}
+		}
+
+		async list_accounts($options?: JsonRpcCallOptions): Promise<AccountList> {
+			const $params = Object.create(null) as Record<string, unknown>;
+
+			try {
+				const $wire = await this.transport.call<BillingServiceListAccountsResult>(
+					'billing.BillingService.list_accounts',
+					$params,
+					$options
+				);
+				return $xidlUnwrapSingleField<AccountList>($wire, 'return');
+			} catch ($err: unknown) {
+				throw $xidlRehydrateError($err, []);
+			}
+		}
+	}
+
+	export interface BillingServiceHandler {
+		get_account(account_id: string, include_quotas?: boolean): Promise<Account> | Account;
+
+		apply_credit(
+			account_id: string,
+			cents: number
+		): Promise<BillingServiceApplyCreditResult> | BillingServiceApplyCreditResult;
+
+		record_event(event: PaymentEvent): Promise<void> | void;
+
+		list_accounts(): Promise<AccountList> | AccountList;
+	}
+
+	const $BillingService_UNARY_METHODS = new Set<string>([
+		'billing.BillingService.get_account',
+
+		'billing.BillingService.apply_credit',
+
+		'billing.BillingService.record_event',
+
+		'billing.BillingService.list_accounts'
+	]);
+
+	const $BillingService_STREAM_METHODS = new Set<string>([]);
+
+	export class BillingServiceServer implements JsonRpcService {
+		private readonly handler: BillingServiceHandler;
+
+		constructor(handler: BillingServiceHandler) {
+			this.handler = handler;
+		}
+
+		acceptsMethod(method: string): boolean {
+			return $BillingService_UNARY_METHODS.has(method);
+		}
+
+		acceptsStream(method: string): boolean {
+			return $BillingService_STREAM_METHODS.has(method);
+		}
+
+		async handleUnary(method: string, _$params: unknown): Promise<unknown> {
+			switch (method) {
+				case 'billing.BillingService.get_account': {
+					const $obj = $xidlAsParamsObject(_$params, ['account_id']);
+
+					const $result = await this.handler.get_account(
+						$obj['account_id'] as string,
+						$obj['include_quotas'] as boolean | undefined
+					);
+					return { ['return']: $result };
+				}
+
+				case 'billing.BillingService.apply_credit': {
+					const $obj = $xidlAsParamsObject(_$params, ['account_id', 'cents']);
+
+					return await this.handler.apply_credit(
+						$obj['account_id'] as string,
+						$obj['cents'] as number
+					);
+				}
+
+				case 'billing.BillingService.record_event': {
+					const $obj = $xidlAsParamsObject(_$params, ['event']);
+
+					await this.handler.record_event($obj['event'] as PaymentEvent);
+					return {};
+				}
+
+				case 'billing.BillingService.list_accounts': {
+					$xidlAsParamsObject(_$params, []);
+
+					const $result = await this.handler.list_accounts();
+					return { ['return']: $result };
+				}
+
+				default:
+					throw JsonRpcError.methodNotFound(method);
+			}
+		}
+
+		async validateStream(method: string, _$params: unknown): Promise<void> {
+			switch (method) {
+				default:
+					return;
+			}
+		}
+
+		async handleStream(
+			method: string,
+			_$params: unknown,
+			_$stream: JsonRpcDuplexStream
+		): Promise<void> {
+			switch (method) {
+				default:
+					throw JsonRpcError.methodNotFound(method);
+			}
+		}
+
+		dispatch(request: unknown): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+			return $xidlDispatchService(this, request);
+		}
+
+		dispatchJson(rawJson: string): Promise<string | null> {
+			return $xidlDispatchJson(this, rawJson);
+		}
+
+		fetch(request: Request): Promise<Response> {
+			return $xidlFetchHandler(this, request);
+		}
+
+		handleStreamSession(duplex: JsonRpcDuplexStream): Promise<void> {
+			return $xidlRunStreamSession(this, duplex);
+		}
+	}
+}
+
+export {};

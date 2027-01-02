@@ -19,6 +19,8 @@ pub mod rust_axum;
 pub mod rust_jsonrpc;
 #[cfg(feature = "gen-typescript")]
 pub mod typescript;
+#[cfg(feature = "gen-typescript-jsonrpc")]
+pub mod typescript_jsonrpc;
 #[cfg(feature = "gen-typescript-rest")]
 pub mod typescript_rest;
 pub(crate) mod utils;
@@ -74,6 +76,10 @@ impl BuiltinRegistry {
             Plugin::Mcp => Some(Box::new(mcp::McpCodegen)),
             #[cfg(feature = "gen-typescript")]
             Plugin::Typescript => Some(Box::new(typescript::TypescriptCodegen)),
+            #[cfg(feature = "gen-typescript-jsonrpc")]
+            Plugin::TypescriptJsonRpc => {
+                Some(Box::new(typescript_jsonrpc::TypescriptJsonRpcCodegen))
+            }
             #[cfg(feature = "gen-typescript-rest")]
             Plugin::TypescriptRest => Some(Box::new(typescript_rest::TypescriptRestCodegen)),
             _ => None,

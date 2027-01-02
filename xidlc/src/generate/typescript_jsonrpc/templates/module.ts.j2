@@ -1,0 +1,10 @@
+{% if doc and doc | length > 0 %}
+/**
+{% for line in doc %} * {{ line }}
+{% endfor %} */
+{% endif %}
+export namespace {{ ident }} {
+{% for block in blocks %}
+{{ block }}
+{% endfor %}
+}

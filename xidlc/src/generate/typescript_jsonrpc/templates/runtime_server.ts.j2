@@ -1,0 +1,490 @@
+export interface ParsedJsonRpcRequest {
+    hasId: boolean;
+    id: JsonRpcId;
+    method: string;
+    params: unknown;
+}
+
+export function $xidlParseIncomingRequest(
+    raw: unknown,
+): { ok: true; value: ParsedJsonRpcRequest } | { ok: false; response: JsonRpcErrorResponse } {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        return {
+            ok: false,
+            response: {
+                jsonrpc: JSONRPC_VERSION,
+                id: null,
+                error: JsonRpcError.invalidRequest("request must be an object").toErrorObject(),
+            },
+        };
+    }
+    const record = raw as Record<string, unknown>;
+    const hasId = $xidlHasOwn(record, "id") && record.id !== undefined;
+    if (
+        hasId &&
+        record.id !== null &&
+        typeof record.id !== "string" &&
+        typeof record.id !== "number"
+    ) {
+        return {
+            ok: false,
+            response: {
+                jsonrpc: JSONRPC_VERSION,
+                id: null,
+                error: JsonRpcError.invalidRequest("invalid request id").toErrorObject(),
+            },
+        };
+    }
+    const echoId: JsonRpcId = hasId ? (record.id as JsonRpcId) : null;
+    if (!$xidlHasOwn(record, "jsonrpc") || record.jsonrpc !== JSONRPC_VERSION) {
+        return {
+            ok: false,
+            response: {
+                jsonrpc: JSONRPC_VERSION,
+                id: echoId,
+                error: JsonRpcError.invalidRequest(
+                    "missing or invalid jsonrpc version",
+                ).toErrorObject(),
+            },
+        };
+    }
+    if (!$xidlHasOwn(record, "method") || typeof record.method !== "string") {
+        return {
+            ok: false,
+            response: {
+                jsonrpc: JSONRPC_VERSION,
+                id: echoId,
+                error: JsonRpcError.invalidRequest("missing method").toErrorObject(),
+            },
+        };
+    }
+    const params =
+        $xidlHasOwn(record, "params") && record.params !== undefined
+            ? record.params
+            : null;
+    return {
+        ok: true,
+        value: {
+            hasId,
+            id: echoId,
+            method: record.method,
+            params,
+        },
+    };
+}
+
+export function $xidlAsParamsObject(
+    params: unknown,
+    requiredFields: readonly string[],
+): Record<string, unknown> {
+    if (
+        params !== null &&
+        params !== undefined &&
+        (typeof params !== "object" || Array.isArray(params))
+    ) {
+        throw JsonRpcError.invalidParams("expected named parameter object");
+    }
+    const safe = Object.create(null) as Record<string, unknown>;
+    if (params !== null && params !== undefined) {
+        const rawObj = params as Record<string, unknown>;
+        for (const key of Object.keys(rawObj)) {
+            safe[key] = rawObj[key];
+        }
+    }
+    for (const key of requiredFields) {
+        if (!$xidlHasOwn(safe, key) || safe[key] === undefined) {
+            throw JsonRpcError.invalidParams(`missing required parameter '${key}'`);
+        }
+    }
+    return safe;
+}
+
+export function $xidlFormatHandlerError(id: JsonRpcId, err: unknown): JsonRpcErrorResponse {
+    const rpcErr =
+        err instanceof JsonRpcError
+            ? err
+            : JsonRpcError.internalError("internal server error");
+    return {
+        jsonrpc: JSONRPC_VERSION,
+        id,
+        error: rpcErr.toErrorObject(),
+    };
+}
+
+export async function $xidlFinishStreamWithError(
+    stream: JsonRpcDuplexStream,
+    err: unknown,
+): Promise<void> {
+    try {
+        await stream.write($xidlEncodeStreamErrorFrame(err));
+    } catch {
+        // peer already closed stream
+    }
+    try {
+        await stream.closeWrite();
+    } catch {
+        // peer already closed stream
+    }
+}
+
+export async function $xidlPumpServerStream<T>(
+    stream: JsonRpcDuplexStream,
+    openSource: () => AsyncIterable<T> | Promise<AsyncIterable<T>>,
+    mapFrame?: (item: T) => unknown,
+): Promise<void> {
+    let source: AsyncIterable<T>;
+    try {
+        source = await openSource();
+    } catch (err: unknown) {
+        await $xidlFinishStreamWithError(stream, err);
+        return;
+    }
+    const iterator = source[Symbol.asyncIterator]();
+    try {
+        while (true) {
+            let step: IteratorResult<T>;
+            try {
+                step = await iterator.next();
+            } catch (err: unknown) {
+                await $xidlFinishStreamWithError(stream, err);
+                return;
+            }
+            if (step.done) {
+                break;
+            }
+            const frame = mapFrame !== undefined ? mapFrame(step.value) : step.value;
+            try {
+                await stream.write(frame);
+            } catch {
+                await iterator.return?.();
+                return;
+            }
+        }
+        await stream.closeWrite();
+    } catch {
+        // ignore closeWrite failure on disconnected peer
+    }
+}
+
+export interface JsonRpcService {
+    acceptsMethod(method: string): boolean;
+    acceptsStream(method: string): boolean;
+    handleUnary(method: string, params: unknown): Promise<unknown>;
+    validateStream(method: string, params: unknown): Promise<void>;
+    handleStream(
+        method: string,
+        params: unknown,
+        stream: JsonRpcDuplexStream,
+    ): Promise<void>;
+    dispatch(request: unknown): Promise<JsonRpcResponse | JsonRpcResponse[] | null>;
+    dispatchJson(rawJson: string): Promise<string | null>;
+    fetch(request: Request): Promise<Response>;
+    handleStreamSession(duplex: JsonRpcDuplexStream): Promise<void>;
+}
+
+export async function $xidlDispatchService(
+    service: Pick<
+        JsonRpcService,
+        "acceptsStream" | "handleUnary"
+    >,
+    request: unknown,
+): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+    if (Array.isArray(request)) {
+        if (request.length === 0) {
+            return {
+                jsonrpc: JSONRPC_VERSION,
+                id: null,
+                error: JsonRpcError.invalidRequest("empty batch").toErrorObject(),
+            };
+        }
+        const responses: JsonRpcResponse[] = [];
+        for (const item of request) {
+            const parsed = $xidlParseIncomingRequest(item);
+            if (!parsed.ok) {
+                responses.push(parsed.response);
+                continue;
+            }
+            if (service.acceptsStream(parsed.value.method)) {
+                if (parsed.value.hasId) {
+                    responses.push({
+                        jsonrpc: JSONRPC_VERSION,
+                        id: parsed.value.id,
+                        error: JsonRpcError.invalidRequest(
+                            "bidi method not allowed in batch",
+                        ).toErrorObject(),
+                    });
+                }
+                continue;
+            }
+            try {
+                const result = await service.handleUnary(
+                    parsed.value.method,
+                    parsed.value.params,
+                );
+                if (parsed.value.hasId) {
+                    responses.push({
+                        jsonrpc: JSONRPC_VERSION,
+                        id: parsed.value.id,
+                        result,
+                    });
+                }
+            } catch (err: unknown) {
+                if (parsed.value.hasId) {
+                    responses.push($xidlFormatHandlerError(parsed.value.id, err));
+                }
+            }
+        }
+        return responses.length > 0 ? responses : null;
+    }
+
+    const parsed = $xidlParseIncomingRequest(request);
+    if (!parsed.ok) {
+        return parsed.response;
+    }
+    if (service.acceptsStream(parsed.value.method)) {
+        if (!parsed.value.hasId) {
+            return null;
+        }
+        return {
+            jsonrpc: JSONRPC_VERSION,
+            id: parsed.value.id,
+            error: JsonRpcError.invalidRequest(
+                `streaming method '${parsed.value.method}' requires a stream session`,
+            ).toErrorObject(),
+        };
+    }
+    try {
+        const result = await service.handleUnary(
+            parsed.value.method,
+            parsed.value.params,
+        );
+        if (!parsed.value.hasId) {
+            return null;
+        }
+        return {
+            jsonrpc: JSONRPC_VERSION,
+            id: parsed.value.id,
+            result,
+        };
+    } catch (err: unknown) {
+        if (!parsed.value.hasId) {
+            return null;
+        }
+        return $xidlFormatHandlerError(parsed.value.id, err);
+    }
+}
+
+export async function $xidlDispatchJson(
+    service: Pick<JsonRpcService, "dispatch">,
+    rawJson: string,
+): Promise<string | null> {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(rawJson);
+    } catch (err: unknown) {
+        const parseResp: JsonRpcErrorResponse = {
+            jsonrpc: JSONRPC_VERSION,
+            id: null,
+            error: JsonRpcError.parseError(
+                err instanceof Error ? err.message : "Parse error",
+            ).toErrorObject(),
+        };
+        return JSON.stringify(parseResp);
+    }
+    const response = await service.dispatch(parsed);
+    return response === null ? null : JSON.stringify(response);
+}
+
+export async function $xidlFetchHandler(
+    service: Pick<JsonRpcService, "dispatchJson">,
+    request: Request,
+): Promise<Response> {
+    if (request.method !== "POST") {
+        return new Response("Method Not Allowed", { status: 405 });
+    }
+    const rawBody = await request.text();
+    const responseJson = await service.dispatchJson(rawBody);
+    if (responseJson === null) {
+        return new Response(null, { status: 204 });
+    }
+    return new Response(responseJson, {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" },
+    });
+}
+
+export async function $xidlRunStreamSession(
+    service: Pick<
+        JsonRpcService,
+        "acceptsStream" | "validateStream" | "handleStream" | "dispatch"
+    >,
+    duplex: JsonRpcDuplexStream,
+): Promise<void> {
+    const safeWrite = async (payload: unknown): Promise<boolean> => {
+        try {
+            await duplex.write(payload);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    while (true) {
+        let step: IteratorResult<unknown>;
+        try {
+            step = await duplex.read();
+        } catch (err: unknown) {
+            const wireErr: JsonRpcErrorResponse = {
+                jsonrpc: JSONRPC_VERSION,
+                id: null,
+                error: (
+                    err instanceof JsonRpcError
+                        ? err
+                        : JsonRpcError.parseError(
+                              err instanceof Error ? err.message : "Parse error",
+                          )
+                ).toErrorObject(),
+            };
+            await safeWrite(wireErr);
+            break;
+        }
+        if (step.done) {
+            break;
+        }
+        const frame = step.value;
+        if (!Array.isArray(frame)) {
+            const parsed = $xidlParseIncomingRequest(frame);
+            if (!parsed.ok) {
+                if (!(await safeWrite(parsed.response))) {
+                    break;
+                }
+                continue;
+            }
+            if (service.acceptsStream(parsed.value.method)) {
+                if (!parsed.value.hasId) {
+                    continue;
+                }
+                try {
+                    await service.validateStream(
+                        parsed.value.method,
+                        parsed.value.params,
+                    );
+                } catch (err: unknown) {
+                    if (
+                        !(await safeWrite(
+                            $xidlFormatHandlerError(parsed.value.id, err),
+                        ))
+                    ) {
+                        break;
+                    }
+                    continue;
+                }
+                if (
+                    !(await safeWrite({
+                        jsonrpc: JSONRPC_VERSION,
+                        id: parsed.value.id,
+                        result: null,
+                    }))
+                ) {
+                    return;
+                }
+                await service.handleStream(
+                    parsed.value.method,
+                    parsed.value.params,
+                    duplex,
+                );
+                return;
+            }
+        }
+        const response = await service.dispatch(frame);
+        if (response !== null) {
+            if (!(await safeWrite(response))) {
+                break;
+            }
+        }
+    }
+}
+
+export class JsonRpcRouter implements JsonRpcService {
+    private readonly services: JsonRpcService[] = [];
+
+    register(service: JsonRpcService): this {
+        this.services.push(service);
+        return this;
+    }
+
+    acceptsMethod(method: string): boolean {
+        return this.services.some((svc) => svc.acceptsMethod(method));
+    }
+
+    acceptsStream(method: string): boolean {
+        return this.services.some((svc) => svc.acceptsStream(method));
+    }
+
+    async handleUnary(method: string, params: unknown): Promise<unknown> {
+        const target = this.services.find((svc) => svc.acceptsMethod(method));
+        if (target === undefined) {
+            throw JsonRpcError.methodNotFound(method);
+        }
+        return target.handleUnary(method, params);
+    }
+
+    async validateStream(method: string, params: unknown): Promise<void> {
+        const target = this.services.find((svc) => svc.acceptsStream(method));
+        if (target === undefined) {
+            throw JsonRpcError.methodNotFound(method);
+        }
+        return target.validateStream(method, params);
+    }
+
+    async handleStream(
+        method: string,
+        params: unknown,
+        stream: JsonRpcDuplexStream,
+    ): Promise<void> {
+        const target = this.services.find((svc) => svc.acceptsStream(method));
+        if (target === undefined) {
+            throw JsonRpcError.methodNotFound(method);
+        }
+        return target.handleStream(method, params, stream);
+    }
+
+    dispatch(request: unknown): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+        return $xidlDispatchService(this, request);
+    }
+
+    dispatchJson(rawJson: string): Promise<string | null> {
+        return $xidlDispatchJson(this, rawJson);
+    }
+
+    fetch(request: Request): Promise<Response> {
+        return $xidlFetchHandler(this, request);
+    }
+
+    handleStreamSession(duplex: JsonRpcDuplexStream): Promise<void> {
+        return $xidlRunStreamSession(this, duplex);
+    }
+}
+
+export function serveNdjsonSession(
+    endpoint: NdjsonEndpoint,
+    service: Pick<
+        JsonRpcService,
+        "acceptsStream" | "validateStream" | "handleStream" | "dispatch"
+    >,
+): Promise<void> {
+    return $xidlRunStreamSession(service, createNdjsonDuplexStream(endpoint));
+}
+
+export function serveWebSocketSession(
+    ws: WebSocketLike,
+    service: Pick<
+        JsonRpcService,
+        "acceptsStream" | "validateStream" | "handleStream" | "dispatch"
+    >,
+    options?: { halfCloseSentinel?: boolean },
+): Promise<void> {
+    return $xidlRunStreamSession(
+        service,
+        createWebSocketDuplexStream(ws, options),
+    );
+}

@@ -35,6 +35,8 @@ pub enum Plugin {
     Axum,
     /// TypeScript definitions.
     Typescript,
+    /// TypeScript JSON-RPC client and server.
+    TypescriptJsonRpc,
     /// TypeScript REST client and server.
     TypescriptRest,
     /// Go definitions.
@@ -65,6 +67,9 @@ impl Plugin {
             "rust_jsonrpc" | "rust-jsonrpc" | "rs_jsonrpc" | "rs-jsonrpc" => Self::RustJsonRpc,
             "axum" | "rust_axum" | "rust-axum" | "rs_axum" | "rs-axum" => Self::Axum,
             "ts" | "typescript" => Self::Typescript,
+            "ts_jsonrpc" | "ts-jsonrpc" | "typescript_jsonrpc" | "typescript-jsonrpc" => {
+                Self::TypescriptJsonRpc
+            }
             "ts_rest" | "ts-rest" | "typescript_rest" | "typescript-rest" => Self::TypescriptRest,
             "go" | "golang" => Self::Go,
             "go_rest" | "go-rest" => Self::GoRest,
@@ -87,6 +92,7 @@ impl Plugin {
             Self::RustJsonRpc => "rust-jsonrpc",
             Self::Axum => "rust-axum",
             Self::Typescript => "typescript",
+            Self::TypescriptJsonRpc => "typescript-jsonrpc",
             Self::TypescriptRest => "typescript-rest",
             Self::Go => "go",
             Self::GoRest => "go-rest",
@@ -106,6 +112,7 @@ impl Plugin {
     /// Default `--client` / `--server` roles when neither flag is supplied.
     pub fn default_client_server(&self) -> (bool, bool) {
         match self {
+            Self::TypescriptJsonRpc => (true, true),
             Self::TypescriptRest => (true, false),
             _ => (false, true),
         }

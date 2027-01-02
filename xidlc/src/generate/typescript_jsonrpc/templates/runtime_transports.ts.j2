@@ -1,0 +1,533 @@
+export type FetchLike = (
+    input: string | URL | Request,
+    init?: RequestInit,
+) => Promise<Response>;
+
+export interface HttpTransportOptions {
+    endpoint: string;
+    fetch?: FetchLike;
+    headers?:
+        | Record<string, string>
+        | (() => Record<string, string> | Promise<Record<string, string>>);
+    openStream?: (
+        options?: JsonRpcCallOptions,
+    ) => Promise<JsonRpcDuplexStream> | JsonRpcDuplexStream;
+}
+
+export class HttpJsonRpcTransport implements JsonRpcTransport {
+    private readonly endpoint: string;
+    private readonly fetchImpl: FetchLike;
+    private readonly baseHeaders?: HttpTransportOptions["headers"];
+    private readonly streamFactory?: HttpTransportOptions["openStream"];
+    private nextId = 1;
+
+    constructor(options: string | HttpTransportOptions) {
+        const normalized =
+            typeof options === "string" ? { endpoint: options } : options;
+        this.endpoint = normalized.endpoint;
+        if (typeof normalized.fetch === "function") {
+            this.fetchImpl = normalized.fetch;
+        } else {
+            const globalFetch = globalThis.fetch;
+            if (typeof globalFetch !== "function") {
+                throw new Error("typescript-jsonrpc: global fetch is unavailable");
+            }
+            this.fetchImpl = globalFetch.bind(globalThis);
+        }
+        this.baseHeaders = normalized.headers;
+        this.streamFactory = normalized.openStream;
+    }
+
+    private async buildHeaders(
+        extra?: Record<string, string>,
+    ): Promise<Record<string, string>> {
+        const resolvedBase =
+            typeof this.baseHeaders === "function"
+                ? await this.baseHeaders()
+                : this.baseHeaders;
+        return {
+            "content-type": "application/json",
+            accept: "application/json",
+            ...(resolvedBase ?? {}),
+            ...(extra ?? {}),
+        };
+    }
+
+    async call<TResult = unknown>(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<TResult> {
+        $xidlThrowIfAborted(options?.signal);
+        const id = this.nextId++;
+        const headers = await this.buildHeaders(options?.headers);
+        const response = await this.fetchImpl(this.endpoint, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                jsonrpc: JSONRPC_VERSION,
+                id,
+                method,
+                params,
+            }),
+            ...(options?.signal !== undefined ? { signal: options.signal } : {}),
+        });
+        const text = await response.text();
+        if (text.trim().length === 0) {
+            if (!response.ok) {
+                throw JsonRpcError.serverError(
+                    `HTTP ${response.status} ${response.statusText}`,
+                );
+            }
+            throw JsonRpcError.invalidRequest("empty JSON-RPC response body");
+        }
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(text);
+        } catch (err: unknown) {
+            if (!response.ok) {
+                throw JsonRpcError.serverError(
+                    `HTTP ${response.status}: ${text}`,
+                );
+            }
+            throw JsonRpcError.parseError(
+                err instanceof Error ? err.message : "invalid JSON response",
+            );
+        }
+        return $xidlUnwrapResponse<TResult>(parsed);
+    }
+
+    async notify(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<void> {
+        $xidlThrowIfAborted(options?.signal);
+        const headers = await this.buildHeaders(options?.headers);
+        const response = await this.fetchImpl(this.endpoint, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                jsonrpc: JSONRPC_VERSION,
+                method,
+                params,
+            }),
+            ...(options?.signal !== undefined ? { signal: options.signal } : {}),
+        });
+        if (!response.ok) {
+            const text = await response.text();
+            throw JsonRpcError.serverError(
+                `HTTP ${response.status}: ${text || response.statusText}`,
+            );
+        }
+    }
+
+    openStream(
+        options?: JsonRpcCallOptions,
+    ): Promise<JsonRpcDuplexStream> | JsonRpcDuplexStream {
+        $xidlThrowIfAborted(options?.signal);
+        if (this.streamFactory === undefined) {
+            throw JsonRpcError.invalidRequest(
+                "HTTP fetch transport requires an openStream factory (NDJSON or WebSocket) for streaming RPCs",
+            );
+        }
+        return this.streamFactory(options);
+    }
+}
+
+export function createFetchTransport(
+    options: string | HttpTransportOptions,
+): HttpJsonRpcTransport {
+    return new HttpJsonRpcTransport(options);
+}
+
+class MultiplexedDuplexClient {
+    private readonly duplex: JsonRpcDuplexStream;
+    private readonly pending = new Map<
+        string | number,
+        { resolve: (value: unknown) => void; reject: (err: unknown) => void }
+    >();
+    private nextId = 1;
+    private closed = false;
+
+    constructor(duplex: JsonRpcDuplexStream) {
+        this.duplex = duplex;
+        void this.readLoop();
+    }
+
+    private async readLoop(): Promise<void> {
+        try {
+            while (!this.closed) {
+                const step = await this.duplex.read();
+                if (step.done) {
+                    break;
+                }
+                const validated = $xidlValidateResponse(step.value);
+                if (validated.id === null) {
+                    continue;
+                }
+                const entry = this.pending.get(validated.id);
+                if (entry === undefined) {
+                    continue;
+                }
+                this.pending.delete(validated.id);
+                if ("error" in validated && validated.error !== undefined) {
+                    entry.reject(JsonRpcError.fromErrorObject(validated.error));
+                } else {
+                    entry.resolve((validated as JsonRpcSuccessResponse).result);
+                }
+            }
+            this.failAll(JsonRpcError.internalError("JSON-RPC transport closed"));
+        } catch (err: unknown) {
+            this.failAll(err);
+        }
+    }
+
+    private failAll(err: unknown): void {
+        this.closed = true;
+        for (const entry of this.pending.values()) {
+            entry.reject(err);
+        }
+        this.pending.clear();
+    }
+
+    async call<TResult = unknown>(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<TResult> {
+        $xidlThrowIfAborted(options?.signal);
+        if (this.closed) {
+            throw JsonRpcError.invalidRequest("JSON-RPC transport is closed");
+        }
+        const id = this.nextId++;
+        const signal = options?.signal;
+        let onAbort: (() => void) | undefined;
+        const promise = new Promise<TResult>((resolve, reject) => {
+            this.pending.set(id, {
+                resolve: resolve as (value: unknown) => void,
+                reject,
+            });
+            if (signal !== undefined) {
+                onAbort = () => {
+                    if (this.pending.delete(id)) {
+                        reject($xidlAbortReason(signal));
+                    }
+                };
+                signal.addEventListener("abort", onAbort, { once: true });
+            }
+        });
+        try {
+            await this.duplex.write({
+                jsonrpc: JSONRPC_VERSION,
+                id,
+                method,
+                params,
+            });
+        } catch (err: unknown) {
+            this.pending.delete(id);
+            if (signal !== undefined && onAbort !== undefined) {
+                signal.removeEventListener("abort", onAbort);
+            }
+            throw err;
+        }
+        if (signal !== undefined && onAbort !== undefined) {
+            const detach = () => signal.removeEventListener("abort", onAbort!);
+            return promise.finally(detach);
+        }
+        return promise;
+    }
+
+    async notify(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<void> {
+        $xidlThrowIfAborted(options?.signal);
+        if (this.closed) {
+            throw JsonRpcError.invalidRequest("JSON-RPC transport is closed");
+        }
+        await $xidlWithAbort(options?.signal, () =>
+            this.duplex.write({
+                jsonrpc: JSONRPC_VERSION,
+                method,
+                params,
+            }),
+        );
+    }
+
+    async close(): Promise<void> {
+        this.closed = true;
+        await this.duplex.close();
+        this.failAll(JsonRpcError.internalError("JSON-RPC transport closed"));
+    }
+}
+
+export interface NdjsonTransportOptions {
+    endpoint?: NdjsonEndpoint;
+    connect?: () => Promise<NdjsonEndpoint> | NdjsonEndpoint;
+}
+
+export class NdjsonStreamTransport implements JsonRpcTransport {
+    private readonly connectFactory?: () => Promise<NdjsonEndpoint> | NdjsonEndpoint;
+    private sharedClientPromise: Promise<MultiplexedDuplexClient> | null = null;
+
+    constructor(options: NdjsonEndpoint | NdjsonTransportOptions) {
+        if ("readable" in options && "writable" in options) {
+            const duplex = createNdjsonDuplexStream(options);
+            const client = new MultiplexedDuplexClient(duplex);
+            this.sharedClientPromise = Promise.resolve(client);
+        } else {
+            this.connectFactory = options.connect;
+            if (options.endpoint !== undefined) {
+                const duplex = createNdjsonDuplexStream(options.endpoint);
+                this.sharedClientPromise = Promise.resolve(
+                    new MultiplexedDuplexClient(duplex),
+                );
+            }
+        }
+    }
+
+    private getSharedClient(): Promise<MultiplexedDuplexClient> {
+        if (this.sharedClientPromise === null) {
+            if (this.connectFactory === undefined) {
+                throw JsonRpcError.invalidRequest(
+                    "NDJSON transport requires an endpoint or connect factory",
+                );
+            }
+            const factory = this.connectFactory;
+            this.sharedClientPromise = Promise.resolve(factory()).then(
+                (ep) => new MultiplexedDuplexClient(createNdjsonDuplexStream(ep)),
+            );
+        }
+        return this.sharedClientPromise;
+    }
+
+    async call<TResult = unknown>(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<TResult> {
+        $xidlThrowIfAborted(options?.signal);
+        const client = await $xidlWithAbort(options?.signal, () =>
+            this.getSharedClient(),
+        );
+        return client.call<TResult>(method, params, options);
+    }
+
+    async notify(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<void> {
+        $xidlThrowIfAborted(options?.signal);
+        const client = await $xidlWithAbort(options?.signal, () =>
+            this.getSharedClient(),
+        );
+        await client.notify(method, params, options);
+    }
+
+    async openStream(
+        options?: JsonRpcCallOptions,
+    ): Promise<JsonRpcDuplexStream> {
+        $xidlThrowIfAborted(options?.signal);
+        if (this.connectFactory === undefined) {
+            throw JsonRpcError.invalidRequest(
+                "NDJSON streaming requires a connect() factory so each stream owns a dedicated duplex connection",
+            );
+        }
+        const factory = this.connectFactory;
+        const endpoint = await $xidlWithAbort(options?.signal, async () =>
+            factory(),
+        );
+        return createNdjsonDuplexStream(endpoint);
+    }
+
+    async close(): Promise<void> {
+        if (this.sharedClientPromise !== null) {
+            const client = await this.sharedClientPromise;
+            await client.close();
+            this.sharedClientPromise = null;
+        }
+    }
+}
+
+export function createNdjsonTransport(
+    options: NdjsonEndpoint | NdjsonTransportOptions,
+): NdjsonStreamTransport {
+    return new NdjsonStreamTransport(options);
+}
+
+export interface WebSocketTransportOptions {
+    url?: string;
+    connect?: () => Promise<WebSocketLike> | WebSocketLike;
+    halfCloseSentinel?: boolean;
+}
+
+export class WebSocketJsonRpcTransport implements JsonRpcTransport {
+    private readonly connectFactory: () => Promise<WebSocketLike>;
+    private readonly halfCloseSentinel: boolean;
+    private sharedClientPromise: Promise<MultiplexedDuplexClient> | null = null;
+
+    constructor(options: string | WebSocketLike | WebSocketTransportOptions) {
+        if (typeof options === "string") {
+            const url = options;
+            this.halfCloseSentinel = false;
+            this.connectFactory = () => this.dialUrl(url);
+        } else if ("send" in options && "close" in options) {
+            const ws = options;
+            this.halfCloseSentinel = false;
+            this.connectFactory = () => waitForWebSocketOpen(ws);
+            this.sharedClientPromise = waitForWebSocketOpen(ws).then(
+                (ready) =>
+                    new MultiplexedDuplexClient(createWebSocketDuplexStream(ready)),
+            );
+        } else {
+            this.halfCloseSentinel = options.halfCloseSentinel ?? false;
+            if (options.connect !== undefined) {
+                const fn = options.connect;
+                this.connectFactory = async () => waitForWebSocketOpen(await fn());
+            } else if (options.url !== undefined) {
+                const url = options.url;
+                this.connectFactory = () => this.dialUrl(url);
+            } else {
+                throw new Error(
+                    "typescript-jsonrpc: WebSocket transport requires url, socket, or connect()",
+                );
+            }
+        }
+    }
+
+    private dialUrl(url: string): Promise<WebSocketLike> {
+        const WsCtor = (
+            globalThis as unknown as { WebSocket?: new (u: string) => WebSocketLike }
+        ).WebSocket;
+        if (typeof WsCtor !== "function") {
+            throw new Error(
+                "typescript-jsonrpc: global WebSocket constructor is unavailable; pass a connect() factory",
+            );
+        }
+        return waitForWebSocketOpen(new WsCtor(url));
+    }
+
+    private getSharedClient(): Promise<MultiplexedDuplexClient> {
+        if (this.sharedClientPromise === null) {
+            this.sharedClientPromise = this.connectFactory().then(
+                (ws) =>
+                    new MultiplexedDuplexClient(
+                        createWebSocketDuplexStream(ws, {
+                            halfCloseSentinel: this.halfCloseSentinel,
+                        }),
+                    ),
+            );
+        }
+        return this.sharedClientPromise;
+    }
+
+    async call<TResult = unknown>(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<TResult> {
+        $xidlThrowIfAborted(options?.signal);
+        const client = await $xidlWithAbort(options?.signal, () =>
+            this.getSharedClient(),
+        );
+        return client.call<TResult>(method, params, options);
+    }
+
+    async notify(
+        method: string,
+        params: unknown,
+        options?: JsonRpcCallOptions,
+    ): Promise<void> {
+        $xidlThrowIfAborted(options?.signal);
+        const client = await $xidlWithAbort(options?.signal, () =>
+            this.getSharedClient(),
+        );
+        await client.notify(method, params, options);
+    }
+
+    async openStream(
+        options?: JsonRpcCallOptions,
+    ): Promise<JsonRpcDuplexStream> {
+        $xidlThrowIfAborted(options?.signal);
+        const ws = await $xidlWithAbort(options?.signal, () =>
+            this.connectFactory(),
+        );
+        return createWebSocketDuplexStream(ws, {
+            halfCloseSentinel: this.halfCloseSentinel,
+        });
+    }
+
+    async close(): Promise<void> {
+        if (this.sharedClientPromise !== null) {
+            const client = await this.sharedClientPromise;
+            await client.close();
+            this.sharedClientPromise = null;
+        }
+    }
+}
+
+export function createWebSocketTransport(
+    options: string | WebSocketLike | WebSocketTransportOptions,
+): WebSocketJsonRpcTransport {
+    return new WebSocketJsonRpcTransport(options);
+}
+{% if enable_server %}
+
+export function createInMemoryTransport(
+    service: Pick<
+        JsonRpcService,
+        "dispatch" | "acceptsStream" | "validateStream" | "handleStream"
+    >,
+): JsonRpcTransport {
+    let nextId = 1;
+    const clone = <T>(val: T): T =>
+        val === undefined ? val : (JSON.parse(JSON.stringify(val)) as T);
+
+    return {
+        async call<TResult = unknown>(
+            method: string,
+            params: unknown,
+            options?: JsonRpcCallOptions,
+        ): Promise<TResult> {
+            $xidlThrowIfAborted(options?.signal);
+            const id = nextId++;
+            const response = await $xidlWithAbort(options?.signal, () =>
+                service.dispatch(
+                    clone({
+                        jsonrpc: JSONRPC_VERSION,
+                        id,
+                        method,
+                        params,
+                    }),
+                ),
+            );
+            return $xidlUnwrapResponse<TResult>(clone(response));
+        },
+        async notify(
+            method: string,
+            params: unknown,
+            options?: JsonRpcCallOptions,
+        ): Promise<void> {
+            $xidlThrowIfAborted(options?.signal);
+            await $xidlWithAbort(options?.signal, () =>
+                service.dispatch(
+                    clone({
+                        jsonrpc: JSONRPC_VERSION,
+                        method,
+                        params,
+                    }),
+                ),
+            );
+        },
+        openStream(options?: JsonRpcCallOptions): JsonRpcDuplexStream {
+            $xidlThrowIfAborted(options?.signal);
+            const [clientSide, serverSide] = createDuplexPair();
+            void $xidlRunStreamSession(service, serverSide).catch(() => {});
+            return clientSide;
+        },
+    };
+}
+{% endif %}

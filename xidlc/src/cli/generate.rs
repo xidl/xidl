@@ -72,6 +72,14 @@ pub(super) enum GenLang {
     #[cfg(feature = "gen-typescript")]
     #[command(name = "typescript", alias = "ts")]
     Typescript(ClientServerArgs),
+    #[cfg(feature = "gen-typescript-jsonrpc")]
+    #[command(
+        name = "typescript-jsonrpc",
+        alias = "typescript_jsonrpc",
+        alias = "ts-jsonrpc",
+        alias = "ts_jsonrpc"
+    )]
+    TypescriptJsonRpc(ClientServerArgs),
     #[cfg(feature = "gen-typescript-rest")]
     #[command(
         name = "typescript-rest",
@@ -145,6 +153,7 @@ impl OpenApiVersion {
     feature = "gen-rust-jsonrpc",
     feature = "gen-rust-axum",
     feature = "gen-typescript",
+    feature = "gen-typescript-jsonrpc",
     feature = "gen-typescript-rest",
     feature = "gen-go",
     feature = "gen-go-rest",
@@ -237,6 +246,10 @@ impl GenLang {
             Self::RustAxum(args) => Ok(shared.into_client_server(Plugin::Axum, args)),
             #[cfg(feature = "gen-typescript")]
             Self::Typescript(args) => Ok(shared.into_client_server(Plugin::Typescript, args)),
+            #[cfg(feature = "gen-typescript-jsonrpc")]
+            Self::TypescriptJsonRpc(args) => {
+                Ok(shared.into_client_server(Plugin::TypescriptJsonRpc, args))
+            }
             #[cfg(feature = "gen-typescript-rest")]
             Self::TypescriptRest(args) => {
                 Ok(shared.into_client_server(Plugin::TypescriptRest, args))
@@ -281,6 +294,8 @@ impl GenLang {
             Self::RustAxum(_) => gen_cmd.find_subcommand_mut("rust-axum"),
             #[cfg(feature = "gen-typescript")]
             Self::Typescript(_) => gen_cmd.find_subcommand_mut("typescript"),
+            #[cfg(feature = "gen-typescript-jsonrpc")]
+            Self::TypescriptJsonRpc(_) => gen_cmd.find_subcommand_mut("typescript-jsonrpc"),
             #[cfg(feature = "gen-typescript-rest")]
             Self::TypescriptRest(_) => gen_cmd.find_subcommand_mut("typescript-rest"),
             #[cfg(feature = "gen-go")]
@@ -317,6 +332,8 @@ impl GenLang {
             Self::RustAxum(_) => "xidlc gen rust-axum [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-typescript")]
             Self::Typescript(_) => "xidlc gen typescript [OPTIONS] [FILES]...",
+            #[cfg(feature = "gen-typescript-jsonrpc")]
+            Self::TypescriptJsonRpc(_) => "xidlc gen typescript-jsonrpc [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-typescript-rest")]
             Self::TypescriptRest(_) => "xidlc gen typescript-rest [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-go")]
@@ -348,6 +365,7 @@ impl SharedGenArgs {
         feature = "gen-rust-jsonrpc",
         feature = "gen-rust-axum",
         feature = "gen-typescript",
+        feature = "gen-typescript-jsonrpc",
         feature = "gen-typescript-rest",
         feature = "gen-go",
         feature = "gen-go-rest",

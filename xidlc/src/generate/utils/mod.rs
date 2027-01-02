@@ -9,6 +9,7 @@ pub mod doc;
 pub mod filter;
 #[cfg(any(
     feature = "gen-rust-axum",
+    feature = "gen-typescript-jsonrpc",
     feature = "gen-typescript-rest",
     feature = "gen-go",
     feature = "gen-openapi",
