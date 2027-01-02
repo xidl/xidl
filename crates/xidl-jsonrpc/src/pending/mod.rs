@@ -54,22 +54,37 @@ impl Pending {
     /// notifications to `notify`.
     pub(crate) fn route(&self, value: Value, notify: &mut dyn FnMut(Value)) {
         if let Value::Array(items) = value {
+            if items.is_empty() {
+                self.fail_sole_pending(Err(Error::Protocol("empty JSON-RPC batch response")));
+                return;
+            }
             for item in items {
                 self.route(item, notify);
             }
             return;
         }
         if !value.is_object() {
+            self.fail_sole_pending(Err(Error::Protocol("JSON-RPC response must be an object")));
             return;
         }
         let Some(id) = value.get("id") else {
-            if value.get("method").and_then(Value::as_str).is_some() {
+            if value.get("jsonrpc").and_then(Value::as_str) == Some(crate::JSONRPC_VERSION)
+                && value.get("method").and_then(Value::as_str).is_some()
+            {
                 notify(value);
+                return;
+            }
+            if value.get("method").is_none() {
+                self.route_sole_pending_value(value);
             }
             return;
         };
         if id.is_null() {
             self.route_null_id_error(value);
+            return;
+        }
+        if !RpcResponse::is_valid_id(id) {
+            self.route_sole_pending_value(value);
             return;
         }
         let Some(request_id) = id.as_u64() else {
@@ -85,20 +100,33 @@ impl Pending {
     }
 
     fn route_null_id_error(&self, value: Value) {
-        if value.get("error").is_none() || self.entries.len() != 1 {
+        if value.get("error").is_none() {
+            return;
+        }
+        self.route_sole_pending_value(value);
+    }
+
+    fn route_sole_pending_value(&self, value: Value) {
+        if self.entries.len() != 1 {
+            return;
+        }
+        let result = serde_json::from_value::<RpcResponse>(value)
+            .map_err(Error::from)
+            .and_then(RpcResponse::into_result);
+        self.fail_sole_pending(result);
+    }
+
+    fn fail_sole_pending(&self, result: Result<Value, Error>) {
+        if self.entries.len() != 1 {
             return;
         }
         let only_id = self.entries.iter().next().map(|entry| *entry.key());
         let Some(request_id) = only_id else {
             return;
         };
-        let Some(sender) = self.remove(request_id) else {
-            return;
-        };
-        let result = serde_json::from_value::<RpcResponse>(value)
-            .map_err(Error::from)
-            .and_then(RpcResponse::into_result);
-        let _ = sender.send(result);
+        if let Some(sender) = self.remove(request_id) {
+            let _ = sender.send(result);
+        }
     }
 }
 

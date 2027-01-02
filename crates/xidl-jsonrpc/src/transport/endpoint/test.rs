@@ -79,7 +79,13 @@ async fn bind_and_connect_quic_cover_feature_enabled_dispatch() {
 
 #[test]
 fn parse_rejects_schemeless_paths_with_ipc_hint() {
-    for raw in ["/tmp/xidl.sock", r"\\.\pipe\xidl", r"\pipe\xidl"] {
+    for raw in [
+        "/tmp/xidl.sock",
+        r"\\.\pipe\xidl",
+        r"\pipe\xidl",
+        r"C:\temp\xidl.sock",
+        "D:/temp/xidl.sock",
+    ] {
         match Endpoint::parse(raw) {
             Endpoint::InvalidPath(path) => assert_eq!(path, raw),
             _ => panic!("expected invalid path endpoint for {raw}"),
@@ -90,7 +96,11 @@ fn parse_rejects_schemeless_paths_with_ipc_hint() {
 #[tokio::test]
 async fn bind_and_connect_reject_schemeless_paths_advising_ipc_scheme() {
     let options = crate::TransportOptions::new();
-    for raw in ["/tmp/xidl-test.sock", r"\\.\pipe\xidl-test"] {
+    for raw in [
+        "/tmp/xidl-test.sock",
+        r"\\.\pipe\xidl-test",
+        r"C:\temp\xidl-test.sock",
+    ] {
         let bind_err = options
             .bind(raw)
             .await

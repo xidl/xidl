@@ -78,7 +78,8 @@ where
                 continue;
             }
             let response: RpcResponse = serde_json::from_value(value)?;
-            if response.id.is_none() && response.error.is_some() {
+            response.validate()?;
+            if response.id.as_ref() == Some(&Value::Null) && response.error.is_some() {
                 return Err(response
                     .into_result()
                     .err()
@@ -106,6 +107,7 @@ where
 
     fn is_notification(value: &Value) -> bool {
         value.is_object()
+            && value.get("jsonrpc").and_then(Value::as_str) == Some(JSONRPC_VERSION)
             && value.get("id").is_none()
             && value.get("method").and_then(Value::as_str).is_some()
     }

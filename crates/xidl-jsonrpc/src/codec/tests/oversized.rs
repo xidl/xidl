@@ -171,3 +171,60 @@ async fn codec_respects_custom_max_frame_len_and_clamps_zero() {
         ));
     }
 }
+
+#[tokio::test]
+async fn json_codec_with_small_max_frame_len_resyncs_multi_chunk_oversized_line() {
+    let codec = Codec::json().with_max_frame_len(64);
+    let (mut writer, reader) = tokio::io::duplex(256);
+    let writer_task = tokio::spawn(async move {
+        // First write has 96 bytes (> 64 limit, <= 128 total drain budget) and NO newline yet.
+        writer.write_all(&[b'a'; 96]).await.unwrap();
+        writer.flush().await.unwrap();
+        tokio::task::yield_now().await;
+        writer.write_all(b"\n{\"ok\":1}\n").await.unwrap();
+        writer.shutdown().await.unwrap();
+    });
+
+    let mut reader = BufReader::new(reader);
+    let err = codec
+        .read_framed::<_, serde_json::Value>(&mut reader)
+        .await
+        .expect_err("96-byte frame must exceed 64-byte limit");
+    assert!(matches!(
+        err,
+        super::super::FrameReadError::Recoverable(crate::Error::FrameTooLarge {
+            max: 64,
+            framing: "json"
+        })
+    ));
+    let next: serde_json::Value = codec
+        .read(&mut reader)
+        .await
+        .unwrap()
+        .expect("subsequent frame within drain budget must resync cleanly");
+    assert_eq!(next, json!({"ok": 1}));
+    writer_task.await.unwrap();
+}
+
+#[cfg(feature = "msgpack")]
+#[tokio::test]
+async fn msgpack_codec_marks_truncated_oversized_payload_as_fatal() {
+    let codec = Codec::msgpack().with_max_frame_len(64);
+    let (mut writer, reader) = tokio::io::duplex(256);
+    writer.write_all(&80_u32.to_be_bytes()).await.unwrap();
+    writer.write_all(&[0_u8; 16]).await.unwrap();
+    writer.shutdown().await.unwrap();
+
+    let mut reader = BufReader::new(reader);
+    let err = codec
+        .read_framed::<_, serde_json::Value>(&mut reader)
+        .await
+        .expect_err("truncated oversized msgpack frame must fail");
+    assert!(matches!(
+        err,
+        super::super::FrameReadError::Fatal(crate::Error::FrameTooLarge {
+            max: 64,
+            framing: "msgpack"
+        })
+    ));
+}

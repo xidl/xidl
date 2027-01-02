@@ -52,6 +52,12 @@ impl IpcListener {
             Err(err) => return Err(err),
         };
         let metadata = std::fs::symlink_metadata(&path)?;
+        if !metadata.file_type().is_socket() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("unix ipc bound path is not a socket: {}", path.display()),
+            ));
+        }
         let listener = Self {
             path,
             socket_identity: (metadata.dev(), metadata.ino()),
@@ -77,7 +83,7 @@ impl IpcListener {
         unsafe { geteuid() }
     }
 
-    fn validate_path(path: &Path) -> std::io::Result<()> {
+    pub(super) fn validate_path(path: &Path) -> std::io::Result<()> {
         let bytes = path.as_os_str().as_bytes();
         if bytes.is_empty() {
             return Err(std::io::Error::new(
@@ -118,9 +124,10 @@ impl IpcListener {
 
     /// Removes a stale socket file at `path` when no live listener answers.
     ///
-    /// Verifies the existing path is actually a unix socket (never unlinking
-    /// regular files or symlinks) and only removes it when a probe connection
-    /// is explicitly refused.
+    /// Verifies the existing path is actually a unix socket owned by the
+    /// current effective UID (never unlinking regular files, symlinks, or
+    /// sockets owned by another user) and only removes it when a probe
+    /// connection is explicitly refused.
     fn reclaim_stale_socket(path: &Path) -> std::io::Result<()> {
         let metadata = match std::fs::symlink_metadata(path) {
             Ok(metadata) => metadata,
@@ -132,6 +139,15 @@ impl IpcListener {
                 std::io::ErrorKind::AddrInUse,
                 format!(
                     "ipc endpoint exists and is not a socket: {}",
+                    path.display()
+                ),
+            ));
+        }
+        if metadata.uid() != Self::current_euid() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "ipc endpoint is owned by a different uid: {}",
                     path.display()
                 ),
             ));
@@ -211,6 +227,7 @@ impl Listener for IpcListener {
 
 /// Connects to the Unix-domain socket at `path`.
 pub async fn connect_ipc(path: &str) -> std::io::Result<Box<dyn Stream + Unpin + Send + 'static>> {
+    IpcListener::validate_path(Path::new(path))?;
     let stream = tokio::net::UnixStream::connect(path).await?;
     Ok(Box::new(stream))
 }

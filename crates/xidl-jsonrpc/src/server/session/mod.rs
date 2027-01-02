@@ -274,9 +274,17 @@ where
     }
 
     async fn handle_bidi_request(&mut self, request: ParsedRequest) -> Result<bool, Error> {
-        if request.id.is_none() {
+        let Some(request_id) = request.id.as_ref() else {
             // Notifications cannot perform a streaming handshake; reject without
             // calling `take_stream()` and stay silent per JSON-RPC 2.0.
+            return Ok(true);
+        };
+        if request_id.is_null() {
+            self.write_wire_error(
+                Some(Value::Null),
+                Error::Protocol("bidi handshake requires non-null request id"),
+            )
+            .await?;
             return Ok(true);
         }
         if let Some(response) =
@@ -287,6 +295,9 @@ where
             return Ok(true);
         }
         self.await_tasks().await?;
+        if self.is_shutting_down() {
+            return Ok(false);
+        }
         self.write_result(request.id.clone(), Value::Null).await?;
         let stream = self.take_stream().await?;
         let context = BidiRunContext::new(

@@ -330,3 +330,58 @@ async fn stream_options_enforce_custom_max_frame_len() {
         assert_eq!(mp_options.max_frame_len(), 256);
     }
 }
+
+#[tokio::test]
+async fn client_stream_writer_surfaces_early_server_error_without_deadlock() {
+    // Small 128-byte buffer forces full-duplex backpressure while both sides write larger payloads.
+    let (client, server) = tokio::io::duplex(128);
+    let server_task = tokio::spawn(async move {
+        let mut server = server;
+        let mut req = [0_u8; 128];
+        let _ = server.read(&mut req).await.unwrap();
+        server
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n")
+            .await
+            .unwrap();
+        let (outbound, mut inbound) = open_bidi_server(server).into_parts();
+        let _first = inbound.read().await.expect("first client chunk").unwrap();
+        outbound
+            .write_error(Error::custom(
+                413,
+                "upload quota exceeded",
+                Some(json!({ "reason": "x".repeat(256) })),
+            ))
+            .await
+            .unwrap();
+    });
+
+    let mut writer = ClientStreamWriter::open_json(client, "upload")
+        .await
+        .unwrap();
+    let err = tokio::time::timeout(std::time::Duration::from_secs(2), async move {
+        for idx in 0..200 {
+            if let Err(err) = writer
+                .write(json!({ "idx": idx, "chunk": "y".repeat(256) }))
+                .await
+            {
+                return err;
+            }
+        }
+        writer.close().await.expect_err("early rejection must fail")
+    })
+    .await
+    .expect("early server StreamErrorFrame must not deadlock against client writes");
+
+    assert!(
+        matches!(
+            err,
+            Error::Rpc {
+                code: crate::ErrorCode::Custom(413),
+                ref message,
+                ..
+            } if message == "upload quota exceeded"
+        ),
+        "expected preserved server Rpc error instead of BrokenPipe, got: {err:?}"
+    );
+    server_task.await.unwrap();
+}

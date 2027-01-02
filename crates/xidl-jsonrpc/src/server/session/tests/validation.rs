@@ -120,3 +120,91 @@ async fn run_closes_connection_when_oversized_frame_exceeds_drain_budget() {
             .contains("frame exceeds maximum length")
     );
 }
+
+#[tokio::test]
+async fn run_suppresses_all_notification_errors_and_rejects_null_id_bidi_handshake() {
+    struct PanicAndErrorHandler;
+
+    #[async_trait::async_trait]
+    impl crate::Handler for PanicAndErrorHandler {
+        async fn handle(&self, method: &str, params: Value) -> Result<Value, crate::Error> {
+            match method {
+                "ok" => Ok(params),
+                "bad_params" => Err(crate::Error::invalid_params("invalid notification params")),
+                "io_fail" => Err(crate::Error::Io(std::io::Error::other("disk failure"))),
+                "panic" => panic!("notification panic"),
+                _ => Err(crate::Error::method_not_found(method)),
+            }
+        }
+
+        fn accepts_bidi(&self, method: &str) -> bool {
+            method == "bidi"
+        }
+    }
+
+    let (mut client, server) = tokio::io::duplex(4096);
+    let mut session = SessionFixture::json(server, PanicAndErrorHandler);
+    let task = tokio::spawn(async move { session.run().await.unwrap() });
+
+    for frame in [
+        r#"{"jsonrpc":"2.0","method":"missing"}"#,
+        r#"{"jsonrpc":"2.0","method":"bad_params","params":{"x":1}}"#,
+        r#"{"jsonrpc":"2.0","method":"io_fail"}"#,
+        r#"{"jsonrpc":"2.0","method":"panic"}"#,
+        r#"{"jsonrpc":"2.0","method":"bidi"}"#,
+        r#"[{"jsonrpc":"2.0","method":"missing"},{"jsonrpc":"2.0","method":"bad_params"},{"jsonrpc":"2.0","method":"panic"}]"#,
+    ] {
+        client.write_all(frame.as_bytes()).await.unwrap();
+        client.write_all(b"\n").await.unwrap();
+    }
+
+    client
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":\"req-bad-method\",\"method\":123}\n")
+        .await
+        .unwrap();
+    client
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"bidi\"}\n")
+        .await
+        .unwrap();
+    client
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ok\",\"params\":\"explicit-null\"}\n",
+        )
+        .await
+        .unwrap();
+    client
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"ok\",\"params\":\"alive\"}\n")
+        .await
+        .unwrap();
+    client.shutdown().await.unwrap();
+
+    let mut output = String::new();
+    client.read_to_string(&mut output).await.unwrap();
+    task.await.unwrap();
+
+    let responses = output
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        responses.len(),
+        4,
+        "notifications must emit zero responses; got: {responses:?}"
+    );
+    assert_eq!(responses[0]["id"], json!("req-bad-method"));
+    assert_eq!(responses[0]["error"]["code"], json!(-32600));
+    assert_eq!(responses[0]["error"]["message"], json!("invalid method"));
+
+    assert_eq!(responses[1]["id"], Value::Null);
+    assert_eq!(responses[1]["error"]["code"], json!(-32600));
+    assert_eq!(
+        responses[1]["error"]["message"],
+        json!("bidi handshake requires non-null request id")
+    );
+
+    assert_eq!(responses[2]["id"], Value::Null);
+    assert_eq!(responses[2]["result"], json!("explicit-null"));
+
+    assert_eq!(responses[3]["id"], json!(77));
+    assert_eq!(responses[3]["result"], json!("alive"));
+}

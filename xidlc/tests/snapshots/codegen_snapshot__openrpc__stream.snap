@@ -96,8 +96,7 @@ openrpc_stream.json
       "result": {
         "name": "result",
         "schema": {
-          "properties": {},
-          "type": "object"
+          "type": "null"
         }
       },
       "x-xidl-stream": {

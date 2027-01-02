@@ -210,7 +210,7 @@ impl Codec {
                 ReadStep::Chunk(consumed) => reader.consume(consumed),
                 ReadStep::Oversized => {
                     let resynced = self
-                        .drain_to_newline(reader)
+                        .drain_to_newline(reader, buf.len())
                         .await
                         .map_err(FrameReadError::Fatal)?;
                     let err = Error::FrameTooLarge {
@@ -229,16 +229,20 @@ impl Codec {
 
     /// Drains an oversized JSON line up to and including its terminating newline.
     ///
-    /// Returns `Ok(true)` once a newline or EOF is reached within the drain
-    /// budget so the next read starts cleanly on a new frame boundary. Returns
-    /// `Ok(false)` if the budget is exhausted before a newline arrives, signaling
-    /// the caller to close the stream rather than risk frame desynchronization.
-    async fn drain_to_newline<R>(self, reader: &mut R) -> Result<bool, Error>
+    /// `already_buffered` accounts for bytes already consumed from `reader`
+    /// into the line buffer before the frame exceeded `max_frame_len`, keeping
+    /// the total recoverable payload budget at `max_frame_len + max_drain_len`
+    /// regardless of underlying `BufReader` chunk boundaries.
+    async fn drain_to_newline<R>(
+        self,
+        reader: &mut R,
+        already_buffered: usize,
+    ) -> Result<bool, Error>
     where
         R: AsyncBufRead + Unpin,
     {
-        let max_drain_len = self.max_drain_len();
-        let mut drained = 0usize;
+        let total_budget = self.max_frame_len.saturating_add(self.max_drain_len());
+        let mut remaining_budget = total_budget.saturating_sub(already_buffered);
         loop {
             let (consumed, finished, exceeded) = {
                 let available = reader.fill_buf().await?;
@@ -247,16 +251,15 @@ impl Codec {
                 }
                 match available.iter().position(|byte| *byte == b'\n') {
                     Some(index) => {
-                        let to_consume = index + 1;
-                        if drained.saturating_add(to_consume) > max_drain_len {
+                        if index > remaining_budget {
                             (0, false, true)
                         } else {
-                            (to_consume, true, false)
+                            (index + 1, true, false)
                         }
                     }
                     None => {
                         let len = available.len();
-                        if drained.saturating_add(len) > max_drain_len {
+                        if len > remaining_budget {
                             (0, false, true)
                         } else {
                             (len, false, false)
@@ -268,10 +271,10 @@ impl Codec {
                 return Ok(false);
             }
             reader.consume(consumed);
-            drained += consumed;
             if finished {
                 return Ok(true);
             }
+            remaining_budget = remaining_budget.saturating_sub(consumed);
         }
     }
 
@@ -328,10 +331,14 @@ impl Codec {
             if payload_len > self.max_frame_len.saturating_add(self.max_drain_len()) {
                 return Err(FrameReadError::Fatal(err));
             }
-            Self::drain_msgpack_payload(reader, payload_len)
+            let drained_complete = Self::drain_msgpack_payload(reader, payload_len)
                 .await
                 .map_err(FrameReadError::Fatal)?;
-            return Err(FrameReadError::Recoverable(err));
+            return if drained_complete {
+                Err(FrameReadError::Recoverable(err))
+            } else {
+                Err(FrameReadError::Fatal(err))
+            };
         }
         let mut payload = vec![0_u8; payload_len];
         reader
@@ -343,9 +350,9 @@ impl Codec {
         Ok(Some(value))
     }
 
-    /// Consumes up to `len` bytes from `reader`, stopping early on EOF.
+    /// Consumes `len` bytes from `reader`, returning `Ok(false)` on premature EOF.
     #[cfg(feature = "msgpack")]
-    async fn drain_msgpack_payload<R>(reader: &mut R, len: usize) -> Result<(), Error>
+    async fn drain_msgpack_payload<R>(reader: &mut R, len: usize) -> Result<bool, Error>
     where
         R: AsyncBufRead + Unpin,
     {
@@ -354,14 +361,14 @@ impl Codec {
             let consumed = {
                 let available = reader.fill_buf().await?;
                 if available.is_empty() {
-                    break;
+                    return Ok(false);
                 }
                 available.len().min(remaining)
             };
             reader.consume(consumed);
             remaining -= consumed;
         }
-        Ok(())
+        Ok(true)
     }
 }
 

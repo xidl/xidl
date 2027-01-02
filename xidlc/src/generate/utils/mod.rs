@@ -38,6 +38,7 @@ pub(crate) mod templates;
     feature = "gen-typescript",
     feature = "gen-go",
     feature = "gen-openapi",
+    feature = "gen-openrpc",
     feature = "gen-mcp"
 ))]
 pub(crate) mod union_wire;
@@ -125,6 +126,7 @@ pub fn imported_units(properties: &xidl_parser::hir::ParserProperties) -> Vec<St
 #[cfg(any(
     feature = "gen-rust",
     feature = "gen-openapi",
+    feature = "gen-openrpc",
     feature = "gen-go",
     feature = "gen-mcp"
 ))]
