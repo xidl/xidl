@@ -375,6 +375,16 @@ function isWritableStream(
     return typeof (output as WritableStream<Uint8Array | string>).getWriter === "function";
 }
 
+function isNodeReadableWithIterator(
+    input: ReadableStream<Uint8Array | string> | AsyncIterable<Uint8Array | string>,
+): input is AsyncIterable<Uint8Array | string> & {
+    on: (...args: unknown[]) => unknown;
+    iterator(options?: { destroyOnReturn?: boolean }): AsyncIterable<Uint8Array | string>;
+} {
+    const candidate = input as { on?: unknown; iterator?: unknown };
+    return typeof candidate.on === "function" && typeof candidate.iterator === "function";
+}
+
 async function* iterateChunks(
     readable: ReadableStream<Uint8Array | string> | AsyncIterable<Uint8Array | string>,
 ): AsyncGenerator<string, void, undefined> {
@@ -400,7 +410,10 @@ async function* iterateChunks(
         }
         return;
     }
-    for await (const chunk of readable) {
+    const source = isNodeReadableWithIterator(readable)
+        ? readable.iterator({ destroyOnReturn: false })
+        : readable;
+    for await (const chunk of source) {
         yield typeof chunk === "string"
             ? chunk
             : decoder.decode(chunk, { stream: true });
