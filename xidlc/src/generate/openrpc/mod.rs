@@ -2,7 +2,9 @@
 mod tests;
 
 mod annotations;
+mod collect;
 mod context;
+mod exceptions;
 mod methods;
 mod schema;
 mod schema_types;
@@ -19,6 +21,15 @@ use context::OpenRpcContext;
 use units::DocumentUnits;
 
 pub(crate) struct OpenRpcCodegen;
+
+impl OpenRpcCodegen {
+    /// API version of this projection, set by the HIR stage for versioned contracts.
+    fn api_version(props: &ParserProperties) -> Option<&str> {
+        props
+            .get(xidl_parser::versioning::API_VERSION_PROPERTY)
+            .and_then(serde_json::Value::as_str)
+    }
+}
 
 impl crate::generate::BuiltinCodegen for OpenRpcCodegen {
     fn get_engine_version(&self) -> IdlcResult<String> {
@@ -53,19 +64,12 @@ impl crate::generate::BuiltinCodegen for OpenRpcCodegen {
             .file_stem()
             .and_then(|value| value.to_str())
             .unwrap_or("openrpc");
-        let path = match api_version(&props) {
+        let path = match Self::api_version(&props) {
             Some(version) => format!("openrpc_{stem}.{version}.json"),
             None => format!("openrpc_{stem}.json"),
         };
         Ok(vec![Artifact::new_file(ArtifactFile { path, content })])
     }
-}
-
-/// API version of this projection, set by the HIR stage for versioned contracts.
-fn api_version(props: &ParserProperties) -> Option<&str> {
-    props
-        .get(xidl_parser::versioning::API_VERSION_PROPERTY)
-        .and_then(serde_json::Value::as_str)
 }
 
 pub(crate) fn render_openrpc(doc: &JsonRpcHirDocument, units: &DocumentUnits) -> Value {

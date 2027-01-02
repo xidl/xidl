@@ -23,6 +23,63 @@ fn assert_transport_rejected(err: &Error) {
     );
 }
 
+#[tokio::test]
+async fn accept_filter_allows_matching_and_rejects_unauthorized_inproc_peers() {
+    let allow = Arc::new(AtomicBool::new(false));
+    let allow_filter = Arc::clone(&allow);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let endpoint = format!("inproc://accept-filter-inproc-{}", std::process::id());
+
+    let server = Server::builder()
+        .with_service(CountingHandler {
+            calls: Arc::clone(&calls),
+        })
+        .with_accept_filter(move |peer| {
+            matches!(peer, PeerInfo::Inproc) && allow_filter.load(Ordering::SeqCst)
+        })
+        .build_on(&endpoint)
+        .await
+        .unwrap();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let serve = tokio::spawn(async move {
+        server
+            .serve_with_shutdown(async move {
+                let _ = shutdown_rx.await;
+            })
+            .await
+    });
+
+    let rejected_stream = connect(&endpoint).await.unwrap();
+    let mut rejected = Client::new(rejected_stream);
+    let err = tokio::time::timeout(
+        Duration::from_secs(2),
+        rejected.call::<_, Value>("ok", json!(1)),
+    )
+    .await
+    .expect("rejected inproc peer must fail promptly")
+    .expect_err("rejected inproc peer must not succeed");
+    assert_transport_rejected(&err);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    allow.store(true, Ordering::SeqCst);
+    let allowed_stream = connect(&endpoint).await.unwrap();
+    let mut allowed = Client::new(allowed_stream);
+    let reply: Value = tokio::time::timeout(Duration::from_secs(2), allowed.call("ok", json!(1)))
+        .await
+        .expect("allowed inproc peer must succeed")
+        .unwrap();
+    assert_eq!(reply, Value::Null);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    drop(allowed);
+
+    let _ = shutdown_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), serve)
+        .await
+        .expect("server must shut down")
+        .unwrap()
+        .unwrap();
+}
+
 #[cfg(feature = "transport-tcp")]
 #[tokio::test]
 async fn accept_filter_allows_matching_and_rejects_unauthorized_tcp_peers() {

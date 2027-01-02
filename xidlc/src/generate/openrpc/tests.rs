@@ -9,6 +9,18 @@ fn doc_annotation(text: &str) -> hir::Annotation {
     }
 }
 
+fn render_from_idl(source: &str) -> Value {
+    let typed = xidl_parser::parser::parser_text(source).expect("parse idl");
+    let hir = xidl_parser::pipeline::Pipeline::lower_typed_ast(
+        typed,
+        std::collections::HashMap::new(),
+        std::path::Path::new("scoped.idl"),
+    )
+    .expect("lower hir");
+    let doc = xidl_parser::jsonrpc_hir::project(&hir).expect("project jsonrpc hir");
+    render_openrpc(&doc, &DocumentUnits::default())
+}
+
 fn collect_local_refs(value: &Value, refs: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
@@ -30,8 +42,26 @@ fn collect_local_refs(value: &Value, refs: &mut Vec<String>) {
     }
 }
 
+fn assert_all_local_refs_resolve(rendered: &Value) {
+    let mut refs = Vec::new();
+    collect_local_refs(rendered, &mut refs);
+    if refs.is_empty() {
+        return;
+    }
+    let schemas = rendered["components"]["schemas"]
+        .as_object()
+        .expect("components.schemas must exist when local $refs exist");
+    for target in &refs {
+        assert!(
+            schemas.contains_key(target),
+            "dangling $ref '#/components/schemas/{target}'; available schemas: {:?}",
+            schemas.keys().collect::<Vec<_>>()
+        );
+    }
+}
+
 #[test]
-fn schema_for_struct_applies_doc_to_fields() {
+fn openrpc_schema_for_struct_applies_doc_to_fields() {
     let member = hir::Member {
         constraints: None,
         annotations: vec![doc_annotation("field doc")],
@@ -43,7 +73,7 @@ fn schema_for_struct_applies_doc_to_fields() {
         field_id: None,
         recursive: false,
     };
-    let schema = OpenRpcContext::default().schema_for_struct(&[], &[member]);
+    let schema = OpenRpcContext::default().schema_for_members(&[], &[member], &[]);
     let Value::Object(map) = schema else {
         panic!("expected object schema");
     };
@@ -116,7 +146,7 @@ fn openrpc_reads_document_meta_and_rewrites_versioned_vs_unversioned_unit_refs()
 }
 
 #[test]
-fn bounded_sequence_sets_max_items_only_and_u32_uses_int64_format() {
+fn openrpc_bounded_sequence_sets_max_items_only_and_u32_uses_int64_format() {
     let bounded_seq = hir::TypeSpec::SequenceType(hir::SequenceType {
         ty: Box::new(hir::TypeSpec::IntegerType(hir::IntegerType::U32)),
         len: Some(hir::PositiveIntConst(hir::ConstExpr::Literal(
@@ -137,7 +167,8 @@ fn bounded_sequence_sets_max_items_only_and_u32_uses_int64_format() {
 
 #[test]
 fn openrpc_resolves_module_scoped_refs_emits_by_name_and_preserves_ref_descriptions() {
-    let source = r#"
+    let rendered = render_from_idl(
+        r#"
         module common {
             struct Meta {
                 string id;
@@ -178,33 +209,14 @@ fn openrpc_resolves_module_scoped_refs_emits_by_name_and_preserves_ref_descripti
                 };
             };
         };
-    "#;
+    "#,
+    );
 
-    let typed = xidl_parser::parser::parser_text(source).expect("parse idl");
-    let hir = xidl_parser::pipeline::Pipeline::lower_typed_ast(
-        typed,
-        std::collections::HashMap::new(),
-        std::path::Path::new("scoped.idl"),
-    )
-    .expect("lower hir");
-    let doc = xidl_parser::jsonrpc_hir::project(&hir).expect("project jsonrpc hir");
-    let rendered = render_openrpc(&doc, &DocumentUnits::default());
-
+    assert_all_local_refs_resolve(&rendered);
     let schemas = rendered["components"]["schemas"]
         .as_object()
         .expect("components.schemas");
-    let mut refs = Vec::new();
-    collect_local_refs(&rendered, &mut refs);
-    assert!(!refs.is_empty(), "expected local $refs in rendered OpenRPC");
-    for target in &refs {
-        assert!(
-            schemas.contains_key(target),
-            "dangling $ref '#/components/schemas/{target}'; available schemas: {:?}",
-            schemas.keys().collect::<Vec<_>>()
-        );
-    }
 
-    // Sibling descriptions on $ref properties must be preserved.
     let envelope_props = &schemas["app.Envelope"]["properties"];
     assert_eq!(
         envelope_props["body"]["$ref"],
@@ -223,18 +235,30 @@ fn openrpc_resolves_module_scoped_refs_emits_by_name_and_preserves_ref_descripti
         "Cross-module metadata"
     );
 
-    // Union variants must resolve module-scoped targets accurately.
     let event_variants = schemas["app.Event"]["oneOf"].as_array().expect("oneOf");
     assert_eq!(
-        event_variants[0]["properties"]["envelope"]["$ref"],
-        "#/components/schemas/app.Envelope"
+        event_variants[0],
+        json!({
+            "type": "object",
+            "properties": {
+                "tag": { "type": "string", "enum": ["1"] },
+                "data": { "$ref": "#/components/schemas/app.Envelope" }
+            },
+            "required": ["tag", "data"]
+        })
     );
     assert_eq!(
-        event_variants[1]["properties"]["fallback"]["$ref"],
-        "#/components/schemas/app.Payload"
+        event_variants[1],
+        json!({
+            "type": "object",
+            "properties": {
+                "tag": { "type": "string", "enum": ["default"] },
+                "data": { "$ref": "#/components/schemas/app.Payload" }
+            },
+            "required": ["tag", "data"]
+        })
     );
 
-    // Every method must declare paramStructure = by-name, and server streams align schemas.
     let methods = rendered["methods"].as_array().expect("methods");
     assert_eq!(methods.len(), 4);
     for method in methods {

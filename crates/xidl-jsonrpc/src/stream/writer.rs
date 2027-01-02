@@ -58,6 +58,12 @@ impl WriterErrorState {
         }
     }
 
+    pub(super) fn overwrite(&self, error: &Error) {
+        if let Ok(mut guard) = self.error.lock() {
+            *guard = Some(error.clone_for_broadcast());
+        }
+    }
+
     pub(super) fn get(&self) -> Option<Error> {
         self.error
             .lock()

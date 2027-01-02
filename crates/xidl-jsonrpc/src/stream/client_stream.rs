@@ -67,12 +67,46 @@ impl DuplexStream<Value, Value> {
                     match item {
                         Some(Ok(value)) => {
                             let wire = serde_json::to_value(value)?;
-                            if let Err(err) = self.writer.write(wire).await {
-                                drop(source);
-                                if self.is_shutting_down() {
-                                    return Ok(());
+                            enum WriteOutcome {
+                                Sent,
+                                Cancel,
+                                Err(Error),
+                            }
+                            let outcome = {
+                                let write_fut = self.writer.write(wire);
+                                tokio::pin!(write_fut);
+                                loop {
+                                    tokio::select! {
+                                        biased;
+                                        _ = &mut shutdown => break WriteOutcome::Cancel,
+                                        peer = self.reader.read() => {
+                                            match peer {
+                                                None | Some(Err(_)) => break WriteOutcome::Cancel,
+                                                Some(Ok(_)) => continue,
+                                            }
+                                        }
+                                        res = &mut write_fut => {
+                                            break match res {
+                                                Ok(()) => WriteOutcome::Sent,
+                                                Err(err) => WriteOutcome::Err(err),
+                                            };
+                                        }
+                                    }
                                 }
-                                return Err(err);
+                            };
+                            match outcome {
+                                WriteOutcome::Sent => {}
+                                WriteOutcome::Cancel => {
+                                    drop(source);
+                                    return self.cancel().await;
+                                }
+                                WriteOutcome::Err(err) => {
+                                    drop(source);
+                                    if self.is_shutting_down() || Self::is_peer_disconnect(&err) {
+                                        return self.cancel().await;
+                                    }
+                                    return Err(err);
+                                }
                             }
                         }
                         Some(Err(err)) => {
@@ -87,6 +121,19 @@ impl DuplexStream<Value, Value> {
                 }
             }
         }
+    }
+
+    fn is_peer_disconnect(error: &Error) -> bool {
+        matches!(
+            error,
+            Error::Io(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::NotConnected
+                )
+        )
     }
 }
 
@@ -140,22 +187,40 @@ impl ClientStreamWriter<Value, Value> {
             error_state.clone(),
         ));
         let writer_abort = writer_task.abort_handle();
+        let response_error_state = error_state.clone();
         let response_task = tokio::spawn(async move {
             let _abort_guard = AbortOnDrop(writer_abort);
-            let write_outcome = match writer_task.await {
-                Ok(outcome) => outcome,
-                Err(_) => Err(Error::Protocol("stream writer task failed")),
+            tokio::pin!(writer_task);
+            let mut write_outcome: Option<Result<(), Error>> = None;
+            let read_result = loop {
+                if write_outcome.is_some() {
+                    break codec.read::<_, Value>(&mut reader).await;
+                }
+                tokio::select! {
+                    read_res = codec.read::<_, Value>(&mut reader) => break read_res,
+                    joined = &mut writer_task => {
+                        write_outcome = Some(match joined {
+                            Ok(outcome) => outcome,
+                            Err(_) => Err(Error::Protocol("stream writer task failed")),
+                        });
+                    }
+                }
             };
-            match codec.read::<_, Value>(&mut reader).await? {
+            match read_result? {
                 Some(value) => {
                     if let Some(error) = StreamErrorFrame::decode(&value) {
+                        response_error_state.overwrite(&error);
                         return Err(error);
                     }
-                    write_outcome?;
+                    if let Some(outcome) = write_outcome {
+                        outcome?;
+                    }
                     Ok(value)
                 }
                 None => {
-                    write_outcome?;
+                    if let Some(outcome) = write_outcome {
+                        outcome?;
+                    }
                     Err(Error::Protocol("missing stream response"))
                 }
             }

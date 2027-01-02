@@ -87,6 +87,8 @@ fn windows_pipe_name_normalizes_plain_names_and_paths() {
 
 #[test]
 fn windows_pipe_name_rejects_empty_and_invalid_inputs() {
+    let too_long_plain = "p".repeat(260);
+    let too_long_prefixed = format!(r"\\.\pipe\{}", "q".repeat(250));
     for invalid in [
         "",
         "   ",
@@ -94,12 +96,25 @@ fn windows_pipe_name_rejects_empty_and_invalid_inputs() {
         r"\\\",
         r"\\.\pipe\",
         r"\\.\PIPE\   ",
+        r"\\.\pipe\nested\slash",
+        r"\\.\pipe\nested/slash",
+        r"\\remote-host\pipe\xidl-rpc",
+        r"\\.\mailslot\xidl-rpc",
         "bad\0name",
         "\\\\.\\pipe\\bad\0name",
+        too_long_plain.as_str(),
+        too_long_prefixed.as_str(),
     ] {
         let err = WindowsPipeName::parse(invalid).expect_err("invalid pipe name must fail");
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            err.kind(),
+            std::io::ErrorKind::InvalidInput,
+            "expected InvalidInput for {invalid:?}, got: {err}"
+        );
     }
+
+    let verbatim = WindowsPipeName::parse(r"\\?\PIPE\Verbatim-1").expect("verbatim local pipe");
+    assert_eq!(verbatim.as_str(), r"\\.\pipe\Verbatim-1");
 
     let utf8 = WindowsPipeName::parse("ééééé").expect("multibyte name must not panic");
     assert_eq!(utf8.as_str(), r"\\.\pipe\ééééé");
@@ -264,6 +279,22 @@ mod unix_tests {
             .err()
             .expect("nul byte in unix socket path must fail");
         assert_eq!(nul_err.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn ipc_connect_validates_empty_nul_and_oversized_paths() {
+        let oversized = format!("/tmp/{}.sock", "a".repeat(120));
+        for invalid in ["", "/tmp/bad\0.sock", oversized.as_str()] {
+            let err = connect_ipc(invalid)
+                .await
+                .err()
+                .expect("invalid unix ipc connect path must fail");
+            assert_eq!(
+                err.kind(),
+                std::io::ErrorKind::InvalidInput,
+                "expected InvalidInput for {invalid:?}, got: {err}"
+            );
+        }
     }
 }
 

@@ -26,6 +26,7 @@ pub(crate) struct RpcNotification<'a, P> {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct RpcResponse {
     pub(crate) jsonrpc: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_present_value")]
     pub(crate) id: Option<Value>,
     #[serde(default, deserialize_with = "deserialize_present_value")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,10 +53,20 @@ where
 }
 
 impl RpcResponse {
-    /// Verifies JSON-RPC 2.0 version and result/error exclusivity.
+    /// Returns whether `id` is a valid JSON-RPC 2.0 identifier (`string | number | null`).
+    pub(crate) fn is_valid_id(id: &Value) -> bool {
+        id.is_null() || id.is_string() || id.is_number()
+    }
+
+    /// Verifies JSON-RPC 2.0 version, required `id`, and result/error exclusivity.
     pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.jsonrpc.as_deref() != Some(JSONRPC_VERSION) {
             return Err(Error::Protocol("invalid JSON-RPC response version"));
+        }
+        match self.id.as_ref() {
+            Some(id) if Self::is_valid_id(id) => {}
+            Some(_) => return Err(Error::Protocol("invalid JSON-RPC response id")),
+            None => return Err(Error::Protocol("missing JSON-RPC response id")),
         }
         match (self.result.is_some(), self.error.is_some()) {
             (true, false) | (false, true) => Ok(()),

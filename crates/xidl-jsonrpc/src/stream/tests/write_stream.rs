@@ -267,3 +267,53 @@ async fn write_stream_drops_idle_source_promptly_on_client_disconnect_and_shutdo
         "client must observe clean EOF after server shutdown"
     );
 }
+
+#[tokio::test]
+async fn write_stream_cleans_up_backpressured_slow_consumer_on_disconnect_without_timeout() {
+    struct DropSignal(Option<tokio::sync::oneshot::Sender<()>>);
+    impl Drop for DropSignal {
+        fn drop(&mut self) {
+            if let Some(tx) = self.0.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel();
+    let (client, server) = tokio::io::duplex(64);
+    let (client_read, mut client_write) = tokio::io::split(client);
+    let server_task = tokio::spawn(async move {
+        let bidi = open_bidi_server(server);
+        let source = crate::stream::boxed(async_stream::try_stream! {
+            let _guard = DropSignal(Some(dropped_tx));
+            for seq in 0_u32..500 {
+                yield serde_json::json!({ "seq": seq, "pad": "x".repeat(128) });
+            }
+        });
+        bidi.write_stream(source).await
+    });
+
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !server_task.is_finished(),
+        "server stream must be parked under slow-consumer backpressure"
+    );
+
+    client_write.shutdown().await.unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_secs(1), dropped_rx)
+        .await
+        .expect("backpressured server source must drop promptly on client half-close")
+        .expect("drop signal sent");
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(1), server_task)
+        .await
+        .expect("write_stream must exit promptly without hanging on stalled write")
+        .unwrap();
+    assert!(
+        outcome.is_ok(),
+        "client disconnect during active stream must exit cleanly: {outcome:?}"
+    );
+    drop(client_read);
+}

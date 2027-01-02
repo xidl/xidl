@@ -11,6 +11,7 @@ impl UnionWire {
         feature = "gen-typescript",
         feature = "gen-go",
         feature = "gen-openapi",
+        feature = "gen-openrpc",
         feature = "gen-mcp"
     ))]
     pub(crate) fn tags(case: &hir::Case) -> Vec<String> {

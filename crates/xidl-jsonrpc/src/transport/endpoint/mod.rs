@@ -30,11 +30,22 @@ impl Endpoint {
             Self::Tcp(addr.to_string())
         } else if endpoint.contains("://") {
             Self::Unsupported(endpoint.to_string())
-        } else if endpoint.starts_with('/') || endpoint.starts_with('\\') {
+        } else if Self::is_filesystem_or_pipe_path(endpoint) {
             Self::InvalidPath(endpoint.to_string())
         } else {
             Self::Tcp(endpoint.to_string())
         }
+    }
+
+    fn is_filesystem_or_pipe_path(endpoint: &str) -> bool {
+        if endpoint.starts_with('/') || endpoint.starts_with('\\') {
+            return true;
+        }
+        let bytes = endpoint.as_bytes();
+        bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'/' | b'\\')
     }
 
     pub(super) async fn bind(self, options: TransportOptions) -> std::io::Result<BoundListener> {

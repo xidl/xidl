@@ -21,7 +21,7 @@ impl ResponseCodec {
     pub(super) fn wire_error(id: Option<Value>, error: Error) -> RpcResponse {
         RpcResponse {
             jsonrpc: Some(JSONRPC_VERSION.to_string()),
-            id,
+            id: Some(id.unwrap_or(Value::Null)),
             result: None,
             error: Some(RpcError::from_wire_error(error)),
         }
@@ -67,14 +67,16 @@ impl ResponseWriter {
             Ok(frame) => frame,
             Err(Error::FrameTooLarge { .. }) => {
                 let fallback = ResponseCodec::internal_error(
-                    response.id,
+                    Some(response.id.unwrap_or(Value::Null)),
                     "response exceeds maximum frame length",
                 );
                 codec.encode(&fallback)?
             }
             Err(Error::Json(_) | Error::Msgpack(_)) => {
-                let fallback =
-                    ResponseCodec::internal_error(response.id, "failed to encode response");
+                let fallback = ResponseCodec::internal_error(
+                    Some(response.id.unwrap_or(Value::Null)),
+                    "failed to encode response",
+                );
                 codec.encode(&fallback)?
             }
             Err(err) => return Err(err),
@@ -98,7 +100,7 @@ impl ResponseWriter {
                     .into_iter()
                     .map(|item| {
                         ResponseCodec::internal_error(
-                            item.id,
+                            Some(item.id.unwrap_or(Value::Null)),
                             "response exceeds maximum frame length",
                         )
                     })
@@ -107,7 +109,7 @@ impl ResponseWriter {
                     Ok(frame) => frame,
                     Err(Error::FrameTooLarge { .. }) => {
                         let single = ResponseCodec::internal_error(
-                            None,
+                            Some(Value::Null),
                             "response exceeds maximum frame length",
                         );
                         codec.encode(&single)?
@@ -116,7 +118,8 @@ impl ResponseWriter {
                 }
             }
             Err(Error::Json(_) | Error::Msgpack(_)) => {
-                let single = ResponseCodec::internal_error(None, "failed to encode response");
+                let single =
+                    ResponseCodec::internal_error(Some(Value::Null), "failed to encode response");
                 codec.encode(&single)?
             }
             Err(err) => return Err(err),

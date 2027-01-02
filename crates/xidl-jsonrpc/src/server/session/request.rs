@@ -42,14 +42,20 @@ impl RequestParser {
                 reason: "missing or invalid jsonrpc version",
             });
         }
-        let Some(method) = map
-            .remove("method")
-            .and_then(|value| value.as_str().map(str::to_string))
-        else {
-            return Err(InvalidRequest {
-                id: Self::valid_echo_id(&map),
-                reason: "missing method",
-            });
+        let method = match map.remove("method") {
+            Some(Value::String(method)) => method,
+            Some(_) => {
+                return Err(InvalidRequest {
+                    id: Self::valid_echo_id(&map),
+                    reason: "invalid method",
+                });
+            }
+            None => {
+                return Err(InvalidRequest {
+                    id: Self::valid_echo_id(&map),
+                    reason: "missing method",
+                });
+            }
         };
         let id = map.remove("id");
         let params = map.remove("params").unwrap_or(Value::Null);
