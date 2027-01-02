@@ -1,10 +1,15 @@
 mod definition;
+mod exceptions;
+mod ident;
 mod interface;
 mod render;
+mod scope;
 mod spec;
+#[cfg(test)]
+mod tests;
 
-use crate::error::IdlcResult;
-use crate::jsonrpc::{Artifact, ArtifactFile, ArtifactHir};
+use crate::error::{IdlcError, IdlcResult};
+use crate::jsonrpc::{Artifact, ArtifactFile};
 use crate::macros::hashmap;
 use serde_json::json;
 use std::collections::HashMap;
@@ -21,9 +26,24 @@ pub fn generate(
     props: HashMap<String, serde_json::Value>,
 ) -> IdlcResult<Vec<Artifact>> {
     crate::generate::versioning::reject_versioned_modules("rust-jsonrpc", &props)?;
+    let enable_client = props
+        .get(crate::targets::ENABLE_CLIENT_PROPERTY)
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let enable_server = props
+        .get(crate::targets::ENABLE_SERVER_PROPERTY)
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    if !enable_client && !enable_server {
+        return Err(IdlcError::rpc(
+            "rust-jsonrpc requires enable_client or enable_server",
+        ));
+    }
+
     let file_name = input_path
         .file_stem()
         .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
         .unwrap_or("output");
     let filename = format!("{file_name}.rs");
 
@@ -40,27 +60,10 @@ pub fn generate(
         }),
     )?;
 
-    let mut artifacts = vec![Artifact::new_file(ArtifactFile {
+    Ok(vec![Artifact::new_file(ArtifactFile {
         path: filename,
         content,
-    })];
-
-    let non_interface = crate::generate::utils::strip_interfaces(document.spec);
-    if !non_interface.0.is_empty() {
-        let props = hashmap! {
-            crate::targets::ENABLE_METADATA_PROPERTY => false,
-            "enable_default_derive" => false,
-            "bounded_runtime" => "::xidl_jsonrpc"
-        };
-
-        artifacts.push(Artifact::new_hir(ArtifactHir {
-            lang: "rust".into(),
-            hir: non_interface,
-            props,
-        }));
-    }
-
-    Ok(artifacts)
+    })])
 }
 
 pub(crate) struct RustJsonRpcCodegen;
@@ -73,6 +76,8 @@ impl crate::generate::BuiltinCodegen for RustJsonRpcCodegen {
     fn get_properties(&self) -> IdlcResult<ParserProperties> {
         Ok(hashmap! {
             crate::targets::HIR_KIND_PROPERTY => "jsonrpc",
+            crate::targets::ENABLE_CLIENT_PROPERTY => true,
+            crate::targets::ENABLE_SERVER_PROPERTY => true,
             crate::targets::ENABLE_METADATA_PROPERTY => true
         })
     }

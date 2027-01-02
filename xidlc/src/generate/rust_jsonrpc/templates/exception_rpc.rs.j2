@@ -1,0 +1,108 @@
+{% if allow_deprecated %}
+#[allow(deprecated)]
+{% endif %}
+impl {{ ident }} {
+    /// Wire error name matched and emitted in JSON-RPC 2.0 error objects.
+    pub const ERROR_NAME: &'static str = {{ raw_name | tojson }};
+    /// Default JSON-RPC 2.0 server error code emitted for this exception.
+    pub const DEFAULT_ERROR_CODE: i64 = -32000;
+
+    /// Encodes this exception as a JSON-RPC 2.0 error using default code and message.
+    pub fn to_rpc_error(&self) -> xidl_jsonrpc::Error {
+        self.to_rpc_error_with(Self::DEFAULT_ERROR_CODE, Self::ERROR_NAME)
+    }
+
+    /// Encodes this exception as a JSON-RPC 2.0 error with custom `code` and `message`.
+    pub fn to_rpc_error_with(
+        &self,
+        code: i64,
+        message: impl Into<String>,
+    ) -> xidl_jsonrpc::Error {
+        match ::serde_json::to_value(self) {
+            Ok(data) => xidl_jsonrpc::Error::custom(code, message, Some(data)),
+            Err(err) => xidl_jsonrpc::Error::internal_error(err.to_string()),
+        }
+    }
+
+    /// Attempts to decode this exception from a received JSON-RPC 2.0 error.
+    pub fn from_rpc_error(error: &xidl_jsonrpc::Error) -> Option<Self> {
+        let xidl_jsonrpc::Error::Rpc { message, data, .. } = error else {
+            return None;
+        };
+        let is_record = matches!(data, Some(::serde_json::Value::Object(_)));
+        if message != Self::ERROR_NAME && !is_record {
+            return None;
+        }
+        {% if wire_names | length == 0 %}
+            if message != Self::ERROR_NAME {
+                return None;
+            }
+        {% elif all_optional %}
+            if message != Self::ERROR_NAME {
+                let has_known_key = matches!(
+                    data,
+                    Some(::serde_json::Value::Object(map))
+                        if [{% for wire in wire_names %}{{ wire | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]
+                            .iter()
+                            .any(|key| map.get(*key).is_some_and(|val| !val.is_null()))
+                );
+                if !has_known_key {
+                    return None;
+                }
+            }
+        {% endif %}
+        let payload = match data {
+            Some(::serde_json::Value::Object(map)) => ::serde_json::Value::Object(map.clone()),
+            _ => ::serde_json::Value::Object(::serde_json::Map::new()),
+        };
+        ::serde_json::from_value(payload).ok()
+    }
+}
+
+{% if allow_deprecated %}
+#[allow(deprecated)]
+{% endif %}
+impl ::std::fmt::Display for {{ ident }} {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(Self::ERROR_NAME)
+    }
+}
+
+{% if allow_deprecated %}
+#[allow(deprecated)]
+{% endif %}
+impl ::std::error::Error for {{ ident }} {}
+
+{% if allow_deprecated %}
+#[allow(deprecated)]
+{% endif %}
+impl From<{{ ident }}> for xidl_jsonrpc::Error {
+    fn from(value: {{ ident }}) -> Self {
+        value.to_rpc_error()
+    }
+}
+
+{% if allow_deprecated %}
+#[allow(deprecated)]
+{% endif %}
+impl<'a> ::std::convert::TryFrom<&'a xidl_jsonrpc::Error> for {{ ident }} {
+    type Error = &'a xidl_jsonrpc::Error;
+
+    fn try_from(error: &'a xidl_jsonrpc::Error) -> Result<Self, Self::Error> {
+        Self::from_rpc_error(error).ok_or(error)
+    }
+}
+
+{% if allow_deprecated %}
+#[allow(deprecated)]
+{% endif %}
+impl ::std::convert::TryFrom<xidl_jsonrpc::Error> for {{ ident }} {
+    type Error = xidl_jsonrpc::Error;
+
+    fn try_from(error: xidl_jsonrpc::Error) -> Result<Self, Self::Error> {
+        match Self::from_rpc_error(&error) {
+            Some(decoded) => Ok(decoded),
+            None => Err(error),
+        }
+    }
+}

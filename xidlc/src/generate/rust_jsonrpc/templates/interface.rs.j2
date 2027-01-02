@@ -1,5 +1,9 @@
 {% include "interface_trait.rs.j2" %}
 
+{% if enable_server %}
 {% include "interface_server.rs.j2" %}
+{% endif %}
 
+{% if enable_client %}
 {% include "interface_client.rs.j2" %}
+{% endif %}

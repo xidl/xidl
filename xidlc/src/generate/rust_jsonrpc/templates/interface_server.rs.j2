@@ -1,11 +1,33 @@
-{% from "interface_macros.rs.j2" import encode_rpc_response %}
-#[derive(Clone)]
-pub struct {{ ident }}Server<T> {
+{% from "interface_macros.rs.j2" import decode_params_object, encode_rpc_response %}
+{% if deprecated_attr -%}
+    #[{{ deprecated_attr }}]
+{% endif -%}
+{% if allow_deprecated -%}
+    #[allow(deprecated)]
+{% endif -%}
+{% if allow_non_camel -%}
+    #[allow(non_camel_case_types)]
+{% endif -%}
+pub struct {{ ident_stem }}Server<T> {
     inner: ::std::sync::Arc<T>,
 }
 
+{% if allow_deprecated -%}
+    #[allow(deprecated)]
+{% endif -%}
+impl<T> Clone for {{ ident_stem }}Server<T> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: ::std::sync::Arc::clone(&self.inner),
+        }
+    }
+}
+
+{% if allow_deprecated -%}
+    #[allow(deprecated)]
+{% endif -%}
 #[allow(non_snake_case)]
-impl<T> {{ ident }}Server<T> {
+impl<T> {{ ident_stem }}Server<T> {
     pub fn new(inner: T) -> Self {
         Self {
             inner: ::std::sync::Arc::new(inner),
@@ -15,10 +37,21 @@ impl<T> {{ ident }}Server<T> {
     pub fn from_arc(inner: ::std::sync::Arc<T>) -> Self {
         Self { inner }
     }
+
+    pub fn inner(&self) -> &::std::sync::Arc<T> {
+        &self.inner
+    }
+
+    pub fn into_inner(self) -> ::std::sync::Arc<T> {
+        self.inner
+    }
 }
 
+{% if allow_deprecated -%}
+    #[allow(deprecated)]
+{% endif -%}
 #[async_trait::async_trait]
-impl<T> xidl_jsonrpc::Handler for {{ ident }}Server<T>
+impl<T> xidl_jsonrpc::Handler for {{ ident_stem }}Server<T>
 where
     T: {{ ident }} + Send + Sync + 'static,
 {
@@ -27,15 +60,12 @@ where
         match method {
             {% for method in methods %}
                 {% if method.kind == "rpc" %}
-                    "{{ method.rpc_name }}" => {
-                        let params: {{ method.params_struct }} = ::serde_json::from_value(
-                            if params.is_null() { ::serde_json::json!({}) } else { params }
-                        )
-                        .map_err(|err| xidl_jsonrpc::Error::invalid_params(err.to_string()))?;
+                    {{ method.rpc_name | tojson }} => {
+                        {{ decode_params_object(method.params_struct, "params") }}
                         {% if method.args | length > 0 %}
-                            let result = self.inner.{{ method.name }}({% for arg in method.args %}params.{{ arg }}{% if not loop.last %}, {% endif %}{% endfor %}).await?;
+                            let __xidl_result = self.inner.{{ method.name }}({% for arg in method.args %}__xidl_params.{{ arg }}{% if not loop.last %}, {% endif %}{% endfor %}).await?;
                         {% else %}
-                            let result = self.inner.{{ method.name }}().await?;
+                            let __xidl_result = self.inner.{{ method.name }}().await?;
                         {% endif %}
                         {{ encode_rpc_response(method) }}
                     }
@@ -50,7 +80,7 @@ where
             Some(matches!(
                 _method,
                 {% for rpc_name in unary_method_names %}
-                    "{{ rpc_name }}"{% if not loop.last %} |{% endif %}
+                    {{ rpc_name | tojson }}{% if not loop.last %} |{% endif %}
                 {% endfor %}
             ))
         {% else %}
@@ -68,11 +98,9 @@ where
         match method {
             {% for method in methods %}
                 {% if method.kind == "stream_op" and method.stream_mode == "server" %}
-                    "{{ method.rpc_name }}" => {
-                        let _: {{ method.params_struct }} = ::serde_json::from_value(
-                            if params.is_null() { ::serde_json::json!({}) } else { params.clone() }
-                        )
-                        .map_err(|err| xidl_jsonrpc::Error::invalid_params(err.to_string()))?;
+                    {{ method.rpc_name | tojson }} => {
+                        {{ decode_params_object(method.params_struct, "params.clone()") }}
+                        let _ = __xidl_params;
                         Ok(())
                     }
                 {% endif %}
@@ -86,7 +114,7 @@ where
             matches!(
                 _method,
                 {% for rpc_name in bidi_method_names %}
-                    "{{ rpc_name }}"{% if not loop.last %} |{% endif %}
+                    {{ rpc_name | tojson }}{% if not loop.last %} |{% endif %}
                 {% endfor %}
             )
         {% else %}
@@ -104,55 +132,52 @@ where
         match method {
             {% for method in methods %}
                 {% if method.kind == "stream_op" and method.stream_mode == "server" %}
-                    "{{ method.rpc_name }}" => {
-                        let params: {{ method.params_struct }} = ::serde_json::from_value(
-                            if params.is_null() { ::serde_json::json!({}) } else { params }
-                        )
-                        .map_err(|err| xidl_jsonrpc::Error::invalid_params(err.to_string()))?;
-                        let out = match self.inner.{{ method.name }}({% for arg in method.args %}params.{{ arg }}{% if not loop.last %}, {% endif %}{% endfor %}).await {
+                    {{ method.rpc_name | tojson }} => {
+                        {{ decode_params_object(method.params_struct, "params") }}
+                        let __xidl_out = match self.inner.{{ method.name }}({% for arg in method.args %}__xidl_params.{{ arg }}{% if not loop.last %}, {% endif %}{% endfor %}).await {
                             Ok(out) => out,
                             Err(err) => {
                                 stream.write_error(err).await?;
                                 return Ok(());
                             }
                         };
-                        stream.write_stream(out).await
+                        stream.write_stream(__xidl_out).await
                     }
                 {% elif method.kind == "stream_op" and method.stream_mode == "client" %}
-                    "{{ method.rpc_name }}" => {
-                        let (mut outbound, inbound_reader) = stream.into_parts();
-                        let inbound = inbound_reader.into_inner();
-                        let result = match self.inner.{{ method.name }}(inbound).await {
+                    {{ method.rpc_name | tojson }} => {
+                        let (mut __xidl_outbound, __xidl_inbound_reader) = stream.into_parts();
+                        let __xidl_inbound = __xidl_inbound_reader.into_inner();
+                        let __xidl_result = match self.inner.{{ method.name }}(__xidl_inbound).await {
                             Ok(result) => result,
                             Err(err) => {
-                                outbound.write_error(err).await?;
+                                __xidl_outbound.write_error(err).await?;
                                 return Ok(());
                             }
                         };
                         {% if method.response_kind == "empty" %}
-                            let wire = ::serde_json::Value::Null;
+                            let __xidl_wire = ::serde_json::Value::Null;
                         {% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
-                            let wire = ::serde_json::to_value({{ method.response_struct }} { {{ method.response_single_field }}: result })?;
+                            let __xidl_wire = ::serde_json::to_value({{ method.response_struct }} { {{ method.response_single_field }}: __xidl_result })?;
                         {% else %}
-                            let wire = ::serde_json::to_value(result)?;
+                            let __xidl_wire = ::serde_json::to_value(__xidl_result)?;
                         {% endif %}
-                        outbound.write(wire).await?;
-                        outbound.close().await?;
+                        __xidl_outbound.write(__xidl_wire).await?;
+                        __xidl_outbound.close().await?;
                         Ok(())
                     }
                 {% elif method.kind == "stream_source" %}
-                    "{{ method.rpc_name }}" => {
-                        let out = match self.inner.{{ method.name }}().await {
+                    {{ method.rpc_name | tojson }} => {
+                        let __xidl_out = match self.inner.{{ method.name }}().await {
                             Ok(out) => out,
                             Err(err) => {
                                 stream.write_error(err).await?;
                                 return Ok(());
                             }
                         };
-                        stream.write_stream(out).await
+                        stream.write_stream(__xidl_out).await
                     }
                 {% elif method.kind == "stream_op" and method.stream_mode == "bidi" %}
-                    "{{ method.rpc_name }}" => self.inner.{{ method.name }}(stream).await,
+                    {{ method.rpc_name | tojson }} => self.inner.{{ method.name }}(stream).await,
                 {% endif %}
             {% endfor %}
             _ => Err(xidl_jsonrpc::Error::method_not_found(method)),

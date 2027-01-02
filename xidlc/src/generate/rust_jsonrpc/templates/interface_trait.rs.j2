@@ -1,3 +1,15 @@
+{% for line in doc -%}
+    /// {{ line }}
+{% endfor -%}
+{% if deprecated_attr -%}
+    #[{{ deprecated_attr }}]
+{% endif -%}
+{% if allow_deprecated -%}
+    #[allow(deprecated)]
+{% endif -%}
+{% if allow_non_camel -%}
+    #[allow(non_camel_case_types)]
+{% endif -%}
 {% if rust_attrs and rust_attrs | length > 0 -%}
     {% for attr in rust_attrs -%}
         #[{{ attr }}]
@@ -11,6 +23,18 @@
 #[async_trait::async_trait]
 pub trait {{ ident }} {
     {% for method in methods %}
+        {% for line in method.doc %}
+            /// {{ line }}
+        {% endfor %}
+        {% if method.deprecated_attr %}
+            #[{{ method.deprecated_attr }}]
+        {% endif %}
+        {% if method.allow_deprecated %}
+            #[allow(deprecated)]
+        {% endif %}
+        {% if method.allow_too_many_args %}
+            #[allow(clippy::too_many_arguments)]
+        {% endif %}
         {% if method.rust_attrs and method.rust_attrs | length > 0 %}
             {% for attr in method.rust_attrs %}
                 #[{{ attr }}]
@@ -32,10 +56,13 @@ pub trait {{ ident }} {
 
 {% for method in methods %}
     {% if method.kind == "rpc" or (method.kind == "stream_op" and method.stream_mode == "server") %}
+        {% if method.allow_deprecated %}
+            #[allow(deprecated)]
+        {% endif %}
         #[derive(::serde::Serialize, ::serde::Deserialize)]
         struct {{ method.params_struct }} {
             {% for field in method.params_fields %}
-                #[serde(rename = "{{ field.json_name }}")]
+                #[serde(rename = {{ field.json_name | tojson }})]
                 {% if field.optional %}
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                 {% endif %}
@@ -47,10 +74,13 @@ pub trait {{ ident }} {
 
 {% for method in methods %}
     {% if method.emit_response_struct %}
+        {% if method.allow_deprecated %}
+            #[allow(deprecated)]
+        {% endif %}
         #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
         pub struct {{ method.response_struct }} {
             {% for field in method.response_fields %}
-                #[serde(rename = "{{ field.json_name }}")]
+                #[serde(rename = {{ field.json_name | tojson }})]
                 {% if field.optional %}
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                 {% endif %}
