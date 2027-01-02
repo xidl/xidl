@@ -51,6 +51,7 @@ pub fn generate(
         let props = GoGeneratorOptions {
             enable_interfaces: false,
             allow_versioned_modules: true,
+            stdlib_json: false,
             package: Some(package),
         }
         .into_properties(enable_metadata);

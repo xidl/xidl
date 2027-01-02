@@ -75,13 +75,56 @@ pub(super) struct OperationTypesTemplate {
     pub(super) response: StructTemplate,
 }
 
+#[derive(Serialize)]
+struct RenderedFieldTemplate {
+    name: String,
+    ty: String,
+    tag: String,
+    json_tag: String,
+}
+
+impl RenderedFieldTemplate {
+    fn from_field(field: FieldTemplate, stdlib_json: bool) -> Self {
+        let json_tag = if stdlib_json {
+            Self::to_stdlib_json_tag(&field.tag)
+        } else {
+            String::new()
+        };
+        Self {
+            name: field.name,
+            ty: field.ty,
+            tag: field.tag,
+            json_tag,
+        }
+    }
+
+    fn to_stdlib_json_tag(tag: &str) -> String {
+        if tag == "-" {
+            return "-".to_string();
+        }
+        let parts: Vec<&str> = tag.split(',').collect();
+        let Some((&wire, opts)) = parts.split_first() else {
+            return String::new();
+        };
+        let mut out = wire.to_string();
+        for opt in opts {
+            if *opt == "omitempty" {
+                out.push_str(",omitempty");
+            }
+        }
+        out
+    }
+}
+
 pub(super) fn render_field_block(
     ctx: &GoRenderContext,
     fields: Vec<FieldTemplate>,
 ) -> IdlcResult<String> {
+    let stdlib_json = ctx.stdlib_json();
     let mut rendered = String::new();
     for field in fields {
-        rendered.push_str(&ctx.render_template("field.go.j2", &field)?);
+        let view = RenderedFieldTemplate::from_field(field, stdlib_json);
+        rendered.push_str(&ctx.render_template("field.go.j2", &view)?);
     }
     Ok(rendered)
 }

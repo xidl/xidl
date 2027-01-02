@@ -1,0 +1,333 @@
+// Handler routes JSON-RPC 2.0 unary calls, notifications, and streaming sessions for a service.
+type Handler interface {
+	AcceptsMethod(method string) bool
+	AcceptsStream(method string) bool
+	HandleCall(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
+	ValidateStream(ctx context.Context, method string, params json.RawMessage) error
+	HandleStream(ctx context.Context, method string, params json.RawMessage, rw *ndjsonReadWriter) error
+}
+
+// Dispatcher multiplexes JSON-RPC 2.0 requests, notifications, batches, HTTP POSTs, and NDJSON connections across one or more Handlers.
+type Dispatcher struct {
+	mu       sync.RWMutex
+	handlers []Handler
+}
+
+// NewDispatcher creates a JSON-RPC 2.0 Dispatcher with the given service handlers.
+func NewDispatcher(handlers ...Handler) *Dispatcher {
+	d := &Dispatcher{}
+	for _, h := range handlers {
+		if h != nil {
+			d.handlers = append(d.handlers, h)
+		}
+	}
+	return d
+}
+
+// Register adds a service Handler to the Dispatcher.
+func (d *Dispatcher) Register(h Handler) {
+	if h == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.handlers = append(d.handlers, h)
+}
+
+func (d *Dispatcher) findUnaryHandler(method string) Handler {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, h := range d.handlers {
+		if h.AcceptsMethod(method) {
+			return h
+		}
+	}
+	return nil
+}
+
+func (d *Dispatcher) findStreamHandler(method string) Handler {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, h := range d.handlers {
+		if h.AcceptsStream(method) {
+			return h
+		}
+	}
+	return nil
+}
+
+func (d *Dispatcher) invokeUnarySafe(ctx context.Context, h Handler, req parsedJSONRPCRequest) (resp *Response) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			if req.hasID {
+				r := newErrorResponse(req.id, NewInternalError("internal server error"))
+				resp = &r
+			}
+		}
+	}()
+	if h == nil {
+		if !req.hasID {
+			return nil
+		}
+		r := newErrorResponse(req.id, NewMethodNotFoundError(req.method))
+		return &r
+	}
+	result, err := h.HandleCall(ctx, req.method, req.params)
+	if !req.hasID {
+		return nil
+	}
+	if err != nil {
+		r := newErrorResponse(req.id, encodeRPCError(err))
+		return &r
+	}
+	r := newSuccessResponse(req.id, result)
+	return &r
+}
+
+func (d *Dispatcher) dispatchSingleObject(ctx context.Context, raw json.RawMessage) *Response {
+	req, invalidResp := parseJSONRPCRequest(raw)
+	if invalidResp != nil {
+		return invalidResp
+	}
+	if sh := d.findStreamHandler(req.method); sh != nil {
+		if !req.hasID {
+			return nil
+		}
+		r := newErrorResponse(req.id, NewInvalidRequestError("streaming method requires persistent NDJSON connection"))
+		return &r
+	}
+	return d.invokeUnarySafe(ctx, d.findUnaryHandler(req.method), req)
+}
+
+func (d *Dispatcher) dispatchBatchSlice(ctx context.Context, items []json.RawMessage) ([]Response, *Response) {
+	if len(items) == 0 {
+		r := newErrorResponse(nil, NewInvalidRequestError("empty batch"))
+		return nil, &r
+	}
+	responses := make([]Response, 0, len(items))
+	for _, item := range items {
+		req, invalidResp := parseJSONRPCRequest(item)
+		if invalidResp != nil {
+			responses = append(responses, *invalidResp)
+			continue
+		}
+		if d.findStreamHandler(req.method) != nil {
+			if req.hasID {
+				responses = append(responses, newErrorResponse(req.id, NewInvalidRequestError("bidi method not allowed in batch")))
+			}
+			continue
+		}
+		if resp := d.invokeUnarySafe(ctx, d.findUnaryHandler(req.method), req); resp != nil {
+			responses = append(responses, *resp)
+		}
+	}
+	return responses, nil
+}
+
+// HandleJSON processes a raw JSON-RPC 2.0 request, notification, or batch payload.
+// For notifications (or notification-only batches), HandleJSON returns (nil, nil).
+func (d *Dispatcher) HandleJSON(ctx context.Context, raw []byte) ([]byte, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return json.Marshal(newErrorResponse(nil, NewParseError("empty JSON payload")))
+	}
+	var generic any
+	if err := json.Unmarshal(trimmed, &generic); err != nil {
+		return json.Marshal(newErrorResponse(nil, NewParseError(err.Error())))
+	}
+	switch trimmed[0] {
+	case '[':
+		var items []json.RawMessage
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return json.Marshal(newErrorResponse(nil, NewParseError(err.Error())))
+		}
+		responses, singleErr := d.dispatchBatchSlice(ctx, items)
+		if singleErr != nil {
+			return json.Marshal(*singleErr)
+		}
+		if len(responses) == 0 {
+			return nil, nil
+		}
+		return json.Marshal(responses)
+	case '{':
+		resp := d.dispatchSingleObject(ctx, json.RawMessage(trimmed))
+		if resp == nil {
+			return nil, nil
+		}
+		return json.Marshal(*resp)
+	default:
+		return json.Marshal(newErrorResponse(nil, NewInvalidRequestError("request must be an object")))
+	}
+}
+
+// ServeHTTP implements http.Handler for JSON-RPC 2.0 over HTTP POST.
+func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		respBytes, _ := json.Marshal(newErrorResponse(nil, NewParseError(err.Error())))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(respBytes)
+		return
+	}
+	respBytes, err := d.HandleJSON(r.Context(), body)
+	if err != nil {
+		fallback, _ := json.Marshal(newErrorResponse(nil, NewInternalError("failed to encode response")))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(fallback)
+		return
+	}
+	if len(respBytes) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(respBytes)
+}
+
+// ServeConn serves newline-delimited JSON-RPC 2.0 requests, batches, notifications,
+// and streaming upgrades over conn, matching the xidl-jsonrpc Rust wire protocol.
+func (d *Dispatcher) ServeConn(ctx context.Context, conn net.Conn) error {
+	defer conn.Close()
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+	})
+	defer stopCancel()
+
+	rw := newNDJSONReadWriter(conn, conn, conn)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	for {
+		line, err := rw.readLine()
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrClosedPipe) || ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		var generic any
+		if err := json.Unmarshal(line, &generic); err != nil {
+			if writeErr := rw.writeJSON(newErrorResponse(nil, NewParseError(err.Error()))); writeErr != nil {
+				return writeErr
+			}
+			continue
+		}
+		if line[0] == '[' {
+			var items []json.RawMessage
+			if err := json.Unmarshal(line, &items); err != nil {
+				if writeErr := rw.writeJSON(newErrorResponse(nil, NewParseError(err.Error()))); writeErr != nil {
+					return writeErr
+				}
+				continue
+			}
+			wg.Add(1)
+			go func(batch []json.RawMessage) {
+				defer wg.Done()
+				responses, singleErr := d.dispatchBatchSlice(ctx, batch)
+				if singleErr != nil {
+					_ = rw.writeJSON(*singleErr)
+					return
+				}
+				if len(responses) > 0 {
+					_ = rw.writeJSON(responses)
+				}
+			}(items)
+			continue
+		}
+		req, invalidResp := parseJSONRPCRequest(line)
+		if invalidResp != nil {
+			if writeErr := rw.writeJSON(*invalidResp); writeErr != nil {
+				return writeErr
+			}
+			continue
+		}
+		if sh := d.findStreamHandler(req.method); sh != nil {
+			if !req.hasID {
+				continue
+			}
+			if valErr := d.validateStreamSafe(ctx, sh, req.method, req.params); valErr != nil {
+				if writeErr := rw.writeJSON(newErrorResponse(req.id, encodeRPCError(valErr))); writeErr != nil {
+					return writeErr
+				}
+				continue
+			}
+			wg.Wait()
+			if writeErr := rw.writeJSON(newSuccessResponse(req.id, json.RawMessage("null"))); writeErr != nil {
+				return writeErr
+			}
+			return d.runStreamSafe(ctx, sh, req.method, req.params, rw)
+		}
+		uh := d.findUnaryHandler(req.method)
+		wg.Add(1)
+		go func(parsed parsedJSONRPCRequest, handler Handler) {
+			defer wg.Done()
+			if resp := d.invokeUnarySafe(ctx, handler, parsed); resp != nil {
+				_ = rw.writeJSON(*resp)
+			}
+		}(req, uh)
+	}
+}
+
+func (d *Dispatcher) validateStreamSafe(ctx context.Context, h Handler, method string, params json.RawMessage) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = NewInternalError("internal server error")
+		}
+	}()
+	return h.ValidateStream(ctx, method, params)
+}
+
+func (d *Dispatcher) runStreamSafe(ctx context.Context, h Handler, method string, params json.RawMessage, rw *ndjsonReadWriter) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			_ = rw.writeJSON(encodeStreamErrorFrame(NewInternalError("internal server error")))
+			err = nil
+		}
+	}()
+	return h.HandleStream(ctx, method, params, rw)
+}
+
+// ServeListener accepts connections on ln until ctx is cancelled or ln closes.
+func (d *Dispatcher) ServeListener(ctx context.Context, ln net.Listener) error {
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = ln.Close()
+	})
+	defer stopCancel()
+	defer ln.Close()
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+		wg.Add(1)
+		go func(c net.Conn) {
+			defer wg.Done()
+			_ = d.ServeConn(ctx, c)
+		}(conn)
+	}
+}
+
+// ServeEndpoint binds endpoint (tcp://host:port, ipc:///path, unix:///path, or host:port) and serves until ctx is cancelled.
+func (d *Dispatcher) ServeEndpoint(ctx context.Context, endpoint string) error {
+	ln, _, err := ListenEndpoint(endpoint)
+	if err != nil {
+		return err
+	}
+	return d.ServeListener(ctx, ln)
+}

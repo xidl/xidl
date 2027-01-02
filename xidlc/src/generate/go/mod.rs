@@ -11,6 +11,7 @@ use crate::error::IdlcResult;
 use crate::jsonrpc::{Artifact, ArtifactFile};
 pub(crate) use layout::GoFile;
 pub use render::GoRenderer;
+pub(crate) use render::format_go_source;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
@@ -27,6 +28,8 @@ pub(crate) struct GoGeneratorOptions {
     pub(crate) enable_interfaces: bool,
     /// Whether versioned modules are accepted instead of rejected.
     pub(crate) allow_versioned_modules: bool,
+    /// Whether standard `encoding/json` tags/imports are emitted alongside `xjson`.
+    pub(crate) stdlib_json: bool,
     /// Explicit Go package override, when supplied by a caller.
     pub(crate) package: Option<String>,
 }
@@ -36,6 +39,7 @@ impl Default for GoGeneratorOptions {
         Self {
             enable_interfaces: true,
             allow_versioned_modules: false,
+            stdlib_json: false,
             package: None,
         }
     }
@@ -44,6 +48,7 @@ impl Default for GoGeneratorOptions {
 impl GoGeneratorOptions {
     const ENABLE_INTERFACES_PROPERTY: &'static str = "enable_interfaces";
     const ALLOW_VERSIONED_MODULES_PROPERTY: &'static str = "allow_versioned_modules";
+    const STDLIB_JSON_PROPERTY: &'static str = "stdlib_json";
     const PACKAGE_PROPERTY: &'static str = "package";
 
     /// Parses Go generator options from compiler/pipeline `properties`.
@@ -55,6 +60,10 @@ impl GoGeneratorOptions {
                 .unwrap_or(true),
             allow_versioned_modules: properties
                 .get(Self::ALLOW_VERSIONED_MODULES_PROPERTY)
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            stdlib_json: properties
+                .get(Self::STDLIB_JSON_PROPERTY)
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
             package: properties
@@ -78,6 +87,12 @@ impl GoGeneratorOptions {
         if self.allow_versioned_modules {
             props.insert(
                 Self::ALLOW_VERSIONED_MODULES_PROPERTY.to_string(),
+                serde_json::Value::Bool(true),
+            );
+        }
+        if self.stdlib_json {
+            props.insert(
+                Self::STDLIB_JSON_PROPERTY.to_string(),
                 serde_json::Value::Bool(true),
             );
         }
@@ -181,7 +196,21 @@ impl GoRenderContext {
         self.renderer.render_template(name, ctx)
     }
 
+    pub(crate) fn stdlib_json(&self) -> bool {
+        GoGeneratorOptions::from_properties(&self.properties).stdlib_json
+    }
+
+    pub(crate) fn require_json(&self) {
+        if self.stdlib_json() {
+            self.packages.require("json", "encoding/json");
+        } else {
+            self.packages
+                .require("json", "github.com/xidl/xidl/golang/xidl-go-codec");
+        }
+    }
+
     pub(crate) fn finish(self, blocks: Vec<String>) -> IdlcResult<String> {
+        let stdlib_json = self.stdlib_json();
         let body = blocks.concat();
         let output = GoRenderOutput {
             package_name: self.package_name,
@@ -189,7 +218,12 @@ impl GoRenderContext {
             imports: self.packages.imports(),
             body,
         };
-        self.renderer.render_spec(&output)
+        let rendered = self.renderer.render_spec(&output)?;
+        if stdlib_json {
+            format_go_source(&rendered)
+        } else {
+            Ok(rendered)
+        }
     }
 }
 

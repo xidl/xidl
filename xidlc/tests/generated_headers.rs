@@ -74,6 +74,11 @@ fn generated_headers_include_current_version_and_git_hash_for_code_targets() {
             comment_prefix: "//",
         },
         HeaderCase {
+            lang: "go-jsonrpc",
+            fixture: "openrpc/simple.idl",
+            comment_prefix: "//",
+        },
+        HeaderCase {
             lang: "ts",
             fixture: "shared/basic.idl",
             comment_prefix: "//",

@@ -158,8 +158,7 @@ fn render_enum(ctx: &mut GoRenderContext, def: &hir::EnumDcl, prefix: &[String])
     }
     if !members.is_empty() {
         ctx.packages.require("fmt", "fmt");
-        ctx.packages
-            .require("json", "github.com/xidl/xidl/golang/xidl-go-codec");
+        ctx.require_json();
     }
     let values = members
         .iter()

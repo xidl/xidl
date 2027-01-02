@@ -1,0 +1,224 @@
+// {{ iface.go_name }}Client is a typed JSON-RPC 2.0 client for {{ iface.go_name }}.
+type {{ iface.go_name }}Client struct {
+	rpc *RPCClient
+}
+
+// New{{ iface.go_name }}Client constructs a typed {{ iface.go_name }}Client connected to endpoint.
+func New{{ iface.go_name }}Client(endpoint string, opts ...ClientOption) *{{ iface.go_name }}Client {
+	return &{{ iface.go_name }}Client{rpc: NewRPCClient(endpoint, opts...)}
+}
+
+// New{{ iface.go_name }}ClientFromConn constructs a typed {{ iface.go_name }}Client over an existing net.Conn.
+func New{{ iface.go_name }}ClientFromConn(conn net.Conn, opts ...ClientOption) *{{ iface.go_name }}Client {
+	return &{{ iface.go_name }}Client{rpc: NewRPCClientFromConn(conn, opts...)}
+}
+
+// New{{ iface.go_name }}ClientWithRPC wraps an existing *RPCClient as a typed {{ iface.go_name }}Client.
+func New{{ iface.go_name }}ClientWithRPC(rpc *RPCClient) *{{ iface.go_name }}Client {
+	return &{{ iface.go_name }}Client{rpc: rpc}
+}
+{% if not iface.has_rpc_method %}
+// RPC returns the underlying *RPCClient for raw calls, notifications, or shared connection management.
+func (c *{{ iface.go_name }}Client) RPC() *RPCClient {
+	return c.rpc
+}
+{% endif %}
+{% if not iface.has_close_method %}
+// Close releases any underlying persistent connection held by this client.
+func (c *{{ iface.go_name }}Client) Close() error {
+	return c.rpc.Close()
+}
+{% endif %}
+{% for method in iface.methods %}
+{% for line in method.doc_lines %}
+//{% if line %} {{ line }}{% endif %}
+{% endfor -%}
+{% if method.kind == "unary" %}
+func (c *{{ iface.go_name }}Client) {{ method.go_name }}(ctx context.Context{% for f in method.params_fields %}, {{ f.arg_name }} {{ f.go_type }}{% endfor %}){% if method.response_kind == "empty" %} error{% else %} ({{ method.return_ty }}, error){% endif %} {
+	reqParams := {{ method.params_struct }}{
+{%- for f in method.params_fields %}
+		{{ f.field_name }}: {{ f.arg_name }},
+{%- endfor %}
+	}
+{%- if method.response_kind == "empty" %}
+	if err := c.rpc.Call(ctx, {{ method.rpc_name | tojson }}, reqParams, nil); err != nil {
+		return {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return nil
+{%- elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+	var wire {{ method.result_struct }}
+	if err := c.rpc.Call(ctx, {{ method.rpc_name | tojson }}, reqParams, &wire); err != nil {
+		var zero {{ method.return_ty }}
+		return zero, {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return wire.{{ method.single_result_field }}, nil
+{%- else %}
+	var wire {{ method.result_struct }}
+	if err := c.rpc.Call(ctx, {{ method.rpc_name | tojson }}, reqParams, &wire); err != nil {
+		return nil, {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return &wire, nil
+{%- endif %}
+}
+{% elif method.kind == "oneway" %}
+func (c *{{ iface.go_name }}Client) {{ method.go_name }}(ctx context.Context{% for f in method.params_fields %}, {{ f.arg_name }} {{ f.go_type }}{% endfor %}) error {
+	reqParams := {{ method.params_struct }}{
+{%- for f in method.params_fields %}
+		{{ f.field_name }}: {{ f.arg_name }},
+{%- endfor %}
+	}
+	return c.rpc.Notify(ctx, {{ method.rpc_name | tojson }}, reqParams)
+}
+{% elif method.kind == "server_stream" %}
+func (c *{{ iface.go_name }}Client) {{ method.go_name }}(ctx context.Context{% for f in method.params_fields %}, {{ f.arg_name }} {{ f.go_type }}{% endfor %}) (*ServerStreamReader[{{ method.stream_out_ty }}], error) {
+	conn, err := c.rpc.dialStreamConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reqParams := {{ method.params_struct }}{
+{%- for f in method.params_fields %}
+		{{ f.field_name }}: {{ f.arg_name }},
+{%- endfor %}
+	}
+	rw, stopCancel, err := performStreamHandshake(ctx, conn, {{ method.rpc_name | tojson }}, reqParams)
+	if err != nil {
+		return nil, {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return &ServerStreamReader[{{ method.stream_out_ty }}]{
+		ctx:        ctx,
+		rw:         rw,
+		stopCancel: stopCancel,
+{%- if method.exceptions | length > 0 %}
+		decodeErr:  decode{{ method.struct_prefix }}RPCError,
+{%- endif %}
+	}, nil
+}
+{% elif method.kind == "stream_source" %}
+func (c *{{ iface.go_name }}Client) {{ method.go_name }}(ctx context.Context) (*ServerStreamReader[{{ method.stream_out_ty }}], error) {
+	conn, err := c.rpc.dialStreamConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rw, stopCancel, err := performStreamHandshake(ctx, conn, {{ method.rpc_name | tojson }}, nil)
+	if err != nil {
+		return nil, {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return &ServerStreamReader[{{ method.stream_out_ty }}]{
+		ctx:        ctx,
+		rw:         rw,
+		stopCancel: stopCancel,
+{%- if method.exceptions | length > 0 %}
+		decodeErr:  decode{{ method.struct_prefix }}RPCError,
+{%- endif %}
+	}, nil
+}
+{% elif method.kind == "client_stream" %}
+func (c *{{ iface.go_name }}Client) {{ method.go_name }}(ctx context.Context) (*ClientStreamWriter[{{ method.stream_in_ty }}, {{ method.client_stream_ret_ty }}], error) {
+	conn, err := c.rpc.dialStreamConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rw, stopCancel, err := performStreamHandshake(ctx, conn, {{ method.rpc_name | tojson }}, nil)
+	if err != nil {
+		return nil, {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return &ClientStreamWriter[{{ method.stream_in_ty }}, {{ method.client_stream_ret_ty }}]{
+		ctx:        ctx,
+		rw:         rw,
+		stopCancel: stopCancel,
+{%- if method.exceptions | length > 0 %}
+		decodeErr:  decode{{ method.struct_prefix }}RPCError,
+{%- endif %}
+		decodeResp: func(raw json.RawMessage) ({{ method.client_stream_ret_ty }}, error) {
+{%- if method.response_kind == "empty" %}
+			_ = raw
+			return struct{}{}, nil
+{%- elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+			var wire {{ method.result_struct }}
+			if err := json.Unmarshal(raw, &wire); err != nil {
+				var zero {{ method.client_stream_ret_ty }}
+				return zero, err
+			}
+			return wire.{{ method.single_result_field }}, nil
+{%- else %}
+			var wire {{ method.result_struct }}
+			if err := json.Unmarshal(raw, &wire); err != nil {
+				return nil, err
+			}
+			return &wire, nil
+{%- endif %}
+		},
+	}, nil
+}
+{% elif method.kind == "bidi_stream" %}
+func (c *{{ iface.go_name }}Client) {{ method.go_name }}(ctx context.Context) (*BidiStream[{{ method.stream_out_ty }}, {{ method.stream_in_ty }}], error) {
+	conn, err := c.rpc.dialStreamConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rw, stopCancel, err := performStreamHandshake(ctx, conn, {{ method.rpc_name | tojson }}, nil)
+	if err != nil {
+		return nil, {% if method.exceptions | length > 0 %}wrap{{ method.struct_prefix }}Error(err){% else %}err{% endif %}
+	}
+	return &BidiStream[{{ method.stream_out_ty }}, {{ method.stream_in_ty }}]{
+		ctx:        ctx,
+		rw:         rw,
+		stopCancel: stopCancel,
+		isClient:   true,
+{%- if method.response_kind == "single_return" %}
+		decodeRecv: func(raw json.RawMessage) ({{ method.stream_out_ty }}, error) {
+			return decodeBidiSingleReturn[{{ method.stream_out_ty }}](raw, {{ method.single_result_wire_name | tojson }})
+		},
+{%- endif %}
+{%- if method.exceptions | length > 0 %}
+		decodeErr:  decode{{ method.struct_prefix }}RPCError,
+{%- endif %}
+	}, nil
+}
+{% endif %}
+{% endfor %}
+{% for watch in iface.extra_watches %}
+func (c *{{ iface.go_name }}Client) {{ watch.go_name }}(ctx context.Context) (*ServerStreamReader[{{ watch.item_ty }}], error) {
+	conn, err := c.rpc.dialStreamConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rw, stopCancel, err := performStreamHandshake(ctx, conn, {{ watch.stream_rpc_name | tojson }}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &ServerStreamReader[{{ watch.item_ty }}]{
+		ctx:        ctx,
+		rw:         rw,
+		stopCancel: stopCancel,
+	}, nil
+}
+{% endfor %}
+{% for method in iface.methods %}
+{% if method.exceptions | length > 0 %}
+func decode{{ method.struct_prefix }}RPCError(rpcErr *Error) error {
+	if rpcErr == nil {
+		return nil
+	}
+{%- for ex in method.exceptions %}
+	if decoded, ok := decodeIDLThrownException[{{ ex.go_type }}](rpcErr, {{ ex.wire_name | tojson }}, {{ ex.short_name | tojson }}, {{ ex.go_type | tojson }}, {% if ex.required_fields | length > 0 %}[]string{ {% for k in ex.required_fields %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, {% if ex.all_fields | length > 0 %}[]string{ {% for k in ex.all_fields %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, true); ok {
+		return rpcErr.WithCause(decoded)
+	}
+{%- endfor %}
+{%- for ex in method.exceptions %}
+	if decoded, ok := decodeIDLThrownException[{{ ex.go_type }}](rpcErr, {{ ex.wire_name | tojson }}, {{ ex.short_name | tojson }}, {{ ex.go_type | tojson }}, {% if ex.required_fields | length > 0 %}[]string{ {% for k in ex.required_fields %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, {% if ex.all_fields | length > 0 %}[]string{ {% for k in ex.all_fields %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, false); ok {
+		return rpcErr.WithCause(decoded)
+	}
+{%- endfor %}
+	return rpcErr
+}
+
+func wrap{{ method.struct_prefix }}Error(err error) error {
+	var rpcErr *Error
+	if errors.As(err, &rpcErr) && rpcErr != nil {
+		return decode{{ method.struct_prefix }}RPCError(rpcErr)
+	}
+	return err
+}
+{% endif %}
+{% endfor %}

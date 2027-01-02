@@ -1,0 +1,317 @@
+type rpcPendingResult struct {
+	resp Response
+	err  error
+}
+
+// RPCClient executes JSON-RPC 2.0 requests, notifications, and streaming handshakes over HTTP or NDJSON net.Conn transports.
+type RPCClient struct {
+	endpoint   string
+	isHTTP     bool
+	httpClient *http.Client
+	headers    http.Header
+	dialer     DialFunc
+
+	mu         sync.Mutex
+	conn       net.Conn
+	rw         *ndjsonReadWriter
+	loopActive bool
+	closed     bool
+	closeErr   error
+	pending    map[string]chan rpcPendingResult
+	nextID     atomic.Uint64
+}
+
+// NewRPCClient constructs an RPCClient targeting endpoint (http://, https://, tcp://, ipc://, unix://, or host:port).
+func NewRPCClient(endpoint string, opts ...ClientOption) *RPCClient {
+	trimmed := strings.TrimSpace(endpoint)
+	isHTTP := strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://")
+	c := &RPCClient{
+		endpoint:   trimmed,
+		isHTTP:     isHTTP,
+		httpClient: http.DefaultClient,
+		pending:    make(map[string]chan rpcPendingResult),
+	}
+	if !isHTTP && trimmed != "" {
+		c.dialer = func(ctx context.Context) (net.Conn, error) {
+			return DialEndpoint(ctx, trimmed)
+		}
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(c)
+		}
+	}
+	return c
+}
+
+// NewRPCClientFromConn constructs an RPCClient over an existing net.Conn.
+func NewRPCClientFromConn(conn net.Conn, opts ...ClientOption) *RPCClient {
+	c := &RPCClient{
+		httpClient: http.DefaultClient,
+		conn:       conn,
+		pending:    make(map[string]chan rpcPendingResult),
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(c)
+		}
+	}
+	return c
+}
+
+// Close closes any active persistent connection and fails pending in-flight requests.
+func (c *RPCClient) Close() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closed = true
+	c.closeErr = errors.New("jsonrpc client closed")
+	conn := c.conn
+	c.conn = nil
+	c.rw = nil
+	pending := c.pending
+	c.pending = make(map[string]chan rpcPendingResult)
+	c.mu.Unlock()
+
+	for _, ch := range pending {
+		ch <- rpcPendingResult{err: errors.New("jsonrpc client closed")}
+	}
+	if conn != nil {
+		return conn.Close()
+	}
+	return nil
+}
+
+func (c *RPCClient) ensureConn(ctx context.Context) (*ndjsonReadWriter, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, errors.New("jsonrpc client closed")
+	}
+	if c.rw != nil {
+		rw := c.rw
+		c.mu.Unlock()
+		return rw, nil
+	}
+	if c.conn != nil {
+		c.rw = newNDJSONReadWriter(c.conn, c.conn, c.conn)
+		rw := c.rw
+		if !c.loopActive {
+			c.loopActive = true
+			go c.readLoop(rw)
+		}
+		c.mu.Unlock()
+		return rw, nil
+	}
+	dialer := c.dialer
+	c.mu.Unlock()
+
+	if dialer == nil {
+		return nil, errors.New("jsonrpc client: no endpoint or connection configured")
+	}
+	conn, err := dialer(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		_ = conn.Close()
+		return nil, errors.New("jsonrpc client closed")
+	}
+	if c.rw != nil {
+		rw := c.rw
+		c.mu.Unlock()
+		_ = conn.Close()
+		return rw, nil
+	}
+	c.conn = conn
+	c.rw = newNDJSONReadWriter(conn, conn, conn)
+	rw := c.rw
+	c.loopActive = true
+	go c.readLoop(rw)
+	c.mu.Unlock()
+	return rw, nil
+}
+
+func (c *RPCClient) dialStreamConn(ctx context.Context) (net.Conn, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, errors.New("jsonrpc client closed")
+	}
+	if c.dialer != nil {
+		dialer := c.dialer
+		c.mu.Unlock()
+		return dialer(ctx)
+	}
+	if c.conn != nil && !c.loopActive && c.rw == nil {
+		conn := c.conn
+		c.conn = nil
+		c.mu.Unlock()
+		return conn, nil
+	}
+	c.mu.Unlock()
+	return nil, errors.New("jsonrpc client: streaming method requires dialer or dedicated connection")
+}
+
+func (c *RPCClient) readLoop(rw *ndjsonReadWriter) {
+	for {
+		line, err := rw.readLine()
+		if err != nil {
+			c.failAllPending(rw, errors.New("jsonrpc stream closed"))
+			return
+		}
+		if len(line) > 0 && line[0] == '[' {
+			var batch []json.RawMessage
+			if json.Unmarshal(line, &batch) == nil {
+				for _, item := range batch {
+					c.deliverResponseFrame(item)
+				}
+			}
+			continue
+		}
+		c.deliverResponseFrame(line)
+	}
+}
+
+func (c *RPCClient) deliverResponseFrame(raw json.RawMessage) {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(raw, &probe) != nil || probe == nil {
+		return
+	}
+	if _, hasID := probe["id"]; !hasID {
+		if _, hasMethod := probe["method"]; hasMethod {
+			return
+		}
+	}
+	resp, err := validateJSONRPCResponse(raw)
+	idKey := string(bytes.TrimSpace(resp.ID))
+	if err != nil {
+		if idRaw, ok := probe["id"]; ok {
+			idKey = string(bytes.TrimSpace(idRaw))
+		}
+	}
+	c.mu.Lock()
+	ch, ok := c.pending[idKey]
+	if ok {
+		delete(c.pending, idKey)
+	}
+	if !ok && (idKey == "" || idKey == "null") && len(c.pending) == 1 {
+		for k, only := range c.pending {
+			ch = only
+			ok = true
+			delete(c.pending, k)
+		}
+	}
+	c.mu.Unlock()
+	if ok {
+		ch <- rpcPendingResult{resp: resp, err: err}
+	}
+}
+
+func (c *RPCClient) failAllPending(rw *ndjsonReadWriter, err error) {
+	c.mu.Lock()
+	if c.rw == rw {
+		c.rw = nil
+		if c.conn != nil {
+			_ = c.conn.Close()
+			c.conn = nil
+		}
+		c.loopActive = false
+	}
+	pending := c.pending
+	c.pending = make(map[string]chan rpcPendingResult)
+	c.mu.Unlock()
+	for _, ch := range pending {
+		ch <- rpcPendingResult{err: err}
+	}
+}
+
+// Call invokes a JSON-RPC 2.0 request and unmarshals its result into result (when non-nil).
+func (c *RPCClient) Call(ctx context.Context, method string, params any, result any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	rawParams, err := marshalRPCParams(params)
+	if err != nil {
+		return err
+	}
+	id := c.nextID.Add(1)
+	idRaw := json.RawMessage(fmt.Sprintf("%d", id))
+	req := Request{
+		JSONRPC: JSONRPCVersion,
+		ID:      idRaw,
+		Method:  method,
+		Params:  rawParams,
+	}
+	if c.isHTTP {
+		return c.callHTTP(ctx, req, true, result)
+	}
+	rw, err := c.ensureConn(ctx)
+	if err != nil {
+		return err
+	}
+	idKey := string(idRaw)
+	waitCh := make(chan rpcPendingResult, 1)
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return errors.New("jsonrpc client closed")
+	}
+	c.pending[idKey] = waitCh
+	c.mu.Unlock()
+
+	if err := rw.writeJSON(req); err != nil {
+		c.mu.Lock()
+		delete(c.pending, idKey)
+		c.mu.Unlock()
+		return err
+	}
+
+	select {
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, idKey)
+		c.mu.Unlock()
+		return ctx.Err()
+	case out := <-waitCh:
+		if out.err != nil {
+			return out.err
+		}
+		if out.resp.Error != nil {
+			return out.resp.Error
+		}
+		if result != nil {
+			return json.Unmarshal(out.resp.Result, result)
+		}
+		return nil
+	}
+}
+
+// Notify sends a fire-and-forget JSON-RPC 2.0 notification without an id field.
+func (c *RPCClient) Notify(ctx context.Context, method string, params any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	rawParams, err := marshalRPCParams(params)
+	if err != nil {
+		return err
+	}
+	req := Request{
+		JSONRPC: JSONRPCVersion,
+		Method:  method,
+		Params:  rawParams,
+	}
+	if c.isHTTP {
+		return c.callHTTP(ctx, req, false, nil)
+	}
+	rw, err := c.ensureConn(ctx)
+	if err != nil {
+		return err
+	}
+	return rw.writeJSON(req)
+}

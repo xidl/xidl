@@ -52,8 +52,7 @@ impl UnionTemplate {
                 tags: UnionWire::tags(case),
             })
             .collect();
-        ctx.packages
-            .require("json", "github.com/xidl/xidl/golang/xidl-go-codec");
+        ctx.require_json();
         ctx.packages.require("fmt", "fmt");
         ctx.push_template(
             "union.go.j2",

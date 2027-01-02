@@ -43,6 +43,8 @@ pub enum Plugin {
     Go,
     /// Go REST client and server.
     GoRest,
+    /// Go JSON-RPC client and server.
+    GoJsonRpc,
     /// OpenAPI document.
     Openapi,
     /// OpenRPC document.
@@ -73,6 +75,7 @@ impl Plugin {
             "ts_rest" | "ts-rest" | "typescript_rest" | "typescript-rest" => Self::TypescriptRest,
             "go" | "golang" => Self::Go,
             "go_rest" | "go-rest" => Self::GoRest,
+            "go_jsonrpc" | "go-jsonrpc" | "golang_jsonrpc" | "golang-jsonrpc" => Self::GoJsonRpc,
             "openapi" => Self::Openapi,
             "openrpc" | "open-rpc" => Self::Openrpc,
             "mcp" => Self::Mcp,
@@ -96,6 +99,7 @@ impl Plugin {
             Self::TypescriptRest => "typescript-rest",
             Self::Go => "go",
             Self::GoRest => "go-rest",
+            Self::GoJsonRpc => "go-jsonrpc",
             Self::Openapi => "openapi",
             Self::Openrpc => "openrpc",
             Self::Mcp => "mcp",
@@ -112,7 +116,7 @@ impl Plugin {
     /// Default `--client` / `--server` roles when neither flag is supplied.
     pub fn default_client_server(&self) -> (bool, bool) {
         match self {
-            Self::TypescriptJsonRpc => (true, true),
+            Self::TypescriptJsonRpc | Self::GoJsonRpc => (true, true),
             Self::TypescriptRest => (true, false),
             _ => (false, true),
         }

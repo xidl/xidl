@@ -1,0 +1,30 @@
+{% for method in iface.methods %}
+{% if method.emit_params_struct %}
+type {{ method.params_struct }} struct {
+{%- for field in method.params_fields %}
+{%- for line in field.doc_lines %}
+	//{% if line %} {{ line }}{% endif %}
+{%- endfor %}
+	{{ field.field_name }} {{ field.go_type }} `json:"{{ field.json_tag }}" xjson:"{{ field.xjson_tag }}"`
+{%- endfor %}
+}
+
+{% endif %}
+{% if method.emit_result_struct %}
+type {{ method.result_struct }} struct {
+{%- for field in method.result_fields %}
+{%- for line in field.doc_lines %}
+	//{% if line %} {{ line }}{% endif %}
+{%- endfor %}
+	{{ field.field_name }} {{ field.go_type }} `json:"{{ field.json_tag }}" xjson:"{{ field.xjson_tag }}"`
+{%- endfor %}
+}
+
+{% endif %}
+{% endfor %}
+{% if opt.enable_server %}
+{% include "server.go.j2" %}
+{% endif %}
+{% if opt.enable_client %}
+{% include "client.go.j2" %}
+{% endif %}

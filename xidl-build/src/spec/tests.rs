@@ -54,6 +54,10 @@ fn canonicalize_lang_resolves_all_builtin_aliases() {
         ("rs-axum", "rust-axum"),
         ("ts", "typescript"),
         ("typescript", "typescript"),
+        ("ts_jsonrpc", "typescript-jsonrpc"),
+        ("ts-jsonrpc", "typescript-jsonrpc"),
+        ("typescript_jsonrpc", "typescript-jsonrpc"),
+        ("typescript-jsonrpc", "typescript-jsonrpc"),
         ("ts_rest", "typescript-rest"),
         ("ts-rest", "typescript-rest"),
         ("typescript_rest", "typescript-rest"),
@@ -62,6 +66,10 @@ fn canonicalize_lang_resolves_all_builtin_aliases() {
         ("golang", "go"),
         ("go_rest", "go-rest"),
         ("go-rest", "go-rest"),
+        ("go_jsonrpc", "go-jsonrpc"),
+        ("go-jsonrpc", "go-jsonrpc"),
+        ("golang_jsonrpc", "go-jsonrpc"),
+        ("golang-jsonrpc", "go-jsonrpc"),
         ("openapi", "openapi"),
         ("openrpc", "openrpc"),
         ("open-rpc", "openrpc"),
@@ -103,6 +111,10 @@ fn canonicalize_lang_matches_xidlc_plugin_for_every_builtin_target_and_alias() {
         "rs-axum",
         "ts",
         "typescript",
+        "ts_jsonrpc",
+        "ts-jsonrpc",
+        "typescript_jsonrpc",
+        "typescript-jsonrpc",
         "ts_rest",
         "ts-rest",
         "typescript_rest",
@@ -111,6 +123,10 @@ fn canonicalize_lang_matches_xidlc_plugin_for_every_builtin_target_and_alias() {
         "golang",
         "go_rest",
         "go-rest",
+        "go_jsonrpc",
+        "go-jsonrpc",
+        "golang_jsonrpc",
+        "golang-jsonrpc",
         "openapi",
         "openrpc",
         "open-rpc",
@@ -137,9 +153,11 @@ fn canonicalize_lang_matches_xidlc_plugin_for_every_builtin_target_and_alias() {
             | Plugin::RustJsonRpc
             | Plugin::Axum
             | Plugin::Typescript
+            | Plugin::TypescriptJsonRpc
             | Plugin::TypescriptRest
             | Plugin::Go
             | Plugin::GoRest
+            | Plugin::GoJsonRpc
             | Plugin::Openapi
             | Plugin::Openrpc
             | Plugin::Mcp
@@ -163,10 +181,14 @@ fn client_server_aliases_enforce_sides_and_allow_mock() {
         "axum",
         "rs_axum",
         "ts",
+        "ts-jsonrpc",
+        "typescript_jsonrpc",
         "ts-rest",
         "typescript_rest",
         "golang",
         "go_rest",
+        "go_jsonrpc",
+        "golang-jsonrpc",
     ] {
         for (client, server) in [(true, true), (true, false), (false, true)] {
             let mut sided = spec(alias);

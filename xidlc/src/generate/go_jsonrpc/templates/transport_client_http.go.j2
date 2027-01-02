@@ -1,0 +1,91 @@
+// DialFunc opens a transport connection for JSON-RPC unary or streaming sessions.
+type DialFunc func(ctx context.Context) (net.Conn, error)
+
+// ClientOption configures an RPCClient or generated service client.
+type ClientOption func(*RPCClient)
+
+// WithHTTPClient overrides the *http.Client used when connecting to http:// or https:// endpoints.
+func WithHTTPClient(hc *http.Client) ClientOption {
+	return func(c *RPCClient) {
+		if hc != nil {
+			c.httpClient = hc
+		}
+	}
+}
+
+// WithHeader attaches a default HTTP header to JSON-RPC HTTP POST requests.
+func WithHeader(key, value string) ClientOption {
+	return func(c *RPCClient) {
+		if c.headers == nil {
+			c.headers = make(http.Header)
+		}
+		c.headers.Set(key, value)
+	}
+}
+
+// WithDialer configures a custom net.Conn dialer for unary and streaming connections.
+func WithDialer(dialer DialFunc) ClientOption {
+	return func(c *RPCClient) {
+		c.dialer = dialer
+	}
+}
+
+func marshalRPCParams(params any) (json.RawMessage, error) {
+	if params == nil {
+		return json.RawMessage("{}"), nil
+	}
+	if raw, ok := params.(json.RawMessage); ok {
+		return raw, nil
+	}
+	return json.Marshal(params)
+}
+
+func (c *RPCClient) callHTTP(ctx context.Context, req Request, expectResponse bool, result any) error {
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	for k, vals := range c.headers {
+		for _, v := range vals {
+			httpReq.Header.Add(k, v)
+		}
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpResp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return err
+	}
+	defer httpResp.Body.Close()
+	body, err := io.ReadAll(httpResp.Body)
+	if err != nil {
+		return err
+	}
+	if !expectResponse {
+		if httpResp.StatusCode >= 200 && httpResp.StatusCode < 300 {
+			return nil
+		}
+		return fmt.Errorf("jsonrpc http notify failed with status %d", httpResp.StatusCode)
+	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		return fmt.Errorf("jsonrpc http request failed with status %d", httpResp.StatusCode)
+	}
+	resp, err := validateJSONRPCResponse(json.RawMessage(bytes.TrimSpace(body)))
+	if err != nil {
+		return err
+	}
+	if resp.Error != nil {
+		return resp.Error
+	}
+	if string(bytes.TrimSpace(resp.ID)) != string(bytes.TrimSpace(req.ID)) {
+		return errors.New("jsonrpc protocol error: unexpected JSON-RPC id")
+	}
+	if result != nil {
+		return json.Unmarshal(resp.Result, result)
+	}
+	return nil
+}

@@ -30,6 +30,7 @@ default = [
   "gen-typescript-rest",
   "gen-go",
   "gen-go-rest",
+  "gen-go-jsonrpc",
   "gen-openapi",
   "gen-openrpc",
   "gen-mcp",
@@ -53,6 +54,7 @@ gen-go = [
   "dep:convert_case",
 ]
 gen-go-rest = ["gen-go"]
+gen-go-jsonrpc = ["gen-go"]
 gen-openapi = ["dep:http", "dep:indexmap"]
 gen-openrpc = []
 gen-mcp = []
