@@ -12,6 +12,9 @@ openrpc_source_interfaces.json
         "oneOf": [
           {
             "properties": {
+              "accepted": {
+                "$ref": "#/components/schemas/audit.Envelope"
+              },
               "data": {
                 "$ref": "#/components/schemas/audit.Envelope"
               },
@@ -31,6 +34,9 @@ openrpc_source_interfaces.json
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/dds.rpc.UnknownOperation"
+              },
+              "rejected": {
                 "$ref": "#/components/schemas/dds.rpc.UnknownOperation"
               },
               "tag": {
