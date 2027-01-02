@@ -59,7 +59,7 @@ export class {{ ident }}Server implements JsonRpcService {
 {% if method.kind == "rpc" %}
             case {{ method.rpc_name | tojson }}: {
 {% if method.params_fields | length > 0 %}
-                const $obj = $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]);
+                const $obj = $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]{% if method.nullable_wire_names | length > 0 %}, [{% for n in method.nullable_wire_names %}{{ n | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]{% endif %});
 {% else %}
                 $xidlAsParamsObject(_$params, []);
 {% endif %}
@@ -68,7 +68,7 @@ export class {{ ident }}Server implements JsonRpcService {
                 return {};
 {% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
                 const $result = await this.handler.{{ method.name }}({% for field in method.params_fields %}$obj[{{ field.wire_name | tojson }}] as {{ render_type(field.ty) }}{% if field.optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %});
-                return { [{{ method.response_single_wire_name | tojson }}]: $result };
+                return {% if method.response_single_optional %}$result === undefined ? {} : {% endif %}{ [{{ method.response_single_wire_name | tojson }}]: $result };
 {% else %}
                 return await this.handler.{{ method.name }}({% for field in method.params_fields %}$obj[{{ field.wire_name | tojson }}] as {{ render_type(field.ty) }}{% if field.optional %} | undefined{% endif %}{% if not loop.last %}, {% endif %}{% endfor %});
 {% endif %}
@@ -85,7 +85,7 @@ export class {{ ident }}Server implements JsonRpcService {
 {% for method in methods %}
 {% if method.kind == "server_stream" %}
             case {{ method.rpc_name | tojson }}: {
-                $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]);
+                $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]{% if method.nullable_wire_names | length > 0 %}, [{% for n in method.nullable_wire_names %}{{ n | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]{% endif %});
                 return;
             }
 {% endif %}
@@ -105,7 +105,7 @@ export class {{ ident }}Server implements JsonRpcService {
 {% if method.kind == "server_stream" %}
             case {{ method.rpc_name | tojson }}: {
 {% if method.params_fields | length > 0 %}
-                const $obj = $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]);
+                const $obj = $xidlAsParamsObject(_$params, [{% for req in method.required_wire_names %}{{ req | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]{% if method.nullable_wire_names | length > 0 %}, [{% for n in method.nullable_wire_names %}{{ n | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]{% endif %});
 {% else %}
                 $xidlAsParamsObject(_$params, []);
 {% endif %}
@@ -145,7 +145,7 @@ export class {{ ident }}Server implements JsonRpcService {
                     await $xidlFinishStreamWithError(_$stream, $err);
                     return;
                 }
-                const $payload: unknown = { [{{ method.response_single_wire_name | tojson }}]: $result };
+                const $payload: unknown = {% if method.response_single_optional %}$result === undefined ? {} : {% endif %}{ [{{ method.response_single_wire_name | tojson }}]: $result };
 {% else %}
                 let $result: {{ render_rpc_type(method.ret_ty) }};
                 try {

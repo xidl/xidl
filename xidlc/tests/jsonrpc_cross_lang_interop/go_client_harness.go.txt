@@ -1,0 +1,186 @@
+package interop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+func RunClientMatrix(httpURL, tcpEndpoint, ipcEndpoint string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	for _, endpoint := range []string{httpURL, tcpEndpoint, ipcEndpoint} {
+		c := NewInteropHubClient(endpoint, WithHeader("X-Interop-Client", "go"))
+		err := verifyUnaryMatrix(ctx, c)
+		_ = c.Close()
+		if err != nil {
+			return fmt.Errorf("unary matrix (%s): %w", endpoint, err)
+		}
+	}
+	for _, endpoint := range []string{tcpEndpoint, ipcEndpoint} {
+		c := NewInteropHubClient(endpoint)
+		err := verifyStreamingMatrix(ctx, c)
+		_ = c.Close()
+		if err != nil {
+			return fmt.Errorf("streaming matrix (%s): %w", endpoint, err)
+		}
+	}
+	return VerifyRawWireEnvelopes(ctx, httpURL, http.DefaultClient, func(dialCtx context.Context) (io.ReadWriteCloser, error) {
+		return DialEndpoint(dialCtx, tcpEndpoint)
+	})
+}
+
+func RunPipeClientMatrix(nodeBin, tsDir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	bridge, err := SpawnNodePipeBridge(nodeBin, "server_harness.ts", tsDir)
+	if err != nil {
+		return err
+	}
+	defer bridge.Close()
+
+	fakeHTTP := "http" + "://127.0.0.1/rpc"
+	hc := &http.Client{Transport: bridge}
+
+	httpClient := NewInteropHubClient(fakeHTTP, WithHTTPClient(hc), WithHeader("X-Interop-Client", "go"))
+	if err := verifyUnaryMatrix(ctx, httpClient); err != nil {
+		_ = httpClient.Close()
+		return fmt.Errorf("pipe http unary matrix: %w", err)
+	}
+	_ = httpClient.Close()
+
+	ndjsonClient := NewInteropHubClient("", WithDialer(bridge.DialConn))
+	if err := verifyUnaryMatrix(ctx, ndjsonClient); err != nil {
+		_ = ndjsonClient.Close()
+		return fmt.Errorf("pipe ndjson unary matrix: %w", err)
+	}
+	if err := verifyStreamingMatrix(ctx, ndjsonClient); err != nil {
+		_ = ndjsonClient.Close()
+		return fmt.Errorf("pipe ndjson streaming matrix: %w", err)
+	}
+	_ = ndjsonClient.Close()
+
+	return VerifyRawWireEnvelopes(ctx, fakeHTTP, hc, func(dialCtx context.Context) (io.ReadWriteCloser, error) {
+		return bridge.DialConn(dialCtx)
+	})
+}
+
+func verifyUnaryMatrix(ctx context.Context, client *InteropHubClient) error {
+	ver, err := client.GetAttributeSchemaVersion(ctx)
+	if err != nil || ver != 2027 {
+		return fmt.Errorf("schema_version=%d err=%v", ver, err)
+	}
+	if err := client.SetAttributeActiveProfile(ctx, "go-profile"); err != nil {
+		return fmt.Errorf("set active_profile: %w", err)
+	}
+	if prof, err := client.GetAttributeActiveProfile(ctx); err != nil || prof != "go-profile" {
+		return fmt.Errorf("get active_profile=%q err=%v", prof, err)
+	}
+	if err := client.SetAttributeStage(ctx, InteropPriorityHIGH); err != nil {
+		return fmt.Errorf("set stage: %w", err)
+	}
+	if st, err := client.GetAttributeStage(ctx); err != nil || st != InteropPriorityHIGH {
+		return fmt.Errorf("get stage=%q err=%v", st, err)
+	}
+
+	_, err = client.GetAttributeLockedToken(ctx)
+	var quotaErr *InteropQuotaExceeded
+	var rpcErr *Error
+	if !errors.As(err, &quotaErr) || quotaErr.Account != "locked" || quotaErr.Hint == nil || *quotaErr.Hint != "token vault sealed" {
+		return fmt.Errorf("expected locked QuotaExceeded, got %T %v", err, err)
+	}
+	if !errors.As(err, &rpcErr) || rpcErr.Code != ErrCodeServerError || rpcErr.Message != "QuotaExceeded" {
+		return fmt.Errorf("expected -32000 QuotaExceeded envelope, got %+v", rpcErr)
+	}
+
+	trace := "tr-101"
+	ev1 := NewInteropAuditEventCreated(InteropAuditCreated{ResourceId: "res-1", Priority: InteropPriorityMEDIUM})
+	ev2 := NewInteropAuditEventDeleted(InteropAuditDeleted{ResourceId: "res-2", Reason: "expired"})
+	if err := client.RecordAudit(ctx, "go-actor", ev1, &trace); err != nil {
+		return fmt.Errorf("record_audit 1: %w", err)
+	}
+	if err := client.RecordAudit(ctx, "go-actor", ev2, nil); err != nil {
+		return fmt.Errorf("record_audit 2: %w", err)
+	}
+	var audits []string
+	for attempt := 0; attempt < 20 && len(audits) < 2; attempt++ {
+		batch, drainErr := client.DrainAudits(ctx)
+		if drainErr != nil {
+			return fmt.Errorf("drain_audits: %w", drainErr)
+		}
+		audits = append(audits, batch...)
+		if len(audits) < 2 {
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	if len(audits) == 2 && audits[0] > audits[1] {
+		audits[0], audits[1] = audits[1], audits[0]
+	}
+	if len(audits) != 2 ||
+		audits[0] != "go-actor:created:res-1:MEDIUM:tr-101" ||
+		audits[1] != "go-actor:deleted:res-2:expired:none" {
+		return fmt.Errorf("unexpected audits=%v", audits)
+	}
+
+	unit := "ms"
+	s1 := InteropMetricSample{Key: "lat", Value: 15, Seq: 1, Ratio: 1.25, Ok: true, Unit: &unit}
+	s2 := InteropMetricSample{Key: "err", Value: 5, Seq: 2, Ratio: 0.25, Ok: false}
+	baseEnv := InteropEnvelope{
+		InteropBaseMeta: InteropBaseMeta{Id: "env-42", CreatedAt: 1700000000000},
+		Priority:        InteropPriorityHIGH,
+		Tags:            []string{"core"},
+		Samples:         []InteropMetricSample{s1, s2},
+		Counters:        map[string]int32{"init": 3},
+		Indexed:         map[string]InteropMetricSample{"primary": s1},
+	}
+	out1, err := client.InspectEnvelope(ctx, baseEnv, NewInteropScalarPayloadCount(9), nil)
+	if err != nil || out1.Id != "env-42" || out1.CreatedAt != 1700000000001 ||
+		out1.Counters["sample_total"] != 20 || len(out1.Tags) != 2 || out1.Tags[1] != "count=9" || out1.Note != nil {
+		return fmt.Errorf("inspect_envelope 1 mismatch: %+v err=%v", out1, err)
+	}
+	if out1.Samples[0].Key != "lat" || out1.Samples[0].Unit == nil || *out1.Samples[0].Unit != "ms" || out1.Samples[1].Unit != nil {
+		return fmt.Errorf("nested MetricSample @rename/@optional mismatch: %+v", out1.Samples)
+	}
+	override := "overridden"
+	out2, err := client.InspectEnvelope(ctx, baseEnv, NewInteropScalarPayloadFlag(true), &override)
+	if err != nil || out2.Note == nil || *out2.Note != "overridden" || out2.Tags[1] != "flag=true" {
+		return fmt.Errorf("inspect_envelope 2 mismatch: %+v err=%v", out2, err)
+	}
+
+	badEnv := baseEnv
+	badEnv.Id = ""
+	_, err = client.InspectEnvelope(ctx, badEnv, NewInteropScalarPayloadLabel("x"), nil)
+	var valErr *InteropValidationFault
+	if !errors.As(err, &valErr) || valErr.Field != "envelope.id" || valErr.Reason != "empty id" {
+		return fmt.Errorf("expected ValidationFault, got %v", err)
+	}
+
+	if resolved, err := client.ResolveAlias(ctx, "db"); err != nil || resolved != "resolved:db" {
+		return fmt.Errorf("resolve_alias=%q err=%v", resolved, err)
+	}
+	if hit, err := client.TryLookup(ctx, "hit"); err != nil || hit == nil || *hit != "found-value" {
+		return fmt.Errorf("try_lookup hit=%v err=%v", hit, err)
+	}
+	if miss, err := client.TryLookup(ctx, "miss"); err != nil || miss != nil {
+		return fmt.Errorf("try_lookup miss=%v err=%v", miss, err)
+	}
+	b1, err := client.MutateBudget(ctx, "acct-1", 50)
+	if err != nil || b1.Return != 25 || b1.Balance != 75 || b1.Receipt != "rcpt:acct-1" || b1.Memo == nil || *b1.Memo != "halfway" {
+		return fmt.Errorf("mutate_budget 50=%+v err=%v", b1, err)
+	}
+	b2, err := client.MutateBudget(ctx, "acct-1", 10)
+	if err != nil || b2.Balance != 35 || b2.Memo != nil {
+		return fmt.Errorf("mutate_budget 10=%+v err=%v", b2, err)
+	}
+	_, err = client.MutateBudget(ctx, "acct-1", 250)
+	quotaErr = nil
+	if !errors.As(err, &quotaErr) || quotaErr.Requested != 250 || quotaErr.Limit != 100 || quotaErr.Hint != nil {
+		return fmt.Errorf("expected QuotaExceeded without hint, got %+v err=%v", quotaErr, err)
+	}
+	return nil
+}

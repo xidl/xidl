@@ -75,7 +75,7 @@ export class {{ ident }}Client implements {{ ident }} {
             await this.transport.call<unknown>({{ method.rpc_name | tojson }}, $params, $options);
 {% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
             const $wire = await this.transport.call<{{ method.response_struct }}>({{ method.rpc_name | tojson }}, $params, $options);
-            return $xidlUnwrapSingleField<{{ render_rpc_type(method.ret_ty) }}>($wire, {{ method.response_single_wire_name | tojson }});
+            return $xidlUnwrapSingleField<{{ render_rpc_type(method.ret_ty) }}>($wire, {{ method.response_single_wire_name | tojson }}{% if method.response_single_optional %}, true{% endif %});
 {% else %}
             return await this.transport.call<{{ method.response_struct }}>({{ method.rpc_name | tojson }}, $params, $options);
 {% endif %}
@@ -185,7 +185,7 @@ export class {{ ident }}Client implements {{ ident }} {
 {% if method.response_kind == "empty" %}
             return;
 {% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
-            return $xidlUnwrapSingleField<{{ render_rpc_type(method.ret_ty) }}>($finalStep.value, {{ method.response_single_wire_name | tojson }});
+            return $xidlUnwrapSingleField<{{ render_rpc_type(method.ret_ty) }}>($finalStep.value, {{ method.response_single_wire_name | tojson }}{% if method.response_single_optional %}, true{% endif %});
 {% else %}
             return $finalStep.value as {{ method.response_struct }};
 {% endif %}

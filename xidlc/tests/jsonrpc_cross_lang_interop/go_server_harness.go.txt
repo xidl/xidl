@@ -1,0 +1,390 @@
+package interop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+)
+
+type Endpoints struct {
+	HTTP string `json:"http"`
+	TCP  string `json:"tcp"`
+	IPC  string `json:"ipc"`
+}
+
+type ReferenceHub struct {
+	mu            sync.Mutex
+	activeProfile string
+	stage         InteropPriority
+	audits        []string
+}
+
+func NewReferenceHub() *ReferenceHub {
+	return &ReferenceHub{
+		activeProfile: "default",
+		stage:         InteropPriorityLOW,
+	}
+}
+
+func (h *ReferenceHub) GetAttributeActiveProfile(_ context.Context) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.activeProfile, nil
+}
+
+func (h *ReferenceHub) SetAttributeActiveProfile(_ context.Context, val string) error {
+	h.mu.Lock()
+	h.activeProfile = val
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *ReferenceHub) GetAttributeSchemaVersion(_ context.Context) (int32, error) {
+	return 2027, nil
+}
+
+func (h *ReferenceHub) GetAttributeStage(_ context.Context) (InteropPriority, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.stage, nil
+}
+
+func (h *ReferenceHub) SetAttributeStage(_ context.Context, val InteropPriority) error {
+	h.mu.Lock()
+	h.stage = val
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *ReferenceHub) WatchAttributeStage(_ context.Context, stream *ServerStream[InteropPriority]) error {
+	for _, item := range []InteropPriority{InteropPriorityLOW, InteropPriorityMEDIUM, InteropPriorityHIGH} {
+		if err := stream.Send(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *ReferenceHub) GetAttributeLockedToken(_ context.Context) (string, error) {
+	hint := "token vault sealed"
+	return "", &InteropQuotaExceeded{Account: "locked", Requested: 1, Limit: 0, Hint: &hint}
+}
+
+func (h *ReferenceHub) WatchAttributeLockedToken(_ context.Context, _ *ServerStream[string]) error {
+	hint := "watch denied"
+	return &InteropQuotaExceeded{Account: "watch-locked", Requested: 1, Limit: 0, Hint: &hint}
+}
+
+func (h *ReferenceHub) RecordAudit(_ context.Context, actor string, event InteropAuditEvent, traceID *string) error {
+	trace := "none"
+	if traceID != nil {
+		trace = *traceID
+	}
+	var entry string
+	if created, ok := event.AsCreated(); ok {
+		entry = fmt.Sprintf("%s:created:%s:%s:%s", actor, created.ResourceId, created.Priority, trace)
+	} else if deleted, ok := event.AsDeleted(); ok {
+		entry = fmt.Sprintf("%s:deleted:%s:%s:%s", actor, deleted.ResourceId, deleted.Reason, trace)
+	} else {
+		entry = fmt.Sprintf("%s:unknown:%s", actor, trace)
+	}
+	h.mu.Lock()
+	h.audits = append(h.audits, entry)
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *ReferenceHub) DrainAudits(_ context.Context) ([]string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := append([]string{}, h.audits...)
+	h.audits = nil
+	return out, nil
+}
+
+func (h *ReferenceHub) InspectEnvelope(
+	_ context.Context,
+	env InteropEnvelope,
+	scalar InteropScalarPayload,
+	overrideNote *string,
+) (InteropEnvelope, error) {
+	if env.Id == "" {
+		return InteropEnvelope{}, &InteropValidationFault{Field: "envelope.id", Reason: "empty id"}
+	}
+	if env.Id == "PANIC_INTERNAL" {
+		return InteropEnvelope{}, errors.New("simulated unhandled failure")
+	}
+	var scalarSummary string
+	if c, ok := scalar.AsCount(); ok {
+		scalarSummary = fmt.Sprintf("count=%d", c)
+	} else if l, ok := scalar.AsLabel(); ok {
+		scalarSummary = fmt.Sprintf("label=%s", l)
+	} else if f, ok := scalar.AsFlag(); ok {
+		scalarSummary = fmt.Sprintf("flag=%t", f)
+	}
+	tags := append([]string{}, env.Tags...)
+	tags = append(tags, scalarSummary)
+	counters := make(map[string]int32, len(env.Counters)+1)
+	for k, v := range env.Counters {
+		counters[k] = v
+	}
+	var total int32
+	for _, s := range env.Samples {
+		total += s.Value
+	}
+	counters["sample_total"] = total
+	note := env.Note
+	if overrideNote != nil {
+		cp := *overrideNote
+		note = &cp
+	}
+	return InteropEnvelope{
+		InteropBaseMeta: InteropBaseMeta{
+			Id:        env.Id,
+			CreatedAt: env.CreatedAt + 1,
+		},
+		Priority: env.Priority,
+		Tags:     tags,
+		Samples:  env.Samples,
+		Counters: counters,
+		Indexed:  env.Indexed,
+		Note:     note,
+	}, nil
+}
+
+func (h *ReferenceHub) ResolveAlias(_ context.Context, alias string) (string, error) {
+	if alias == "" {
+		return "", &InteropValidationFault{Field: "alias", Reason: "blank alias"}
+	}
+	return "resolved:" + alias, nil
+}
+
+func (h *ReferenceHub) TryLookup(_ context.Context, key string) (*string, error) {
+	if key == "hit" {
+		val := "found-value"
+		return &val, nil
+	}
+	return nil, nil
+}
+
+func (h *ReferenceHub) MutateBudget(_ context.Context, account string, balance int32) (*InteropHubMutateBudgetResult, error) {
+	if account == "" {
+		return nil, &InteropValidationFault{Field: "account", Reason: "missing account"}
+	}
+	if balance < 0 {
+		hint := "overdraft"
+		return nil, &InteropQuotaExceeded{Account: account, Requested: -balance, Limit: 100, Hint: &hint}
+	}
+	if balance > 100 {
+		return nil, &InteropQuotaExceeded{Account: account, Requested: balance, Limit: 100}
+	}
+	var memo *string
+	if balance == 50 {
+		m := "halfway"
+		memo = &m
+	}
+	return &InteropHubMutateBudgetResult{
+		Return:  25,
+		Balance: balance + 25,
+		Receipt: "rcpt:" + account,
+		Memo:    memo,
+	}, nil
+}
+
+func (h *ReferenceHub) StreamSamples(
+	_ context.Context,
+	source string,
+	count int32,
+	filter *InteropPriority,
+	stream *ServerStream[InteropMetricSample],
+) error {
+	if count < 0 {
+		hint := "negative count"
+		return &InteropQuotaExceeded{Account: source, Requested: -count, Limit: 10, Hint: &hint}
+	}
+	var unit *string
+	if filter != nil {
+		u := string(*filter)
+		unit = &u
+	}
+	for i := int32(1); i <= count; i++ {
+		if count > 5 && i == 2 {
+			hint := "mid-stream quota"
+			return &InteropQuotaExceeded{Account: source, Requested: count, Limit: 5, Hint: &hint}
+		}
+		sample := InteropMetricSample{
+			Key:   fmt.Sprintf("%s-%d", source, i),
+			Value: i * 10,
+			Seq:   uint32(i),
+			Ratio: float64(i) * 0.5,
+			Ok:    i%2 == 1,
+			Unit:  unit,
+		}
+		if err := stream.Send(sample); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *ReferenceHub) StreamAlerts(_ context.Context, region string, stream *ServerStream[InteropHubStreamAlertsResult]) error {
+	items := []InteropHubStreamAlertsResult{
+		{Code: region + "-WARN", Severity: 1},
+		{Code: region + "-CRIT", Severity: 2},
+	}
+	for _, item := range items {
+		if err := stream.Send(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *ReferenceHub) IngestSamples(_ context.Context, stream *ClientStream[InteropHubIngestSamplesParams]) (int32, error) {
+	var sum int32
+	for {
+		item, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return sum, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if item.Sample.Value < 0 {
+			hint := "negative sample"
+			return 0, &InteropQuotaExceeded{Account: item.Sample.Key, Requested: -item.Sample.Value, Limit: 0, Hint: &hint}
+		}
+		weight := int32(1)
+		if item.Weight != nil {
+			weight = *item.Weight
+		}
+		sum += item.Sample.Value * weight
+	}
+}
+
+func (h *ReferenceHub) SummarizeTags(_ context.Context, stream *ClientStream[InteropHubSummarizeTagsParams]) (*InteropHubSummarizeTagsResult, error) {
+	var total int32
+	seen := make(map[string]struct{})
+	for {
+		item, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return &InteropHubSummarizeTagsResult{Return: total, DistinctCount: int32(len(seen))}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		total++
+		seen[item.Tag] = struct{}{}
+	}
+}
+
+func (h *ReferenceHub) FindFirstPositive(_ context.Context, stream *ClientStream[InteropHubFindFirstPositiveParams]) (*int32, error) {
+	var found *int32
+	for {
+		item, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return found, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if found == nil && item.Value > 0 {
+			v := item.Value
+			found = &v
+		}
+	}
+}
+
+func (h *ReferenceHub) Converse(_ context.Context, stream *BidiStream[InteropHubConverseParams, InteropHubConverseResult]) error {
+	var turn int32
+	for {
+		msg, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if msg.Text == "ABORT" {
+			hint := "bidi quota"
+			return &InteropQuotaExceeded{Account: msg.Sender, Requested: 999, Limit: 10, Hint: &hint}
+		}
+		turn++
+		if err := stream.Send(InteropHubConverseResult{Speaker: msg.Sender + "->" + msg.Text, Turn: turn}); err != nil {
+			return err
+		}
+	}
+}
+
+func (h *ReferenceHub) TransformTokens(_ context.Context, stream *BidiStream[InteropHubTransformTokensParams, string]) error {
+	for {
+		msg, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if msg.Token == "ERR" {
+			hint := "bad token"
+			return &InteropQuotaExceeded{Account: "tokens", Requested: 1, Limit: 0, Hint: &hint}
+		}
+		out := "[" + msg.Token + "]"
+		if msg.Upper != nil && *msg.Upper {
+			out = strings.ToUpper(msg.Token)
+		}
+		if err := stream.Send(out); err != nil {
+			return err
+		}
+	}
+}
+
+func RunServerDaemon(ipcSockPath string) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	svc := NewReferenceHub()
+	handler := NewInteropHubHandler(svc)
+
+	httpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer httpLn.Close()
+	httpSrv := &http.Server{Handler: handler}
+	go func() { _ = httpSrv.Serve(httpLn) }()
+	defer httpSrv.Close()
+
+	tcpLn, tcpEndpoint, err := ListenEndpoint("tcp://127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	go func() { _ = handler.ServeListener(ctx, tcpLn) }()
+
+	_ = os.Remove(ipcSockPath)
+	ipcLn, ipcEndpoint, err := ListenEndpoint("ipc://" + ipcSockPath)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(ipcSockPath)
+	go func() { _ = handler.ServeListener(ctx, ipcLn) }()
+
+	meta, err := json.Marshal(Endpoints{
+		HTTP: "http://" + httpLn.Addr().String() + "/rpc",
+		TCP:  tcpEndpoint,
+		IPC:  ipcEndpoint,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("READY %s\n", string(meta))
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return nil
+}

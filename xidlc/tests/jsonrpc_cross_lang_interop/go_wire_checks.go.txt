@@ -1,0 +1,188 @@
+package interop
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+)
+
+func VerifyRawWireEnvelopes(
+	ctx context.Context,
+	httpURL string,
+	httpClient *http.Client,
+	dialStream func(context.Context) (io.ReadWriteCloser, error),
+) error {
+	postRaw := func(body string) (int, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, httpURL, bytes.NewBufferString(body))
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		return resp.StatusCode, raw, err
+	}
+
+	assertErrCode := func(label, body string, wantCode ErrorCode) (*Error, error) {
+		status, raw, err := postRaw(body)
+		if err != nil {
+			return nil, err
+		}
+		if status != http.StatusOK {
+			return nil, fmt.Errorf("%s: expected HTTP 200, got %d (%s)", label, status, string(raw))
+		}
+		var resp Response
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return nil, fmt.Errorf("%s: unmarshal %s: %w", label, string(raw), err)
+		}
+		if resp.JSONRPC != "2.0" || resp.Error == nil || resp.Error.Code != wantCode {
+			return nil, fmt.Errorf("%s: expected code %d in %s", label, wantCode, string(raw))
+		}
+		return resp.Error, nil
+	}
+
+	// -32700 ParseError
+	if _, err := assertErrCode("parse-error", `{"jsonrpc":"2.0",`, ErrCodeParseError); err != nil {
+		return err
+	}
+	// -32600 InvalidRequest (empty batch & bad version)
+	if _, err := assertErrCode("empty-batch", `[]`, ErrCodeInvalidRequest); err != nil {
+		return err
+	}
+	if _, err := assertErrCode("bad-version", `{"jsonrpc":"1.0","id":1,"method":"interop.Hub.drain_audits"}`, ErrCodeInvalidRequest); err != nil {
+		return err
+	}
+	// -32601 MethodNotFound
+	if _, err := assertErrCode("method-not-found", `{"jsonrpc":"2.0","id":2,"method":"interop.Hub.nonexistent"}`, ErrCodeMethodNotFound); err != nil {
+		return err
+	}
+	// -32602 InvalidParams (missing required param AND explicit null required param!)
+	if _, err := assertErrCode("missing-param", `{"jsonrpc":"2.0","id":3,"method":"interop.Hub.resolve_alias","params":{}}`, ErrCodeInvalidParams); err != nil {
+		return err
+	}
+	if _, err := assertErrCode("null-required-param", `{"jsonrpc":"2.0","id":4,"method":"interop.Hub.resolve_alias","params":{"alias":null}}`, ErrCodeInvalidParams); err != nil {
+		return err
+	}
+	// -32603 InternalError
+	internalBody := `{"jsonrpc":"2.0","id":5,"method":"interop.Hub.inspect_envelope","params":{"envelope":{"id":"PANIC_INTERNAL","created_at":1,"priority":"LOW","tags":[],"samples":[],"counters":{},"indexed":{}},"scalar":{"tag":"1","data":1}}}`
+	if _, err := assertErrCode("internal-error", internalBody, ErrCodeInternalError); err != nil {
+		return err
+	}
+	// -32000 Custom exception exact wire envelope shape: message == ShortName, data == direct fields object
+	excErr, err := assertErrCode("custom-exc", `{"jsonrpc":"2.0","id":6,"method":"interop.Hub.get_attribute_locked_token","params":{}}`, ErrCodeServerError)
+	if err != nil {
+		return err
+	}
+	if excErr.Message != "QuotaExceeded" {
+		return fmt.Errorf("expected error.message=QuotaExceeded, got %q", excErr.Message)
+	}
+	var excData map[string]any
+	if err := json.Unmarshal(excErr.Data, &excData); err != nil || excData["account"] != "locked" || excData["hint"] != "token vault sealed" {
+		return fmt.Errorf("unexpected exception error.data: %s", string(excErr.Data))
+	}
+
+	// -32600 InvalidRequest when invoking a streaming method over unary HTTP POST
+	if _, err := assertErrCode("stream-over-http", `{"jsonrpc":"2.0","id":7,"method":"interop.Hub.stream_samples","params":{"source":"s","count":1}}`, ErrCodeInvalidRequest); err != nil {
+		return err
+	}
+	// Explicit JSON null on @optional in string param normalizes to absent (omitted note)
+	status, raw, err := postRaw(`{"jsonrpc":"2.0","id":8,"method":"interop.Hub.inspect_envelope","params":{"envelope":{"id":"opt-null","created_at":1,"priority":"LOW","tags":[],"samples":[],"counters":{},"indexed":{}},"scalar":{"tag":"1","data":1},"override_note":null}}`)
+	if err != nil || status != http.StatusOK {
+		return fmt.Errorf("optional-null HTTP failed: status=%d err=%v", status, err)
+	}
+	var optResp struct {
+		Result struct {
+			Return map[string]any `json:"return"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &optResp); err != nil {
+		return err
+	}
+	if _, hasNote := optResp.Result.Return["note"]; hasNote {
+		return fmt.Errorf("expected null @optional param to normalize to omitted note, got %s", string(raw))
+	}
+	// HTTP GET returns 405 Method Not Allowed
+	getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, httpURL, nil)
+	if err != nil {
+		return err
+	}
+	getResp, err := httpClient.Do(getReq)
+	if err != nil {
+		return err
+	}
+	_ = getResp.Body.Close()
+	if getResp.StatusCode != http.StatusMethodNotAllowed {
+		return fmt.Errorf("expected HTTP 405 on GET, got %d", getResp.StatusCode)
+	}
+
+	// @oneway notification over HTTP returns 204 No Content with empty body
+	status, raw, err = postRaw(`{"jsonrpc":"2.0","method":"interop.Hub.record_audit","params":{"actor":"wire","event":{"kind":"2","resource_id":"r9","reason":"wire-check"}}}`)
+	if err != nil || status != http.StatusNoContent || len(bytes.TrimSpace(raw)) != 0 {
+		return fmt.Errorf("expected 204 empty notification response, got status=%d body=%q err=%v", status, string(raw), err)
+	}
+
+	// Batch [notification, call] returns array of length 1
+	status, raw, err = postRaw(`[{"jsonrpc":"2.0","method":"interop.Hub.record_audit","params":{"actor":"batch","event":{"kind":"2","resource_id":"r10","reason":"batch"}}},{"jsonrpc":"2.0","id":"b-1","method":"interop.Hub.drain_audits","params":{}}]`)
+	if err != nil || status != http.StatusOK {
+		return fmt.Errorf("batch HTTP failed: status=%d err=%v", status, err)
+	}
+	var batch []Response
+	if err := json.Unmarshal(raw, &batch); err != nil || len(batch) != 1 || string(batch[0].ID) != `"b-1"` {
+		return fmt.Errorf("unexpected batch response: %s err=%v", string(raw), err)
+	}
+
+	// Raw NDJSON single-return @bidi_stream framing + stream error frame parity
+	conn, err := dialStream(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+	if _, err := conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"interop.Hub.transform_tokens","params":null}` + "\n")); err != nil {
+		return err
+	}
+	ackLine, err := reader.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	var ack map[string]any
+	if err := json.Unmarshal(ackLine, &ack); err != nil || ack["jsonrpc"] != "2.0" || ack["id"] != float64(1) || ack["result"] != nil {
+		return fmt.Errorf("unexpected stream handshake ack: %s", string(ackLine))
+	}
+	if _, err := conn.Write([]byte(`{"token":"wire","upper":true}` + "\n")); err != nil {
+		return err
+	}
+	itemLine, err := reader.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	var itemFrame map[string]any
+	if err := json.Unmarshal(itemLine, &itemFrame); err != nil || itemFrame["return"] != "WIRE" || len(itemFrame) != 1 {
+		return fmt.Errorf("expected single-return bidi frame {\"return\":\"WIRE\"}, got %s", string(itemLine))
+	}
+	if _, err := conn.Write([]byte(`{"token":"ERR"}` + "\n")); err != nil {
+		return err
+	}
+	errLine, err := reader.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	var errFrame Response
+	if err := json.Unmarshal(errLine, &errFrame); err != nil ||
+		errFrame.JSONRPC != "2.0" ||
+		string(bytes.TrimSpace(errFrame.ID)) != "null" ||
+		errFrame.Error == nil ||
+		errFrame.Error.Code != ErrCodeServerError ||
+		errFrame.Error.Message != "QuotaExceeded" {
+		return fmt.Errorf("unexpected stream error frame: %s", string(errLine))
+	}
+	return nil
+}

@@ -252,16 +252,25 @@ export function $xidlUnwrapResponse<TResult>(raw: unknown): TResult {
     return (validated as JsonRpcSuccessResponse<TResult>).result;
 }
 
-export function $xidlUnwrapSingleField<T>(wire: unknown, field: string): T {
-    if (
-        typeof wire !== "object" ||
-        wire === null ||
-        Array.isArray(wire) ||
-        !$xidlHasOwn(wire, field)
-    ) {
+export function $xidlUnwrapSingleField<T>(
+    wire: unknown,
+    field: string,
+    optional = false,
+): T {
+    if (typeof wire !== "object" || wire === null || Array.isArray(wire)) {
         throw JsonRpcError.invalidRequest("invalid JSON-RPC result object");
     }
-    return (wire as Record<string, unknown>)[field] as T;
+    if (!$xidlHasOwn(wire, field)) {
+        if (optional) {
+            return undefined as T;
+        }
+        throw JsonRpcError.invalidRequest("invalid JSON-RPC result object");
+    }
+    const value = (wire as Record<string, unknown>)[field];
+    if (optional && value === null) {
+        return undefined as T;
+    }
+    return value as T;
 }
 
 export async function $xidlPerformStreamHandshake(
@@ -482,14 +491,33 @@ export function createNdjsonDuplexStream(endpoint: NdjsonEndpoint): JsonRpcDuple
             }
             return;
         }
-        const nodeWritable = endpoint.writable as NdjsonWritableLike;
+        const nodeWritable = endpoint.writable as NdjsonWritableLike & {
+            destroyed?: boolean;
+            writableEnded?: boolean;
+            once?: (event: string, listener: () => void) => unknown;
+            off?: (event: string, listener: () => void) => unknown;
+        };
+        if (nodeWritable.destroyed || nodeWritable.writableEnded) {
+            return;
+        }
         if (typeof nodeWritable.end === "function") {
             await new Promise<void>((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (!done) {
+                        done = true;
+                        nodeWritable.off?.("error", finish);
+                        nodeWritable.off?.("close", finish);
+                        resolve();
+                    }
+                };
+                nodeWritable.once?.("error", finish);
+                nodeWritable.once?.("close", finish);
                 if (nodeWritable.end!.length > 0) {
-                    nodeWritable.end!(() => resolve());
+                    nodeWritable.end!(finish);
                 } else {
                     nodeWritable.end!();
-                    resolve();
+                    finish();
                 }
             });
         }
@@ -508,10 +536,15 @@ export function createNdjsonDuplexStream(endpoint: NdjsonEndpoint): JsonRpcDuple
             }
             return;
         }
-        await closeWrite().catch(() => {});
-        if (!isWritableStream(endpoint.writable)) {
-            endpoint.writable.destroy?.();
+        if (
+            !isWritableStream(endpoint.writable) &&
+            typeof endpoint.writable.destroy === "function"
+        ) {
+            writeClosed = true;
+            endpoint.writable.destroy();
+            return;
         }
+        await closeWrite().catch(() => {});
     };
 
     return {
