@@ -17,9 +17,11 @@ This page summarizes the targets currently supported built-in by `xidlc` and the
 | `rust-jsonrpc` | `rust_jsonrpc`, `rs_jsonrpc`, `rs-jsonrpc` | Rust JSON-RPC bindings | `xidl-jsonrpc` |
 | `rust-axum` | `rust_axum`, `axum`, `rs_axum`, `rs-axum` | Rust HTTP / Stream bindings | `xidl-rust-axum` |
 | `typescript` | `ts` | TypeScript declarations and Schemas | Frontend or toolchains |
+| `typescript-jsonrpc` | `typescript_jsonrpc`, `ts-jsonrpc`, `ts_jsonrpc` | TypeScript JSON-RPC 2.0 client/server bindings | Fetch, WebSocket, or NDJSON runtimes |
 | `typescript-rest` | `typescript_rest`, `ts-rest`, `ts_rest` | TypeScript REST client/server bindings | `xidl-typescript-server` |
 | `go` | `golang` | Go types or auxiliary code | Go projects |
 | `go-rest` | `go_rest` | Go HTTP bindings | Go HTTP services |
+| `go-jsonrpc` | `go_jsonrpc`, `golang-jsonrpc`, `golang_jsonrpc` | Go JSON-RPC 2.0 client/server bindings | Go stdlib HTTP or NDJSON services |
 | `openapi` | None | `openapi_{filename}.json` | Documentation and downstream consumption |
 | `openrpc` | `open-rpc` | `openrpc_<stem>.json` | JSON-RPC documentation |
 | `mcp` | None | `mcp_<stem>.json` | MCP Tool Schema (`2025-03-26`) for AI agents |
@@ -30,18 +32,25 @@ Some generators support distinguishing between client and server artifacts, such
 
 - `rust-axum`
 - `rust-jsonrpc`
+- `typescript-jsonrpc`
 - `typescript-rest`
+- `go-jsonrpc`
 
 If a target does not support this distinction, these parameters may be ignored or have no significant effect.
 
+`typescript-jsonrpc` and `go-jsonrpc` generate both client and server output by
+default. Pass `--client` or `--server` to restrict generation to one side.
+
 `typescript-rest` defaults to client-only generation. Use `--server` for
 server-only output, or `--client --server` to generate both sides.
+
+`go-jsonrpc` also accepts `--mock` to enable mock generation.
 
 ## When to Choose Which Target
 
 - **Only data structures**: Choose `rust`, `typescript`, or `go`.
 - **HTTP service capabilities**: Choose `rust-axum`, `go-rest`, or `typescript-rest`.
-- **JSON-RPC**: Choose `rust-jsonrpc`.
+- **JSON-RPC**: Choose `rust-jsonrpc`, `typescript-jsonrpc`, or `go-jsonrpc`.
 - **Publishing HTTP contracts externally**: Choose `openapi`.
 - **Publishing JSON-RPC contracts externally**: Choose `openrpc`.
 - **Exposing tools to AI agents / MCP clients**: Choose `mcp`.

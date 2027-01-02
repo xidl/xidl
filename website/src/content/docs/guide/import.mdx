@@ -116,9 +116,10 @@ unversioned unit is an error.
 Every target reaches an imported unit the way its language does:
 
 - `rust`, `rust-axum`, and `rust-jsonrpc` emit `use crate::<unit>;`.
-- `typescript` and `typescript-rest` re-export the unit under its prefix.
-- `go` and `go-rest` mirror the unit paths: a unit at `pkg/timestamp.idl`
-  becomes `pkg/timestamp.go` with package name `pkg`, and a file that
-  references it imports that package and qualifies the reference.
+- `typescript`, `typescript-jsonrpc`, and `typescript-rest` re-export the unit
+  under its prefix.
+- `go`, `go-jsonrpc`, and `go-rest` mirror the unit paths: a unit at
+  `pkg/timestamp.idl` becomes `pkg/timestamp.go` with package name `pkg`, and
+  a file that references it imports that package and qualifies the reference.
 - `openapi` and `openrpc` emit a `$ref` to the document the unit is generated
   as, such as `openapi_timestamp.v1.json#/components/schemas/v1.Instant`.

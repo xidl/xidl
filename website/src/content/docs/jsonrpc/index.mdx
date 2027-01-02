@@ -16,6 +16,8 @@ XIDL's JSON-RPC family covers:
 The most common output targets are:
 
 - `rust-jsonrpc`
+- `typescript-jsonrpc`
+- `go-jsonrpc`
 - `openrpc`
 
 ## Basic Mapping
@@ -71,6 +73,14 @@ This naturally forms:
 - Client wrapper
 - Parameter structures for each method
 
+`typescript-jsonrpc` generates a self-contained, zero-dependency strict
+TypeScript module with client and server bindings plus Fetch, NDJSON, and
+WebSocket transports. See [TypeScript JSON-RPC Target](./typescript-jsonrpc/).
+
+`go-jsonrpc` generates Go client and server bindings with HTTP and NDJSON
+transports using only the standard library. See
+[Go JSON-RPC Target](./go-jsonrpc/).
+
 `openrpc` currently typically generates:
 
 - `openrpc_<stem>.json`
@@ -107,12 +117,16 @@ Therefore, you should understand JSON-RPC security as a "runtime and deployment 
 ## Recommended Workflow
 
 1. Define interfaces and data types with IDL.
-2. Generate runnable bindings with `rust-jsonrpc`.
+2. Generate runnable bindings with `rust-jsonrpc`, `typescript-jsonrpc`, or
+   `go-jsonrpc`.
 3. Generate Schema with `openrpc`.
 4. Consult the RFC for precise behavior when needed.
 
 ## Further Reading
 
+- [Rust JSON-RPC Target](./rust-jsonrpc/)
+- [TypeScript JSON-RPC Target](./typescript-jsonrpc/)
+- [Go JSON-RPC Target](./go-jsonrpc/)
 - [Target Generators](../docs/targets/)
 - [JSON-RPC RFC](../rfc/jsonrpc/)
 - [JSON-RPC Stream RFC](../rfc/jsonrpc-stream/)
