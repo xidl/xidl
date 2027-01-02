@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.120.0](https://github.com/xidl/xidl/compare/v0.119.3...v0.120.0) (2027-01-02)
+
+
+### Features
+
+* **xidlc:** add Go JSON-RPC 2.0 code generator and stdlib transports ([dc67bbf](https://github.com/xidl/xidl/commit/dc67bbf833436c86465d46e5c61b85c641ab9db9))
+* **xidlc:** add live TypeScript-Go JSON-RPC 2.0 cross-language interop suite and wire fixes ([c5607af](https://github.com/xidl/xidl/commit/c5607afdaa665a41fd19da8e2c4ae9956dbbe918))
+* **xidlc:** add TypeScript JSON-RPC 2.0 code generator and transports ([2fd0975](https://github.com/xidl/xidl/commit/2fd09754773adb434681908f578c758ec7c487fc))
+
+
+### Bug Fixes
+
+* **jsonrpc:** harden framing, protocol validation, stream backpressure, and openrpc 1.3 output ([31c2083](https://github.com/xidl/xidl/commit/31c2083fd720a59c184d7903380e51f8bdd3cb3d))
+* tolerate missing clippy and preserve openrpc union cases ([d995453](https://github.com/xidl/xidl/commit/d9954531f72ad2df66c688ee63d8695307b11d0f))
+* **xidlc:** align rust-jsonrpc merged modules, type scopes, and wire parity ([c49cf87](https://github.com/xidl/xidl/commit/c49cf879684bb78b751f2b2bf903219535e0f5ba))
+* **xidlc:** keep Node half-open sockets open on readable EOF ([a1d3581](https://github.com/xidl/xidl/commit/a1d358155cb8f5fe68eafd009e8dbf434d121ce2))
+
 ## [0.119.3](https://github.com/xidl/xidl/compare/v0.119.2...v0.119.3) (2027-01-01)
 
 

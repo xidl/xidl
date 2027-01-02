@@ -22,5 +22,5 @@
   },
   "type": "module",
   "types": "dist/index.d.ts",
-  "version": "0.119.3"
+  "version": "0.120.0"
 }

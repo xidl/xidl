@@ -20,7 +20,7 @@
   "main": "dist/index.js",
   "name": "xidl-typescript-server",
   "peerDependencies": {
-    "xidl-typescript-codec": "^0.119.3",
+    "xidl-typescript-codec": "^0.120.0",
     "zod": "^4.4.3"
   },
   "publishConfig": {
@@ -35,5 +35,5 @@
   },
   "type": "module",
   "types": "dist/index.d.ts",
-  "version": "0.119.3"
+  "version": "0.120.0"
 }
