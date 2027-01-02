@@ -1,0 +1,373 @@
+package rpcbench
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+type testEngine struct {
+	mu          sync.Mutex
+	status      string
+	notes       []string
+	notifyCh    chan string
+	cancelledCh chan struct{}
+}
+
+func newTestEngine() *testEngine {
+	return &testEngine{
+		status:      "booting",
+		notifyCh:    make(chan string, 16),
+		cancelledCh: make(chan struct{}, 4),
+	}
+}
+
+func (e *testEngine) GetAttributeStatus(_ context.Context) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.status, nil
+}
+
+func (e *testEngine) SetAttributeStatus(_ context.Context, val string) error {
+	e.mu.Lock()
+	e.status = val
+	e.mu.Unlock()
+	return nil
+}
+
+func (e *testEngine) WatchAttributeStatus(_ context.Context, stream *ServerStream[string]) error {
+	for _, s := range []string{"ready", "active"} {
+		if err := stream.Send(s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *testEngine) RecordNote(_ context.Context, note string) error {
+	e.mu.Lock()
+	e.notes = append(e.notes, note)
+	e.mu.Unlock()
+	e.notifyCh <- note
+	return nil
+}
+
+func (e *testEngine) Compute(_ context.Context, input CalcInput) (*BenchEngineComputeResult, error) {
+	if input.A < 0 {
+		return nil, &MathFailure{Reason: "negative input", Offending: input.A}
+	}
+	var res int32
+	switch input.Kind {
+	case OpKindADD:
+		res = input.A + input.B
+	case OpKindSUB:
+		res = input.A - input.B
+	default:
+		return nil, NewInvalidParamsError("unknown op kind")
+	}
+	summary := "ok"
+	if input.Tag != nil {
+		summary = *input.Tag
+	}
+	return &BenchEngineComputeResult{Return: res, Summary: summary}, nil
+}
+
+func (e *testEngine) EchoUnion(_ context.Context, value Payload) (Payload, error) {
+	return value, nil
+}
+
+func (e *testEngine) Ticker(ctx context.Context, count int32, stream *ServerStream[int32]) error {
+	if count < 0 {
+		return &MathFailure{Reason: "negative count", Offending: count}
+	}
+	if count == 999 {
+		_ = stream.Send(1)
+		<-ctx.Done()
+		e.cancelledCh <- struct{}{}
+		return ctx.Err()
+	}
+	for i := int32(1); i <= count; i++ {
+		if err := stream.Send(i * 10); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *testEngine) Accumulate(_ context.Context, stream *ClientStream[BenchEngineAccumulateParams]) (int32, error) {
+	var sum int32
+	for {
+		item, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return sum, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if item.Delta < 0 {
+			return 0, &MathFailure{Reason: "negative delta", Offending: item.Delta}
+		}
+		sum += item.Delta
+	}
+}
+
+func (e *testEngine) Chat(_ context.Context, stream *BidiStream[BenchEngineChatParams, BenchEngineChatResult]) error {
+	for {
+		msg, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := stream.Send(BenchEngineChatResult{Reply: msg.Author + ": " + msg.Message}); err != nil {
+			return err
+		}
+	}
+}
+
+func TestHandleJSONWireErrorsAndBatch(t *testing.T) {
+	svc := newTestEngine()
+	handler := NewBenchEngineHandler(svc)
+	ctx := context.Background()
+
+	rawResp, err := handler.HandleJSON(ctx, []byte("{bad json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp Response
+	if err := json.Unmarshal(rawResp, &resp); err != nil || resp.Error == nil || resp.Error.Code != ErrCodeParseError {
+		t.Fatalf("expected -32700, got %+v err=%v", resp.Error, err)
+	}
+
+	rawResp, _ = handler.HandleJSON(ctx, []byte("[]"))
+	resp = Response{}
+	_ = json.Unmarshal(rawResp, &resp)
+	if resp.Error == nil || resp.Error.Code != ErrCodeInvalidRequest {
+		t.Fatalf("expected -32600, got %+v", resp.Error)
+	}
+
+	rawResp, _ = handler.HandleJSON(ctx, []byte(`{"jsonrpc":"2.0","id":7,"method":"bench.Engine.nope"}`))
+	resp = Response{}
+	_ = json.Unmarshal(rawResp, &resp)
+	if resp.Error == nil || resp.Error.Code != ErrCodeMethodNotFound {
+		t.Fatalf("expected -32601, got %+v", resp.Error)
+	}
+
+	rawResp, _ = handler.HandleJSON(ctx, []byte(`{"jsonrpc":"2.0","id":8,"method":"bench.Engine.compute","params":{}}`))
+	resp = Response{}
+	_ = json.Unmarshal(rawResp, &resp)
+	if resp.Error == nil || resp.Error.Code != ErrCodeInvalidParams {
+		t.Fatalf("expected -32602, got %+v", resp.Error)
+	}
+
+	rawResp, err = handler.HandleJSON(ctx, []byte(`{"jsonrpc":"2.0","method":"bench.Engine.record_note","params":{"note":"hello"}}`))
+	if err != nil || len(rawResp) != 0 || <-svc.notifyCh != "hello" {
+		t.Fatalf("notification failed: out=%q err=%v", rawResp, err)
+	}
+
+	batchReq := `[{"jsonrpc":"2.0","method":"bench.Engine.record_note","params":{"note":"b"}},{"jsonrpc":"2.0","id":"1","method":"bench.Engine.get_attribute_status","params":{}}]`
+	rawResp, err = handler.HandleJSON(ctx, []byte(batchReq))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batchOut []Response
+	if err := json.Unmarshal(rawResp, &batchOut); err != nil || len(batchOut) != 1 {
+		t.Fatalf("expected 1 batch response, got %d err=%v", len(batchOut), err)
+	}
+	_ = <-svc.notifyCh
+}
+
+func TestHTTPClientServerRoundtrip(t *testing.T) {
+	svc := newTestEngine()
+	ts := httptest.NewServer(NewBenchEngineHandler(svc))
+	defer ts.Close()
+
+	client := NewBenchEngineClient(ts.URL, WithHeader("X-Test", "1"))
+	defer client.Close()
+	ctx := context.Background()
+
+	if err := client.SetAttributeStatus(ctx, "online"); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := client.GetAttributeStatus(ctx); err != nil || status != "online" {
+		t.Fatalf("status=%q err=%v", status, err)
+	}
+
+	tag := "tagged"
+	out, err := client.Compute(ctx, CalcInput{A: 12, B: 5, Kind: OpKindSUB, Tag: &tag})
+	if err != nil || out.Return != 7 || out.Summary != "tagged" {
+		t.Fatalf("compute=%+v err=%v", out, err)
+	}
+
+	echoed, err := client.EchoUnion(ctx, NewPayloadText("hello-union"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if txt, ok := echoed.AsText(); !ok || txt != "hello-union" {
+		t.Fatalf("union=%v ok=%v", txt, ok)
+	}
+
+	_, err = client.Compute(ctx, CalcInput{A: -9, B: 1, Kind: OpKindADD})
+	var mathErr *MathFailure
+	var rpcErr *Error
+	if !errors.As(err, &mathErr) || mathErr.Offending != -9 || !errors.As(err, &rpcErr) || rpcErr.Code != ErrCodeServerError || rpcErr.Message != "MathFailure" {
+		t.Fatalf("expected MathFailure and *Error, got %T: %v", err, err)
+	}
+	var rawData map[string]any
+	if err := json.Unmarshal(rpcErr.Data, &rawData); err != nil || rawData["reason"] != "negative input" {
+		t.Fatalf("expected direct JSON object in error.data for cross-language parity, got %s", string(rpcErr.Data))
+	}
+
+	if err := client.RecordNote(ctx, "from-http"); err != nil || <-svc.notifyCh != "from-http" {
+		t.Fatalf("http notify err=%v", err)
+	}
+}
+
+func TestNDJSONTransportsAndStreams(t *testing.T) {
+	for _, mode := range []string{"tcp", "ipc", "pipe"} {
+		t.Run(mode, func(t *testing.T) {
+			svc := newTestEngine()
+			dispatcher := NewBenchEngineDispatcher(svc)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			var client *BenchEngineClient
+			if mode == "pipe" {
+				client = NewBenchEngineClient("", WithDialer(func(dialCtx context.Context) (net.Conn, error) {
+					cConn, sConn := NewDuplexPipe()
+					go func() { _ = dispatcher.ServeConn(dialCtx, sConn) }()
+					return cConn, nil
+				}))
+			} else {
+				rawEndpoint := "tcp://127.0.0.1:0"
+				if mode == "ipc" {
+					sockDir, mkErr := os.MkdirTemp("/tmp", "xrpc-")
+					if mkErr != nil {
+						t.Fatal(mkErr)
+					}
+					defer os.RemoveAll(sockDir)
+					rawEndpoint = "ipc://" + filepath.Join(sockDir, "s.sock")
+				}
+				ln, endpoint, listenErr := ListenEndpoint(rawEndpoint)
+				if listenErr != nil {
+					t.Fatal(listenErr)
+				}
+				go func() { _ = dispatcher.ServeListener(ctx, ln) }()
+				client = NewBenchEngineClient(endpoint)
+			}
+			defer client.Close()
+
+			var wg sync.WaitGroup
+			for i := 0; i < 8; i++ {
+				wg.Add(1)
+				go func(v int32) {
+					defer wg.Done()
+					res, callErr := client.Compute(ctx, CalcInput{A: v, B: 10, Kind: OpKindADD})
+					if callErr != nil || res.Return != v+10 {
+						t.Errorf("compute(%d): res=%+v err=%v", v, res, callErr)
+					}
+				}(int32(i))
+			}
+			wg.Wait()
+
+			if err := client.RecordNote(ctx, "ndjson-note"); err != nil || <-svc.notifyCh != "ndjson-note" {
+				t.Fatalf("notify err=%v", err)
+			}
+
+			ticker, err := client.Ticker(ctx, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ticks []int32
+			for {
+				v, recvErr := ticker.Recv()
+				if errors.Is(recvErr, io.EOF) {
+					break
+				}
+				if recvErr != nil {
+					t.Fatal(recvErr)
+				}
+				ticks = append(ticks, v)
+			}
+			_ = ticker.Close()
+			if len(ticks) != 3 || ticks[0] != 10 || ticks[2] != 30 {
+				t.Fatalf("ticks=%v", ticks)
+			}
+
+			failTicker, err := client.Ticker(ctx, -5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, streamErr := failTicker.Recv()
+			var mathErr *MathFailure
+			if !errors.As(streamErr, &mathErr) || mathErr.Offending != -5 {
+				t.Fatalf("expected MathFailure, got %v", streamErr)
+			}
+
+			cancelTicker, err := client.Ticker(ctx, 999)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first, err := cancelTicker.Recv(); err != nil || first != 1 {
+				t.Fatalf("first=%d err=%v", first, err)
+			}
+			_ = cancelTicker.Close()
+			select {
+			case <-svc.cancelledCh:
+			case <-time.After(3 * time.Second):
+				t.Fatal("server stream context was not cancelled on client Close()")
+			}
+
+			watch, err := client.WatchAttributeStatus(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s1, _ := watch.Recv()
+			s2, _ := watch.Recv()
+			_, eofErr := watch.Recv()
+			if s1 != "ready" || s2 != "active" || !errors.Is(eofErr, io.EOF) {
+				t.Fatalf("watch=%q,%q err=%v", s1, s2, eofErr)
+			}
+
+			acc, err := client.Accumulate(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range []int32{10, 15, 17} {
+				if err := acc.Send(BenchEngineAccumulateParams{Delta: d}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if total, err := acc.CloseAndRecv(); err != nil || total != 42 {
+				t.Fatalf("accumulate=%d err=%v", total, err)
+			}
+
+			chat, err := client.Chat(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range []string{"hi", "bye"} {
+				if err := chat.Send(BenchEngineChatParams{Author: "go", Message: m}); err != nil {
+					t.Fatal(err)
+				}
+				if reply, err := chat.Recv(); err != nil || reply.Reply != "go: "+m {
+					t.Fatalf("bidi=%+v err=%v", reply, err)
+				}
+			}
+			_ = chat.CloseSend()
+			if _, err := chat.Recv(); !errors.Is(err, io.EOF) {
+				t.Fatalf("expected bidi EOF, got %v", err)
+			}
+			_ = chat.Close()
+		})
+	}
+}

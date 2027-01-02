@@ -12,14 +12,16 @@ pub(crate) const OPENAPI_VERSION_OPTION: &str = "openapi_version";
 
 /// Canonical generator languages that accept `--client`, `--server`, and
 /// `--mock` switches.
-pub(crate) const CLIENT_SERVER_LANGS: [&str; 7] = [
+pub(crate) const CLIENT_SERVER_LANGS: [&str; 9] = [
     "rust",
     "rust-jsonrpc",
     "rust-axum",
     "typescript",
+    "typescript-jsonrpc",
     "typescript-rest",
     "go",
     "go-rest",
+    "go-jsonrpc",
 ];
 
 /// The generation request assembled by [`Builder`](crate::Builder) and executed
@@ -49,9 +51,13 @@ impl GenerateSpec {
             "rust_jsonrpc" | "rust-jsonrpc" | "rs_jsonrpc" | "rs-jsonrpc" => "rust-jsonrpc",
             "axum" | "rust_axum" | "rust-axum" | "rs_axum" | "rs-axum" => "rust-axum",
             "ts" | "typescript" => "typescript",
+            "ts_jsonrpc" | "ts-jsonrpc" | "typescript_jsonrpc" | "typescript-jsonrpc" => {
+                "typescript-jsonrpc"
+            }
             "ts_rest" | "ts-rest" | "typescript_rest" | "typescript-rest" => "typescript-rest",
             "go" | "golang" => "go",
             "go_rest" | "go-rest" => "go-rest",
+            "go_jsonrpc" | "go-jsonrpc" | "golang_jsonrpc" | "golang-jsonrpc" => "go-jsonrpc",
             "openapi" => "openapi",
             "openrpc" | "open-rpc" => "openrpc",
             "mcp" => "mcp",

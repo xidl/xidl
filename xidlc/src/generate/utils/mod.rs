@@ -19,6 +19,7 @@ pub mod filter;
 pub mod scope;
 #[cfg(any(
     feature = "gen-go-rest",
+    feature = "gen-go-jsonrpc",
     feature = "gen-typescript-rest",
     feature = "gen-rust-jsonrpc"
 ))]
@@ -50,7 +51,7 @@ pub(crate) mod union_wire;
 pub use doc::doc_lines_from_annotations;
 #[cfg(feature = "gen-rust")]
 pub use filter::rust_format_filter;
-#[cfg(feature = "gen-go-rest")]
+#[cfg(any(feature = "gen-go-rest", feature = "gen-go-jsonrpc"))]
 pub(crate) use spec::strip_interface_operations;
 #[cfg(any(feature = "gen-typescript-rest", feature = "gen-rust-jsonrpc"))]
 pub(crate) use spec::strip_interfaces;

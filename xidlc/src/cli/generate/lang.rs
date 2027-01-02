@@ -1,6 +1,7 @@
+use super::SharedGenArgs;
 use crate::cli::Cli;
-use crate::driver::{ArgsGenerate, ManifestGenerate};
-use crate::error::{IdlcError, IdlcResult};
+use crate::driver::ArgsGenerate;
+use crate::error::IdlcResult;
 #[cfg(feature = "gen-openapi")]
 use crate::targets::OPENAPI_VERSION_PROPERTY;
 use crate::targets::Plugin;
@@ -8,39 +9,8 @@ use clap::{Args, CommandFactory, Subcommand};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-#[derive(Debug, Args)]
-pub(super) struct ArgsGen {
-    /// Output directory (or base directory override for `xidl.toml` relative `out_dir`s).
-    #[arg(long = "out-dir", short = 'o', global = true)]
-    pub(super) out_dir: Option<String>,
-    #[arg(long = "dry-run", default_value_t = false, global = true)]
-    pub(super) dry_run: bool,
-    /// Require an up-to-date `xidl.lock` for remote dependencies and plugins.
-    #[arg(long = "locked", default_value_t = false, global = true)]
-    pub(super) locked: bool,
-    /// Generate only this API version (version enum member name or value).
-    #[arg(
-        long = "api-version",
-        value_name = "VERSION",
-        conflicts_with = "api_versions",
-        global = true
-    )]
-    pub(super) api_version: Option<String>,
-    /// Generate these API versions, comma separated, or `*` for every version.
-    #[arg(long = "api-versions", value_name = "VERSIONS", global = true)]
-    pub(super) api_versions: Option<String>,
-    /// Path to `xidl.toml` or its directory when running `[[generate]]` targets.
-    #[arg(long = "manifest", short = 'm', value_name = "PATH")]
-    pub(super) manifest: Option<PathBuf>,
-    /// Only run matching `[[generate]]` targets from `xidl.toml` (repeatable).
-    #[arg(long = "target", value_name = "TARGET")]
-    pub(super) targets: Vec<String>,
-    #[command(subcommand)]
-    pub(super) lang: Option<GenLang>,
-}
-
 #[derive(Debug, Subcommand)]
-pub(super) enum GenLang {
+pub(in crate::cli) enum GenLang {
     #[command(name = "hir", hide = true)]
     Hir(FilesArgs),
     #[command(name = "rest-hir", alias = "rest_hir", hide = true)]
@@ -94,6 +64,14 @@ pub(super) enum GenLang {
     #[cfg(feature = "gen-go-rest")]
     #[command(name = "go-rest", alias = "go_rest")]
     GoRest(ClientServerArgs),
+    #[cfg(feature = "gen-go-jsonrpc")]
+    #[command(
+        name = "go-jsonrpc",
+        alias = "go_jsonrpc",
+        alias = "golang-jsonrpc",
+        alias = "golang_jsonrpc"
+    )]
+    GoJsonRpc(ClientServerArgs),
     #[cfg(feature = "gen-openapi")]
     #[command(name = "openapi")]
     Openapi(OpenApiArgs),
@@ -110,26 +88,26 @@ pub(super) enum GenLang {
 }
 
 #[derive(Debug, Args)]
-pub(super) struct FilesArgs {
-    pub(super) files: Vec<PathBuf>,
+pub(in crate::cli) struct FilesArgs {
+    pub(in crate::cli) files: Vec<PathBuf>,
 }
 
 /// Generates an OpenAPI JSON document for HTTP interfaces.
 #[cfg(feature = "gen-openapi")]
 #[derive(Debug, Args)]
-pub(super) struct OpenApiArgs {
+pub(in crate::cli) struct OpenApiArgs {
     /// OpenAPI document version. `auto` keeps the generator's choice (OpenAPI
     /// 3.1, upgraded to 3.2 when the contract has streams); `3.1` forces an
     /// OpenAPI 3.1 document, where streams are rendered best-effort.
     #[arg(long = "version", value_name = "VERSION", default_value = "auto")]
-    pub(super) version: OpenApiVersion,
-    pub(super) files: Vec<PathBuf>,
+    pub(in crate::cli) version: OpenApiVersion,
+    pub(in crate::cli) files: Vec<PathBuf>,
 }
 
 /// Accepted `--version` values for the `openapi` target.
 #[cfg(feature = "gen-openapi")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(super) enum OpenApiVersion {
+pub(in crate::cli) enum OpenApiVersion {
     /// Let the generator choose the document version.
     Auto,
     /// Force an OpenAPI 3.1 document.
@@ -157,82 +135,21 @@ impl OpenApiVersion {
     feature = "gen-typescript-rest",
     feature = "gen-go",
     feature = "gen-go-rest",
+    feature = "gen-go-jsonrpc",
 ))]
 #[derive(Debug, Args)]
-pub(super) struct ClientServerArgs {
+pub(in crate::cli) struct ClientServerArgs {
     #[arg(long = "client", default_value_t = false)]
-    pub(super) client: bool,
+    pub(in crate::cli) client: bool,
     #[arg(long = "server", default_value_t = false)]
-    pub(super) server: bool,
+    pub(in crate::cli) server: bool,
     #[arg(long = "mock", default_value_t = false)]
-    pub(super) mock: bool,
-    pub(super) files: Vec<PathBuf>,
-}
-
-#[derive(Debug)]
-pub(super) struct SharedGenArgs {
-    out_dir: String,
-    dry_run: bool,
-    api_version: Option<String>,
-    api_versions: Option<String>,
-}
-
-#[derive(Debug)]
-pub(super) enum GenPlan {
-    Single {
-        args: ArgsGenerate,
-        help_command: Box<clap::Command>,
-        locked: bool,
-    },
-    Manifest(ManifestGenerate),
-}
-
-impl ArgsGen {
-    pub(super) fn into_plan(self) -> IdlcResult<GenPlan> {
-        match self.lang {
-            Some(lang) => {
-                if self.manifest.is_some() {
-                    return Err(IdlcError::fmt(
-                        "cli gen: `--manifest` cannot be combined with a `<lang>` subcommand; \
-                         pass the manifest path as a positional input instead",
-                    ));
-                }
-                if !self.targets.is_empty() {
-                    return Err(IdlcError::fmt(
-                        "cli gen: `--target` can only be used in manifest mode without a \
-                         `<lang>` subcommand",
-                    ));
-                }
-                let help_command = lang.help_command();
-                let shared = SharedGenArgs {
-                    out_dir: self.out_dir.unwrap_or_else(|| ".".to_string()),
-                    dry_run: self.dry_run,
-                    api_version: self.api_version,
-                    api_versions: self.api_versions,
-                };
-                Ok(GenPlan::Single {
-                    args: lang.into_driver_args(shared)?,
-                    help_command: Box::new(help_command),
-                    locked: self.locked,
-                })
-            }
-            None => {
-                let manifest = self.manifest.unwrap_or_else(|| PathBuf::from("."));
-                let request = ManifestGenerate::new(manifest)
-                    .with_out_dir(self.out_dir.map(PathBuf::from))
-                    .with_dry_run(self.dry_run)
-                    .with_locked(self.locked)
-                    .with_targets(self.targets)
-                    .with_api_version(self.api_version)
-                    .with_api_versions(self.api_versions);
-                Ok(GenPlan::Manifest(request))
-            }
-        }
-    }
+    pub(in crate::cli) mock: bool,
+    pub(in crate::cli) files: Vec<PathBuf>,
 }
 
 impl GenLang {
-    fn into_driver_args(self, shared: SharedGenArgs) -> IdlcResult<ArgsGenerate> {
+    pub(super) fn into_driver_args(self, shared: SharedGenArgs) -> IdlcResult<ArgsGenerate> {
         match self {
             Self::Hir(args) => Ok(shared.into_plain(Plugin::Hir, args.files)),
             Self::RestHir(args) => Ok(shared.into_plain(Plugin::RestHir, args.files)),
@@ -258,6 +175,8 @@ impl GenLang {
             Self::Go(args) => Ok(shared.into_client_server(Plugin::Go, args)),
             #[cfg(feature = "gen-go-rest")]
             Self::GoRest(args) => Ok(shared.into_client_server(Plugin::GoRest, args)),
+            #[cfg(feature = "gen-go-jsonrpc")]
+            Self::GoJsonRpc(args) => Ok(shared.into_client_server(Plugin::GoJsonRpc, args)),
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(args) => {
                 let mut generate = shared.into_plain(Plugin::Openapi, args.files);
@@ -275,7 +194,7 @@ impl GenLang {
         }
     }
 
-    pub(super) fn help_command(&self) -> clap::Command {
+    pub(in crate::cli) fn help_command(&self) -> clap::Command {
         let usage = self.usage();
         let mut command = Cli::command();
         let Some(gen_cmd) = command.find_subcommand_mut("gen") else {
@@ -302,6 +221,8 @@ impl GenLang {
             Self::Go(_) => gen_cmd.find_subcommand_mut("go"),
             #[cfg(feature = "gen-go-rest")]
             Self::GoRest(_) => gen_cmd.find_subcommand_mut("go-rest"),
+            #[cfg(feature = "gen-go-jsonrpc")]
+            Self::GoJsonRpc(_) => gen_cmd.find_subcommand_mut("go-jsonrpc"),
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(_) => gen_cmd.find_subcommand_mut("openapi"),
             #[cfg(feature = "gen-openrpc")]
@@ -340,6 +261,8 @@ impl GenLang {
             Self::Go(_) => "xidlc gen go [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-go-rest")]
             Self::GoRest(_) => "xidlc gen go-rest [OPTIONS] [FILES]...",
+            #[cfg(feature = "gen-go-jsonrpc")]
+            Self::GoJsonRpc(_) => "xidlc gen go-jsonrpc [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-openapi")]
             Self::Openapi(_) => "xidlc gen openapi [OPTIONS] [FILES]...",
             #[cfg(feature = "gen-openrpc")]
@@ -349,51 +272,5 @@ impl GenLang {
             Self::VersionMap(_) => "xidlc gen version-map [FILES]...",
             Self::External(_) => "xidlc gen <lang> [FILES]...",
         }
-    }
-}
-
-impl SharedGenArgs {
-    fn into_plain(self, plugin: Plugin, files: Vec<PathBuf>) -> ArgsGenerate {
-        ArgsGenerate::new(plugin.canonical_name(), self.out_dir, files)
-            .with_dry_run(self.dry_run)
-            .with_api_version(self.api_version)
-            .with_api_versions(self.api_versions)
-    }
-
-    #[cfg(any(
-        feature = "gen-rust",
-        feature = "gen-rust-jsonrpc",
-        feature = "gen-rust-axum",
-        feature = "gen-typescript",
-        feature = "gen-typescript-jsonrpc",
-        feature = "gen-typescript-rest",
-        feature = "gen-go",
-        feature = "gen-go-rest",
-    ))]
-    fn into_client_server(self, plugin: Plugin, args: ClientServerArgs) -> ArgsGenerate {
-        let (client, server) = if !args.client && !args.server {
-            plugin.default_client_server()
-        } else {
-            (args.client, args.server)
-        };
-        ArgsGenerate::new(plugin.canonical_name(), self.out_dir, args.files)
-            .with_client(client)
-            .with_server(server)
-            .with_mock(args.mock)
-            .with_dry_run(self.dry_run)
-            .with_api_version(self.api_version)
-            .with_api_versions(self.api_versions)
-    }
-
-    fn into_external(self, values: Vec<OsString>) -> IdlcResult<ArgsGenerate> {
-        let mut values = values.into_iter();
-        let Some(lang) = values.next() else {
-            return Err(IdlcError::fmt("missing generator language"));
-        };
-        let Some(lang) = lang.to_str() else {
-            return Err(IdlcError::fmt("invalid utf-8 generator language"));
-        };
-        let files = values.map(PathBuf::from).collect::<Vec<_>>();
-        Ok(self.into_plain(Plugin::from_name(lang), files))
     }
 }

@@ -1,0 +1,172 @@
+// ndjsonReadWriter frames newline-delimited JSON messages over an underlying bidirectional stream.
+type ndjsonReadWriter struct {
+	reader  *bufio.Reader
+	writer  io.Writer
+	closer  io.Closer
+	writeMu sync.Mutex
+}
+
+func newNDJSONReadWriter(r io.Reader, w io.Writer, c io.Closer) *ndjsonReadWriter {
+	br, ok := r.(*bufio.Reader)
+	if !ok {
+		br = bufio.NewReader(r)
+	}
+	return &ndjsonReadWriter{
+		reader: br,
+		writer: w,
+		closer: c,
+	}
+}
+
+func (rw *ndjsonReadWriter) readLine() (json.RawMessage, error) {
+	for {
+		line, err := rw.reader.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if len(trimmed) == 0 {
+					return nil, io.EOF
+				}
+				return append(json.RawMessage(nil), trimmed...), nil
+			}
+			return nil, err
+		}
+		if len(trimmed) == 0 {
+			continue
+		}
+		return append(json.RawMessage(nil), trimmed...), nil
+	}
+}
+
+func (rw *ndjsonReadWriter) writeJSON(v any) error {
+	payload, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	payload = append(payload, '\n')
+	rw.writeMu.Lock()
+	defer rw.writeMu.Unlock()
+	_, err = rw.writer.Write(payload)
+	return err
+}
+
+func (rw *ndjsonReadWriter) closeWrite() error {
+	if rw.closer == nil {
+		return nil
+	}
+	if cw, ok := rw.closer.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
+func (rw *ndjsonReadWriter) close() error {
+	if rw.closer == nil {
+		return nil
+	}
+	return rw.closer.Close()
+}
+
+func encodeStreamErrorFrame(rpcErr *Error) Response {
+	if rpcErr == nil {
+		rpcErr = NewInternalError("internal server error")
+	}
+	return Response{
+		JSONRPC: JSONRPCVersion,
+		ID:      json.RawMessage("null"),
+		Error:   rpcErr,
+	}
+}
+
+func decodeStreamErrorFrame(raw json.RawMessage) *Error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return nil
+	}
+	verRaw, hasVer := fields["jsonrpc"]
+	var ver string
+	if !hasVer || len(bytes.TrimSpace(verRaw)) == 0 || bytes.TrimSpace(verRaw)[0] != '"' || json.Unmarshal(verRaw, &ver) != nil || ver != JSONRPCVersion {
+		return nil
+	}
+	if _, hasResult := fields["result"]; hasResult {
+		return nil
+	}
+	if idRaw, hasID := fields["id"]; hasID && string(bytes.TrimSpace(idRaw)) != "null" {
+		return nil
+	}
+	errRaw, hasErr := fields["error"]
+	if !hasErr {
+		return nil
+	}
+	rpcErr, err := unmarshalJSONRPCErrorObject(errRaw)
+	if err != nil {
+		return nil
+	}
+	return rpcErr
+}
+
+func performStreamHandshake(ctx context.Context, conn net.Conn, method string, params any) (*ndjsonReadWriter, func() bool, error) {
+	if err := ctx.Err(); err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+	})
+	var rawParams json.RawMessage
+	if params == nil {
+		rawParams = json.RawMessage("null")
+	} else {
+		encoded, err := json.Marshal(params)
+		if err != nil {
+			stopCancel()
+			_ = conn.Close()
+			return nil, nil, err
+		}
+		rawParams = encoded
+	}
+	rw := newNDJSONReadWriter(conn, conn, conn)
+	req := Request{
+		JSONRPC: JSONRPCVersion,
+		ID:      json.RawMessage("1"),
+		Method:  method,
+		Params:  rawParams,
+	}
+	if err := rw.writeJSON(req); err != nil {
+		stopCancel()
+		_ = conn.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, nil, ctxErr
+		}
+		return nil, nil, err
+	}
+	ackRaw, err := rw.readLine()
+	if err != nil {
+		stopCancel()
+		_ = conn.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, nil, ctxErr
+		}
+		if errors.Is(err, io.EOF) {
+			return nil, nil, errors.New("jsonrpc protocol error: missing stream handshake response")
+		}
+		return nil, nil, err
+	}
+	resp, err := validateJSONRPCResponse(ackRaw)
+	if err != nil {
+		stopCancel()
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	if resp.Error != nil {
+		stopCancel()
+		_ = conn.Close()
+		return nil, nil, resp.Error
+	}
+	if string(bytes.TrimSpace(resp.ID)) != "1" {
+		stopCancel()
+		_ = conn.Close()
+		return nil, nil, errors.New("jsonrpc protocol error: unexpected stream handshake id")
+	}
+	return rw, stopCancel, nil
+}

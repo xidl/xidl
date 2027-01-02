@@ -1,6 +1,8 @@
 mod const_expr;
 #[cfg(feature = "gen-go")]
 pub mod go;
+#[cfg(feature = "gen-go-jsonrpc")]
+pub mod go_jsonrpc;
 #[cfg(feature = "gen-go-rest")]
 pub mod go_rest;
 #[cfg(any(feature = "gen-go", feature = "gen-rust"))]
@@ -62,6 +64,8 @@ impl BuiltinRegistry {
             Plugin::Go => Some(Box::new(go::GoCodegen)),
             #[cfg(feature = "gen-go-rest")]
             Plugin::GoRest => Some(Box::new(go_rest::GoRestCodegen)),
+            #[cfg(feature = "gen-go-jsonrpc")]
+            Plugin::GoJsonRpc => Some(Box::new(go_jsonrpc::GoJsonRpcCodegen)),
             #[cfg(feature = "gen-rust")]
             Plugin::Rust => Some(Box::new(rust::RustCodegen)),
             #[cfg(feature = "gen-rust-jsonrpc")]

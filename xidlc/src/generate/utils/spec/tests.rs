@@ -62,7 +62,7 @@ fn strip_interfaces_drops_interfaces_and_empty_modules() {
     );
 }
 
-#[cfg(feature = "gen-go-rest")]
+#[cfg(any(feature = "gen-go-rest", feature = "gen-go-jsonrpc"))]
 #[test]
 fn strip_interface_operations_retains_interface_models() {
     let spec = parse_spec(

@@ -1,0 +1,263 @@
+{% for line in iface.doc_lines -%}
+//{% if line %} {{ line }}{% endif %}
+{% endfor -%}
+type {{ iface.go_name }}Service interface {
+{%- for method in iface.methods %}
+{%- for line in method.doc_lines %}
+	//{% if line %} {{ line }}{% endif %}
+{%- endfor %}
+{%- if method.kind == "unary" or method.kind == "oneway" %}
+	{{ method.go_name }}(ctx context.Context{% for f in method.params_fields %}, {{ f.arg_name }} {{ f.go_type }}{% endfor %}){% if method.response_kind == "empty" %} error{% else %} ({{ method.return_ty }}, error){% endif %}
+{%- elif method.kind == "server_stream" %}
+	{{ method.go_name }}(ctx context.Context{% for f in method.params_fields %}, {{ f.arg_name }} {{ f.go_type }}{% endfor %}, stream *ServerStream[{{ method.stream_out_ty }}]) error
+{%- elif method.kind == "stream_source" %}
+	{{ method.go_name }}(ctx context.Context, stream *ServerStream[{{ method.stream_out_ty }}]) error
+{%- elif method.kind == "client_stream" %}
+	{{ method.go_name }}(ctx context.Context, stream *ClientStream[{{ method.stream_in_ty }}]){% if method.response_kind == "empty" %} error{% else %} ({{ method.return_ty }}, error){% endif %}
+{%- elif method.kind == "bidi_stream" %}
+	{{ method.go_name }}(ctx context.Context, stream *BidiStream[{{ method.stream_in_ty }}, {{ method.stream_out_ty }}]) error
+{%- endif %}
+{%- endfor %}
+}
+
+// {{ iface.go_name }}Handler adapts a {{ iface.go_name }}Service implementation to the JSON-RPC 2.0 Handler and transport surfaces.
+type {{ iface.go_name }}Handler struct {
+	svc        {{ iface.go_name }}Service
+	dispatcher *Dispatcher
+}
+
+// New{{ iface.go_name }}Handler constructs a JSON-RPC 2.0 handler backed by svc.
+func New{{ iface.go_name }}Handler(svc {{ iface.go_name }}Service) *{{ iface.go_name }}Handler {
+	h := &{{ iface.go_name }}Handler{svc: svc}
+	h.dispatcher = NewDispatcher(h)
+	return h
+}
+
+// New{{ iface.go_name }}Dispatcher constructs a *Dispatcher pre-registered with svc.
+func New{{ iface.go_name }}Dispatcher(svc {{ iface.go_name }}Service) *Dispatcher {
+	return NewDispatcher(New{{ iface.go_name }}Handler(svc))
+}
+
+// Dispatcher returns the single-service Dispatcher wrapping this handler.
+func (h *{{ iface.go_name }}Handler) Dispatcher() *Dispatcher {
+	return h.dispatcher
+}
+
+// HandleJSON routes a raw JSON-RPC 2.0 request, notification, or batch payload to svc.
+func (h *{{ iface.go_name }}Handler) HandleJSON(ctx context.Context, raw []byte) ([]byte, error) {
+	return h.dispatcher.HandleJSON(ctx, raw)
+}
+
+// ServeHTTP implements http.Handler for JSON-RPC 2.0 HTTP POST requests.
+func (h *{{ iface.go_name }}Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.dispatcher.ServeHTTP(w, r)
+}
+
+// ServeConn serves NDJSON JSON-RPC 2.0 requests, notifications, batches, and streams over conn.
+func (h *{{ iface.go_name }}Handler) ServeConn(ctx context.Context, conn net.Conn) error {
+	return h.dispatcher.ServeConn(ctx, conn)
+}
+
+// ServeListener accepts and serves NDJSON connections on ln until ctx is cancelled or ln closes.
+func (h *{{ iface.go_name }}Handler) ServeListener(ctx context.Context, ln net.Listener) error {
+	return h.dispatcher.ServeListener(ctx, ln)
+}
+
+// ServeEndpoint binds endpoint and serves NDJSON JSON-RPC 2.0 connections until ctx is cancelled.
+func (h *{{ iface.go_name }}Handler) ServeEndpoint(ctx context.Context, endpoint string) error {
+	return h.dispatcher.ServeEndpoint(ctx, endpoint)
+}
+
+// AcceptsMethod reports whether method is a unary or notification operation on {{ iface.go_name }}.
+func (h *{{ iface.go_name }}Handler) AcceptsMethod(method string) bool {
+{%- if iface.unary_rpc_names | length > 0 %}
+	switch method {
+	case {% for name in iface.unary_rpc_names %}{{ name | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}:
+		return true
+	default:
+		return false
+	}
+{%- else %}
+	_ = method
+	return false
+{%- endif %}
+}
+
+// AcceptsStream reports whether method is a streaming operation on {{ iface.go_name }}.
+func (h *{{ iface.go_name }}Handler) AcceptsStream(method string) bool {
+{%- if iface.stream_rpc_names | length > 0 %}
+	switch method {
+	case {% for name in iface.stream_rpc_names %}{{ name | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}:
+		return true
+	default:
+		return false
+	}
+{%- else %}
+	_ = method
+	return false
+{%- endif %}
+}
+
+// HandleCall dispatches a unary or notification JSON-RPC call to {{ iface.go_name }}Service.
+func (h *{{ iface.go_name }}Handler) HandleCall(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	_ = ctx
+	_ = params
+	switch method {
+{%- for method in iface.methods %}
+{%- if method.kind == "unary" or method.kind == "oneway" %}
+	case {{ method.rpc_name | tojson }}:
+		var reqParams {{ method.params_struct }}
+		if rpcErr := decodeJSONRPCParams(params, &reqParams, {% if method.required_non_null_params | length > 0 %}[]string{ {% for k in method.required_non_null_params %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, {% if method.required_present_params | length > 0 %}[]string{ {% for k in method.required_present_params %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}); rpcErr != nil {
+			return nil, rpcErr
+		}
+{%- if method.response_kind == "empty" %}
+		if err := h.svc.{{ method.go_name }}(ctx{% for f in method.params_fields %}, reqParams.{{ f.field_name }}{% endfor %}); err != nil {
+			return nil, {% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}
+		}
+		return json.RawMessage("{}"), nil
+{%- elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+		res, err := h.svc.{{ method.go_name }}(ctx{% for f in method.params_fields %}, reqParams.{{ f.field_name }}{% endfor %})
+		if err != nil {
+			return nil, {% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}
+		}
+		return json.Marshal({{ method.result_struct }}{ {{ method.single_result_field }}: res })
+{%- else %}
+		res, err := h.svc.{{ method.go_name }}(ctx{% for f in method.params_fields %}, reqParams.{{ f.field_name }}{% endfor %})
+		if err != nil {
+			return nil, {% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}
+		}
+		if res == nil {
+			return json.Marshal({{ method.result_struct }}{})
+		}
+		return json.Marshal(res)
+{%- endif %}
+{%- endif %}
+{%- endfor %}
+	default:
+		return nil, NewMethodNotFoundError(method)
+	}
+}
+
+// ValidateStream validates opening handshake parameters before upgrading to a streaming session.
+func (h *{{ iface.go_name }}Handler) ValidateStream(ctx context.Context, method string, params json.RawMessage) error {
+	_ = ctx
+	_ = params
+	switch method {
+{%- for method in iface.methods %}
+{%- if method.kind == "server_stream" %}
+	case {{ method.rpc_name | tojson }}:
+		var reqParams {{ method.params_struct }}
+		if rpcErr := decodeJSONRPCParams(params, &reqParams, {% if method.required_non_null_params | length > 0 %}[]string{ {% for k in method.required_non_null_params %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, {% if method.required_present_params | length > 0 %}[]string{ {% for k in method.required_present_params %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}); rpcErr != nil {
+			return rpcErr
+		}
+		return nil
+{%- endif %}
+{%- endfor %}
+	default:
+		return nil
+	}
+}
+
+// HandleStream runs an upgraded NDJSON streaming session on {{ iface.go_name }}Service.
+func (h *{{ iface.go_name }}Handler) HandleStream(ctx context.Context, method string, params json.RawMessage, rw *ndjsonReadWriter) error {
+	_ = ctx
+	_ = params
+	_ = rw
+	switch method {
+{%- for method in iface.methods %}
+{%- if method.kind == "server_stream" %}
+	case {{ method.rpc_name | tojson }}:
+		var reqParams {{ method.params_struct }}
+		if rpcErr := decodeJSONRPCParams(params, &reqParams, {% if method.required_non_null_params | length > 0 %}[]string{ {% for k in method.required_non_null_params %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}, {% if method.required_present_params | length > 0 %}[]string{ {% for k in method.required_present_params %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}nil{% endif %}); rpcErr != nil {
+			return rw.writeJSON(encodeStreamErrorFrame(rpcErr))
+		}
+		streamCtx, cancelStream := context.WithCancel(ctx)
+		defer cancelStream()
+		go func() {
+			for {
+				if _, err := rw.readLine(); err != nil {
+					cancelStream()
+					return
+				}
+			}
+		}()
+		if err := h.svc.{{ method.go_name }}(streamCtx{% for f in method.params_fields %}, reqParams.{{ f.field_name }}{% endfor %}, NewServerStream[{{ method.stream_out_ty }}](streamCtx, rw)); err != nil {
+			if streamCtx.Err() != nil && errors.Is(err, streamCtx.Err()) {
+				return nil
+			}
+			_ = rw.writeJSON(encodeStreamErrorFrame({% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}))
+		}
+		return nil
+{%- elif method.kind == "stream_source" %}
+	case {{ method.rpc_name | tojson }}:
+		streamCtx, cancelStream := context.WithCancel(ctx)
+		defer cancelStream()
+		go func() {
+			for {
+				if _, err := rw.readLine(); err != nil {
+					cancelStream()
+					return
+				}
+			}
+		}()
+		if err := h.svc.{{ method.go_name }}(streamCtx, NewServerStream[{{ method.stream_out_ty }}](streamCtx, rw)); err != nil {
+			if streamCtx.Err() != nil && errors.Is(err, streamCtx.Err()) {
+				return nil
+			}
+			_ = rw.writeJSON(encodeStreamErrorFrame({% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}))
+		}
+		return nil
+{%- elif method.kind == "client_stream" %}
+	case {{ method.rpc_name | tojson }}:
+{%- if method.response_kind == "empty" %}
+		if err := h.svc.{{ method.go_name }}(ctx, NewClientStream[{{ method.stream_in_ty }}](ctx, rw)); err != nil {
+			return rw.writeJSON(encodeStreamErrorFrame({% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}))
+		}
+		return rw.writeJSON(nil)
+{%- elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+		res, err := h.svc.{{ method.go_name }}(ctx, NewClientStream[{{ method.stream_in_ty }}](ctx, rw))
+		if err != nil {
+			return rw.writeJSON(encodeStreamErrorFrame({% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}))
+		}
+		return rw.writeJSON({{ method.result_struct }}{ {{ method.single_result_field }}: res })
+{%- else %}
+		res, err := h.svc.{{ method.go_name }}(ctx, NewClientStream[{{ method.stream_in_ty }}](ctx, rw))
+		if err != nil {
+			return rw.writeJSON(encodeStreamErrorFrame({% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}))
+		}
+		if res == nil {
+			return rw.writeJSON({{ method.result_struct }}{})
+		}
+		return rw.writeJSON(res)
+{%- endif %}
+{%- elif method.kind == "bidi_stream" %}
+	case {{ method.rpc_name | tojson }}:
+		bidi := NewServerBidiStream[{{ method.stream_in_ty }}, {{ method.stream_out_ty }}](ctx, rw)
+{%- if method.response_kind == "single_return" %}
+		bidi.wrapSend = func(item {{ method.stream_out_ty }}) any {
+			return {{ method.result_struct }}{ {{ method.single_result_field }}: item }
+		}
+{%- endif %}
+		if err := h.svc.{{ method.go_name }}(ctx, bidi); err != nil {
+			_ = rw.writeJSON(encodeStreamErrorFrame({% if method.exceptions | length > 0 %}encode{{ method.struct_prefix }}Error(err){% else %}encodeRPCError(err){% endif %}))
+		}
+		return nil
+{%- endif %}
+{%- endfor %}
+	default:
+		return rw.writeJSON(encodeStreamErrorFrame(NewMethodNotFoundError(method)))
+	}
+}
+{% for method in iface.methods %}
+{% if method.exceptions | length > 0 %}
+func encode{{ method.struct_prefix }}Error(err error) *Error {
+{%- for ex in method.exceptions %}
+	var ex{{ loop.index }} *{{ ex.go_type }}
+	if errors.As(err, &ex{{ loop.index }}) && ex{{ loop.index }} != nil {
+		return encodeIDLThrownException({{ ex.short_name | tojson }}, ex{{ loop.index }})
+	}
+{%- endfor %}
+	return encodeRPCError(err)
+}
+{% endif %}
+{% endfor %}

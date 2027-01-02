@@ -10,7 +10,7 @@ pub(crate) fn strip_interfaces(spec: hir::Specification) -> hir::Specification {
 }
 
 /// Retains model declarations in their original module and interface scopes.
-#[cfg(feature = "gen-go-rest")]
+#[cfg(any(feature = "gen-go-rest", feature = "gen-go-jsonrpc"))]
 pub(crate) fn strip_interface_operations(spec: hir::Specification) -> hir::Specification {
     hir::Specification(filter_defs(spec.0, |mut interface| {
         let hir::InterfaceDclInner::InterfaceDef(def) = &mut interface.decl else {

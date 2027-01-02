@@ -1,0 +1,89 @@
+func parseNetworkEndpoint(endpoint string) (string, string, error) {
+	trimmed := strings.TrimSpace(endpoint)
+	if trimmed == "" {
+		return "", "", errors.New("jsonrpc transport: empty endpoint")
+	}
+	if addr, ok := strings.CutPrefix(trimmed, "tcp://"); ok {
+		return "tcp", addr, nil
+	}
+	if path, ok := strings.CutPrefix(trimmed, "ipc://"); ok {
+		return "unix", path, nil
+	}
+	if path, ok := strings.CutPrefix(trimmed, "unix://"); ok {
+		return "unix", path, nil
+	}
+	if strings.Contains(trimmed, "://") {
+		return "", "", fmt.Errorf("jsonrpc transport: unsupported scheme in %q", trimmed)
+	}
+	if strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") {
+		return "", "", fmt.Errorf("jsonrpc transport: endpoint path requires ipc:// scheme (use ipc://%s)", trimmed)
+	}
+	return "tcp", trimmed, nil
+}
+
+// ListenEndpoint binds a TCP or Unix IPC listener compatible with xidl-jsonrpc endpoint URIs
+// and returns the listener along with its normalized endpoint URI.
+func ListenEndpoint(endpoint string) (net.Listener, string, error) {
+	network, addr, err := parseNetworkEndpoint(endpoint)
+	if err != nil {
+		return nil, "", err
+	}
+	ln, err := net.Listen(network, addr)
+	if err != nil {
+		return nil, "", err
+	}
+	if network == "unix" {
+		return ln, "ipc://" + addr, nil
+	}
+	return ln, "tcp://" + ln.Addr().String(), nil
+}
+
+// DialEndpoint dials a TCP or Unix IPC endpoint URI compatible with xidl-jsonrpc.
+func DialEndpoint(ctx context.Context, endpoint string) (net.Conn, error) {
+	network, addr, err := parseNetworkEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	if tcpConn, ok := conn.(*net.TCPConn); ok {
+		_ = tcpConn.SetNoDelay(true)
+	}
+	return conn, nil
+}
+
+type pipeAddr struct{}
+
+func (pipeAddr) Network() string { return "pipe" }
+func (pipeAddr) String() string  { return "pipe" }
+
+type duplexPipeConn struct {
+	reader *io.PipeReader
+	writer *io.PipeWriter
+}
+
+func (c *duplexPipeConn) Read(b []byte) (int, error)  { return c.reader.Read(b) }
+func (c *duplexPipeConn) Write(b []byte) (int, error) { return c.writer.Write(b) }
+func (c *duplexPipeConn) CloseWrite() error           { return c.writer.Close() }
+func (c *duplexPipeConn) Close() error {
+	_ = c.writer.Close()
+	_ = c.reader.Close()
+	return nil
+}
+func (c *duplexPipeConn) LocalAddr() net.Addr                { return pipeAddr{} }
+func (c *duplexPipeConn) RemoteAddr() net.Addr               { return pipeAddr{} }
+func (c *duplexPipeConn) SetDeadline(_ time.Time) error      { return nil }
+func (c *duplexPipeConn) SetReadDeadline(_ time.Time) error  { return nil }
+func (c *duplexPipeConn) SetWriteDeadline(_ time.Time) error { return nil }
+
+// NewDuplexPipe returns a pair of in-memory full-duplex net.Conn endpoints that support half-close (CloseWrite).
+func NewDuplexPipe() (net.Conn, net.Conn) {
+	r1, w1 := io.Pipe()
+	r2, w2 := io.Pipe()
+	left := &duplexPipeConn{reader: r1, writer: w2}
+	right := &duplexPipeConn{reader: r2, writer: w1}
+	return left, right
+}

@@ -1,0 +1,437 @@
+// JSONRPCVersion is the JSON-RPC protocol version emitted and accepted on the wire.
+const JSONRPCVersion = "2.0"
+
+// ErrorCode represents a standard or application-defined JSON-RPC 2.0 error code.
+type ErrorCode int64
+
+const (
+	// ErrCodeParseError indicates invalid JSON was received by the server.
+	ErrCodeParseError ErrorCode = -32700
+	// ErrCodeInvalidRequest indicates the JSON sent is not a valid Request object.
+	ErrCodeInvalidRequest ErrorCode = -32600
+	// ErrCodeMethodNotFound indicates the method does not exist or is unavailable.
+	ErrCodeMethodNotFound ErrorCode = -32601
+	// ErrCodeInvalidParams indicates invalid method parameter(s).
+	ErrCodeInvalidParams ErrorCode = -32602
+	// ErrCodeInternalError indicates an internal JSON-RPC error.
+	ErrCodeInternalError ErrorCode = -32603
+	// ErrCodeServerError indicates a server-defined or IDL exception error.
+	ErrCodeServerError ErrorCode = -32000
+)
+
+// Request represents a JSON-RPC 2.0 request or notification envelope.
+type Request struct {
+	JSONRPC string          `json:"jsonrpc" xjson:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty" xjson:"id,omitempty"`
+	Method  string          `json:"method" xjson:"method"`
+	Params  json.RawMessage `json:"params,omitempty" xjson:"params,omitempty"`
+}
+
+// Response represents a JSON-RPC 2.0 response envelope.
+type Response struct {
+	JSONRPC string          `json:"jsonrpc" xjson:"jsonrpc"`
+	ID      json.RawMessage `json:"id" xjson:"id"`
+	Result  json.RawMessage `json:"result,omitempty" xjson:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty" xjson:"error,omitempty"`
+}
+
+// Error represents a JSON-RPC 2.0 error object and implements Go's error interface.
+type Error struct {
+	Code    ErrorCode       `json:"code" xjson:"code"`
+	Message string          `json:"message" xjson:"message"`
+	Data    json.RawMessage `json:"data,omitempty" xjson:"data,omitempty"`
+	cause   error
+}
+
+// Error formats the JSON-RPC error code and message.
+func (e *Error) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message)
+}
+
+// Unwrap returns any decoded typed IDL exception wrapped by this JSON-RPC error.
+func (e *Error) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
+
+// WithCause returns a shallow copy of e wrapping cause for errors.As / errors.Is inspection.
+func (e *Error) WithCause(cause error) *Error {
+	if e == nil {
+		return nil
+	}
+	copyErr := *e
+	copyErr.cause = cause
+	return &copyErr
+}
+
+// NewError constructs a JSON-RPC 2.0 error with an optional JSON-serializable data payload.
+func NewError(code ErrorCode, message string, data any) *Error {
+	var raw json.RawMessage
+	if data != nil {
+		if existing, ok := data.(json.RawMessage); ok {
+			raw = existing
+		} else if encoded, err := json.Marshal(data); err == nil {
+			raw = encoded
+		}
+	}
+	return &Error{Code: code, Message: message, Data: raw}
+}
+
+// NewParseError constructs a -32700 Parse error.
+func NewParseError(message string) *Error {
+	return &Error{Code: ErrCodeParseError, Message: message}
+}
+
+// NewInvalidRequestError constructs a -32600 Invalid Request error.
+func NewInvalidRequestError(message string) *Error {
+	return &Error{Code: ErrCodeInvalidRequest, Message: message}
+}
+
+// NewMethodNotFoundError constructs a -32601 Method not found error matching xidl-jsonrpc.
+func NewMethodNotFoundError(method string) *Error {
+	return &Error{Code: ErrCodeMethodNotFound, Message: fmt.Sprintf("method not found: %s", method)}
+}
+
+// NewInvalidParamsError constructs a -32602 Invalid params error.
+func NewInvalidParamsError(message string) *Error {
+	return &Error{Code: ErrCodeInvalidParams, Message: message}
+}
+
+// NewInternalError constructs a -32603 Internal error.
+func NewInternalError(message string) *Error {
+	return &Error{Code: ErrCodeInternalError, Message: message}
+}
+
+// NewServerError constructs a -32000 Server error.
+func NewServerError(message string, data any) *Error {
+	return NewError(ErrCodeServerError, message, data)
+}
+
+type idlExceptionEnvelope struct {
+	Exception string          `json:"exception"`
+	Value     json.RawMessage `json:"value"`
+}
+
+func encodeIDLThrownException(shortName string, value any) *Error {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return NewInternalError("internal server error")
+	}
+	return &Error{
+		Code:    ErrCodeServerError,
+		Message: shortName,
+		Data:    payload,
+	}
+}
+
+func decodeIDLThrownException[T any](
+	rpcErr *Error,
+	wireName string,
+	shortName string,
+	goTypeName string,
+	requiredFields []string,
+	allFields []string,
+	exactOnly bool,
+) (*T, bool) {
+	if rpcErr == nil {
+		return nil, false
+	}
+	trimmedData := bytes.TrimSpace(rpcErr.Data)
+	nameMatch := rpcErr.Message == shortName || rpcErr.Message == wireName || rpcErr.Message == goTypeName
+
+	if len(trimmedData) > 0 && trimmedData[0] == '{' {
+		var env idlExceptionEnvelope
+		if err := json.Unmarshal(trimmedData, &env); err == nil && (env.Exception == wireName || env.Exception == shortName || env.Exception == goTypeName) {
+			var out T
+			payload := env.Value
+			if len(bytes.TrimSpace(payload)) == 0 {
+				payload = json.RawMessage("{}")
+			}
+			if err := json.Unmarshal(payload, &out); err == nil {
+				return &out, true
+			}
+		}
+	}
+
+	if exactOnly {
+		if !nameMatch {
+			return nil, false
+		}
+		payload := trimmedData
+		if len(payload) == 0 || string(payload) == "null" {
+			if len(requiredFields) > 0 {
+				return nil, false
+			}
+			payload = []byte("{}")
+		}
+		if payload[0] != '{' {
+			return nil, false
+		}
+		if len(requiredFields) > 0 {
+			var obj map[string]json.RawMessage
+			if err := json.Unmarshal(payload, &obj); err != nil {
+				return nil, false
+			}
+			for _, reqKey := range requiredFields {
+				val, ok := obj[reqKey]
+				if !ok || string(bytes.TrimSpace(val)) == "null" {
+					return nil, false
+				}
+			}
+		}
+		var out T
+		if err := json.Unmarshal(payload, &out); err == nil {
+			return &out, true
+		}
+		return nil, false
+	}
+
+	if len(trimmedData) == 0 || trimmedData[0] != '{' || len(allFields) == 0 {
+		return nil, false
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmedData, &obj); err != nil || obj == nil {
+		return nil, false
+	}
+	if len(requiredFields) > 0 {
+		for _, reqKey := range requiredFields {
+			val, ok := obj[reqKey]
+			if !ok || string(bytes.TrimSpace(val)) == "null" {
+				return nil, false
+			}
+		}
+	} else {
+		matchedAny := false
+		for _, key := range allFields {
+			if val, ok := obj[key]; ok && string(bytes.TrimSpace(val)) != "null" {
+				matchedAny = true
+				break
+			}
+		}
+		if !matchedAny {
+			return nil, false
+		}
+	}
+	var out T
+	if err := json.Unmarshal(trimmedData, &out); err == nil {
+		return &out, true
+	}
+	return nil, false
+}
+
+func encodeRPCError(err error) *Error {
+	if err == nil {
+		return nil
+	}
+	var rpcErr *Error
+	if errors.As(err, &rpcErr) && rpcErr != nil {
+		return rpcErr
+	}
+	return NewInternalError(err.Error())
+}
+
+type parsedJSONRPCRequest struct {
+	id     json.RawMessage
+	hasID  bool
+	method string
+	params json.RawMessage
+}
+
+func isValidJSONRPCID(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if string(trimmed) == "null" {
+		return true
+	}
+	switch trimmed[0] {
+	case '"':
+		var s string
+		return json.Unmarshal(trimmed, &s) == nil
+	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		var n json.Number
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.UseNumber()
+		if err := dec.Decode(&n); err != nil {
+			return false
+		}
+		var extra any
+		return dec.Decode(&extra) == io.EOF
+	default:
+		return false
+	}
+}
+
+func unmarshalJSONRPCErrorObject(raw json.RawMessage) (*Error, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, errors.New("jsonrpc protocol error: invalid JSON-RPC error object")
+	}
+	var errFields map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &errFields); err != nil || errFields == nil {
+		return nil, errors.New("jsonrpc protocol error: invalid JSON-RPC error object")
+	}
+	codeRaw, hasCode := errFields["code"]
+	msgRaw, hasMsg := errFields["message"]
+	var code ErrorCode
+	var msg string
+	if !hasCode || !hasMsg || len(bytes.TrimSpace(msgRaw)) == 0 || bytes.TrimSpace(msgRaw)[0] != '"' {
+		return nil, errors.New("jsonrpc protocol error: invalid JSON-RPC error object")
+	}
+	if err := json.Unmarshal(codeRaw, &code); err != nil {
+		return nil, errors.New("jsonrpc protocol error: invalid JSON-RPC error code")
+	}
+	if err := json.Unmarshal(msgRaw, &msg); err != nil {
+		return nil, errors.New("jsonrpc protocol error: invalid JSON-RPC error message")
+	}
+	out := &Error{
+		Code:    code,
+		Message: msg,
+	}
+	if dataRaw, hasData := errFields["data"]; hasData {
+		out.Data = dataRaw
+	}
+	return out, nil
+}
+
+func parseJSONRPCRequest(raw json.RawMessage) (parsedJSONRPCRequest, *Response) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		resp := newErrorResponse(nil, NewInvalidRequestError("request must be an object"))
+		return parsedJSONRPCRequest{}, &resp
+	}
+	idRaw, hasID := fields["id"]
+	if hasID && !isValidJSONRPCID(idRaw) {
+		resp := newErrorResponse(nil, NewInvalidRequestError("invalid request id"))
+		return parsedJSONRPCRequest{}, &resp
+	}
+	var echoID json.RawMessage
+	if hasID {
+		echoID = idRaw
+	}
+	verRaw, hasVer := fields["jsonrpc"]
+	var ver string
+	if !hasVer || len(bytes.TrimSpace(verRaw)) == 0 || bytes.TrimSpace(verRaw)[0] != '"' || json.Unmarshal(verRaw, &ver) != nil || ver != JSONRPCVersion {
+		resp := newErrorResponse(echoID, NewInvalidRequestError("missing or invalid jsonrpc version"))
+		return parsedJSONRPCRequest{}, &resp
+	}
+	methodRaw, hasMethod := fields["method"]
+	var method string
+	if !hasMethod || len(bytes.TrimSpace(methodRaw)) == 0 || bytes.TrimSpace(methodRaw)[0] != '"' || json.Unmarshal(methodRaw, &method) != nil {
+		resp := newErrorResponse(echoID, NewInvalidRequestError("missing method"))
+		return parsedJSONRPCRequest{}, &resp
+	}
+	paramsRaw, hasParams := fields["params"]
+	if !hasParams || len(bytes.TrimSpace(paramsRaw)) == 0 {
+		paramsRaw = json.RawMessage("null")
+	}
+	return parsedJSONRPCRequest{
+		id:     idRaw,
+		hasID:  hasID,
+		method: method,
+		params: paramsRaw,
+	}, nil
+}
+
+func validateJSONRPCResponse(raw json.RawMessage) (Response, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return Response{}, errors.New("jsonrpc protocol error: response must be an object")
+	}
+	verRaw, hasVer := fields["jsonrpc"]
+	var ver string
+	if !hasVer || len(bytes.TrimSpace(verRaw)) == 0 || bytes.TrimSpace(verRaw)[0] != '"' || json.Unmarshal(verRaw, &ver) != nil || ver != JSONRPCVersion {
+		return Response{}, errors.New("jsonrpc protocol error: invalid JSON-RPC response version")
+	}
+	if idRaw, hasID := fields["id"]; hasID && !isValidJSONRPCID(idRaw) {
+		return Response{}, errors.New("jsonrpc protocol error: invalid JSON-RPC response id")
+	}
+	_, hasResult := fields["result"]
+	errRaw, hasError := fields["error"]
+	if hasError && string(bytes.TrimSpace(errRaw)) == "null" {
+		return Response{}, errors.New("jsonrpc protocol error: response error field must not be null")
+	}
+	if hasResult == hasError {
+		return Response{}, errors.New("jsonrpc protocol error: JSON-RPC response must contain exactly one result or error")
+	}
+	resp := Response{
+		JSONRPC: ver,
+		ID:      normalizeResponseID(fields["id"]),
+	}
+	if hasError {
+		parsedErr, err := unmarshalJSONRPCErrorObject(errRaw)
+		if err != nil {
+			return Response{}, err
+		}
+		resp.Error = parsedErr
+	} else {
+		resp.Result = fields["result"]
+	}
+	return resp, nil
+}
+
+func decodeJSONRPCParams[T any](raw json.RawMessage, dst *T, requiredNonNull []string, requiredPresent []string) *Error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		trimmed = []byte("{}")
+	}
+	if trimmed[0] != '{' {
+		return NewInvalidParamsError("params must be a JSON object")
+	}
+	if len(requiredNonNull) > 0 || len(requiredPresent) > 0 {
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &keys); err != nil {
+			return NewInvalidParamsError(err.Error())
+		}
+		for _, key := range requiredNonNull {
+			val, ok := keys[key]
+			if !ok || string(bytes.TrimSpace(val)) == "null" {
+				return NewInvalidParamsError(fmt.Sprintf("missing required parameter %q", key))
+			}
+		}
+		for _, key := range requiredPresent {
+			if _, ok := keys[key]; !ok {
+				return NewInvalidParamsError(fmt.Sprintf("missing required parameter %q", key))
+			}
+		}
+	}
+	if err := json.Unmarshal(trimmed, dst); err != nil {
+		return NewInvalidParamsError(err.Error())
+	}
+	return nil
+}
+
+func normalizeResponseID(id json.RawMessage) json.RawMessage {
+	if len(bytes.TrimSpace(id)) == 0 {
+		return json.RawMessage("null")
+	}
+	return id
+}
+
+func newSuccessResponse(id json.RawMessage, result json.RawMessage) Response {
+	if len(bytes.TrimSpace(result)) == 0 {
+		result = json.RawMessage("null")
+	}
+	return Response{
+		JSONRPC: JSONRPCVersion,
+		ID:      normalizeResponseID(id),
+		Result:  result,
+	}
+}
+
+func newErrorResponse(id json.RawMessage, rpcErr *Error) Response {
+	if rpcErr == nil {
+		rpcErr = NewInternalError("internal server error")
+	}
+	return Response{
+		JSONRPC: JSONRPCVersion,
+		ID:      normalizeResponseID(id),
+		Error:   rpcErr,
+	}
+}
