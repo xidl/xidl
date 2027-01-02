@@ -1,3 +1,8 @@
+{% if attrs and attrs | length > 0 -%}
+    {% for attr in attrs -%}
+        #[{{ attr }}]
+    {% endfor -%}
+{%- endif -%}
 pub mod {{ ident }} {
     {%- for def in definitions %}
         {{- def }}

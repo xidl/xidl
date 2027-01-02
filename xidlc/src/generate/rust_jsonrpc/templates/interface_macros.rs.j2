@@ -1,33 +1,48 @@
-{#- Shared response encoding and decoding helpers for JSON-RPC interfaces. -#}
+{#- Shared parameter, response, and stream helpers for JSON-RPC interfaces. -#}
+{% macro decode_params_object(params_struct, expr) %}
+    let __xidl_raw = {{ expr }};
+    let __xidl_obj = match __xidl_raw {
+        ::serde_json::Value::Null => ::serde_json::Value::Object(::serde_json::Map::new()),
+        ::serde_json::Value::Object(_) => __xidl_raw,
+        _ => {
+            return Err(xidl_jsonrpc::Error::invalid_params(
+                "expected named parameter object",
+            ));
+        }
+    };
+    let __xidl_params: {{ params_struct }} = ::serde_json::from_value(__xidl_obj)
+        .map_err(|err| xidl_jsonrpc::Error::invalid_params(err.to_string()))?;
+{% endmacro %}
+
 {% macro encode_rpc_response(method) %}
     {% if method.response_kind == "empty" %}
         Ok(::serde_json::json!({}))
     {% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
-        let wire = {{ method.response_struct }} { {{ method.response_single_field }}: result };
-        Ok(::serde_json::to_value(wire)?)
+        let __xidl_wire = {{ method.response_struct }} { {{ method.response_single_field }}: __xidl_result };
+        Ok(::serde_json::to_value(__xidl_wire)?)
     {% else %}
-        Ok(::serde_json::to_value(result)?)
+        Ok(::serde_json::to_value(__xidl_result)?)
     {% endif %}
 {% endmacro %}
 
 {% macro decode_stream_response(method) %}
     {% if method.response_kind == "empty" %}
-        let _ = value;
+        let _ = __xidl_value;
         Ok(())
     {% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
-        let result: {{ method.response_struct }} = ::serde_json::from_value(value)?;
-        Ok(result.{{ method.response_single_field }})
+        let __xidl_result: {{ method.response_struct }} = ::serde_json::from_value(__xidl_value)?;
+        Ok(__xidl_result.{{ method.response_single_field }})
     {% else %}
-        ::serde_json::from_value(value).map_err(xidl_jsonrpc::Error::from)
+        ::serde_json::from_value(__xidl_value).map_err(xidl_jsonrpc::Error::from)
     {% endif %}
 {% endmacro %}
 
 {% macro connect_stream_endpoint(error_msg) %}
-    let endpoint = self
+    let __xidl_endpoint = self
         .endpoint
         .clone()
         .ok_or(xidl_jsonrpc::Error::Protocol("{{ error_msg }}"))?;
-    let io = xidl_jsonrpc::connect(&endpoint)
+    let __xidl_io = xidl_jsonrpc::connect(&__xidl_endpoint)
         .await
         .map_err(xidl_jsonrpc::Error::Io)?;
 {% endmacro %}
