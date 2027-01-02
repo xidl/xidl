@@ -122,6 +122,18 @@ Generate TypeScript REST client and server contracts:
 xidlc gen --out-dir out typescript-rest --client --server api.idl
 ```
 
+Generate TypeScript JSON-RPC client and server bindings:
+
+```bash
+xidlc gen --out-dir out typescript-jsonrpc api.idl
+```
+
+Generate Go JSON-RPC client and server bindings:
+
+```bash
+xidlc gen --out-dir out go-jsonrpc api.idl
+```
+
 Generate OpenAPI:
 
 ```bash
@@ -141,6 +153,8 @@ The full documentation site is live at [xidl.netlify.app](https://xidl.netlify.a
 - [HTTP & REST Basics](website/src/content/docs/rest/index.mdx)
 - [TypeScript REST Server](website/src/content/docs/rest/typescript-server.mdx)
 - [JSON-RPC Basics](website/src/content/docs/jsonrpc/index.mdx)
+- [TypeScript JSON-RPC Target](website/src/content/docs/jsonrpc/typescript-jsonrpc.mdx)
+- [Go JSON-RPC Target](website/src/content/docs/jsonrpc/go-jsonrpc.mdx)
 - [HTTP RFC](website/src/content/docs/rfc/http.mdx)
 - [JSON-RPC RFC](website/src/content/docs/rfc/jsonrpc.mdx)
 - [RFC Index](website/src/content/docs/rfc/index.mdx)
