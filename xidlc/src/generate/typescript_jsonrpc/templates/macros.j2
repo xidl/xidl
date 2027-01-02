@@ -1,0 +1,8 @@
+{% from "base_macros.j2" import render_type %}
+
+{% macro render_rpc_type(ty) -%}
+    {%- if ty.kind == "Optional" -%}{{ render_rpc_type(ty.data) }} | undefined
+    {%- elif ty.kind == "Unknown" -%}unknown
+    {%- else -%}{{ render_type(ty) }}
+    {%- endif -%}
+{% endmacro %}

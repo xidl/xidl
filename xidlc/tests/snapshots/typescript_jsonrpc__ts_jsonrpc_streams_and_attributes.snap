@@ -1,0 +1,569 @@
+---
+source: xidlc/tests/typescript_jsonrpc.rs
+expression: defs
+---
+export interface SnapshotDto {
+	id: string;
+}
+
+export interface StateApiGetAttributeModeResult {
+	return: string;
+}
+
+export interface StateApiSetAttributeModeParams {
+	mode: string;
+}
+
+export interface StateApiMatchParams {
+	type: string;
+
+	params: string;
+
+	options: string;
+}
+
+export interface StateApiMatchResult {
+	return: string;
+}
+
+export interface StateApiWatchDirectParams {
+	filter: string;
+}
+
+export interface StateApiWatchSnapshotsParams {
+	topic: string;
+}
+
+export interface StateApiWatchSnapshotsResult {
+	snapshot: SnapshotDto;
+}
+
+export interface StateApiUploadChunksParams {
+	chunk: string;
+}
+
+export interface StateApiUploadChunksResult {
+	return: number;
+}
+
+export interface StateApiChatParams {
+	room_id: string;
+
+	text: string;
+}
+
+export interface StateApiChatResult {
+	from: string;
+
+	body: string;
+}
+
+export interface StateApi {
+	get_attribute_mode($options?: JsonRpcCallOptions): Promise<string>;
+
+	set_attribute_mode(mode: string, $options?: JsonRpcCallOptions): Promise<void>;
+
+	watch_attribute_mode($options?: JsonRpcCallOptions): AsyncIterable<string>;
+
+	match(
+		_type: string,
+		params: string,
+		options: string,
+		$options?: JsonRpcCallOptions
+	): Promise<string>;
+
+	watch_direct(filter: string, $options?: JsonRpcCallOptions): AsyncIterable<SnapshotDto>;
+
+	watch_snapshots(
+		topic: string,
+		$options?: JsonRpcCallOptions
+	): AsyncIterable<StateApiWatchSnapshotsResult>;
+
+	upload_chunks(
+		$stream: AsyncIterable<StateApiUploadChunksParams>,
+		$options?: JsonRpcCallOptions
+	): Promise<number>;
+
+	chat(
+		$stream: AsyncIterable<StateApiChatParams>,
+		$options?: JsonRpcCallOptions
+	): AsyncIterable<StateApiChatResult>;
+}
+
+export class StateApiClient implements StateApi {
+	private readonly transport: JsonRpcTransport;
+
+	constructor(transport: string | HttpTransportOptions | JsonRpcTransport) {
+		if (typeof transport === 'string' || !('call' in transport)) {
+			this.transport = new HttpJsonRpcTransport(transport);
+		} else {
+			this.transport = transport;
+		}
+	}
+
+	rawTransport(): JsonRpcTransport {
+		return this.transport;
+	}
+
+	async close(): Promise<void> {
+		await this.transport.close?.();
+	}
+
+	async get_attribute_mode($options?: JsonRpcCallOptions): Promise<string> {
+		const $params = Object.create(null) as Record<string, unknown>;
+
+		try {
+			const $wire = await this.transport.call<StateApiGetAttributeModeResult>(
+				'StateApi.get_attribute_mode',
+				$params,
+				$options
+			);
+			return $xidlUnwrapSingleField<string>($wire, 'return');
+		} catch ($err: unknown) {
+			throw $xidlRehydrateError($err, []);
+		}
+	}
+
+	async set_attribute_mode(mode: string, $options?: JsonRpcCallOptions): Promise<void> {
+		const $params = Object.create(null) as Record<string, unknown>;
+
+		$params['mode'] = mode;
+
+		try {
+			await this.transport.call<unknown>('StateApi.set_attribute_mode', $params, $options);
+		} catch ($err: unknown) {
+			throw $xidlRehydrateError($err, []);
+		}
+	}
+
+	watch_attribute_mode($options?: JsonRpcCallOptions): AsyncIterable<string> {
+		const $transport = this.transport;
+		const $raises: readonly JsonRpcExceptionDeserializer[] = [];
+		return {
+			async *[Symbol.asyncIterator](): AsyncGenerator<string, void, undefined> {
+				$xidlThrowIfAborted($options?.signal);
+				if (typeof $transport.openStream !== 'function') {
+					throw JsonRpcError.invalidRequest('transport does not support streaming RPCs');
+				}
+				const $rawStream = await $transport.openStream($options);
+				const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+				try {
+					await $xidlPerformStreamHandshake($rawStream, 'StateApi.watch_attribute_mode', null);
+					const $iterable = $xidlStreamToAsyncIterable(
+						$rawStream,
+						($raw) => $raw as string,
+						$raises,
+						false
+					);
+					for await (const $item of $iterable) {
+						yield $item;
+					}
+				} catch ($err: unknown) {
+					throw $xidlRehydrateError($err, $raises);
+				} finally {
+					$unbindAbort();
+					await $rawStream.close();
+				}
+			}
+		};
+	}
+
+	async match(
+		_type: string,
+		params: string,
+		options: string,
+		$options?: JsonRpcCallOptions
+	): Promise<string> {
+		const $params = Object.create(null) as Record<string, unknown>;
+
+		$params['type'] = _type;
+
+		$params['params'] = params;
+
+		$params['options'] = options;
+
+		try {
+			const $wire = await this.transport.call<StateApiMatchResult>(
+				'StateApi.match',
+				$params,
+				$options
+			);
+			return $xidlUnwrapSingleField<string>($wire, 'return');
+		} catch ($err: unknown) {
+			throw $xidlRehydrateError($err, []);
+		}
+	}
+
+	watch_direct(filter: string, $options?: JsonRpcCallOptions): AsyncIterable<SnapshotDto> {
+		const $params = Object.create(null) as Record<string, unknown>;
+
+		$params['filter'] = filter;
+
+		const $transport = this.transport;
+		const $raises: readonly JsonRpcExceptionDeserializer[] = [];
+		return {
+			async *[Symbol.asyncIterator](): AsyncGenerator<SnapshotDto, void, undefined> {
+				$xidlThrowIfAborted($options?.signal);
+				if (typeof $transport.openStream !== 'function') {
+					throw JsonRpcError.invalidRequest('transport does not support streaming RPCs');
+				}
+				const $rawStream = await $transport.openStream($options);
+				const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+				try {
+					await $xidlPerformStreamHandshake($rawStream, 'StateApi.watch_direct', $params);
+					const $iterable = $xidlStreamToAsyncIterable(
+						$rawStream,
+						($raw) => $raw as SnapshotDto,
+						$raises,
+						false
+					);
+					for await (const $item of $iterable) {
+						yield $item;
+					}
+				} catch ($err: unknown) {
+					throw $xidlRehydrateError($err, $raises);
+				} finally {
+					$unbindAbort();
+					await $rawStream.close();
+				}
+			}
+		};
+	}
+
+	watch_snapshots(
+		topic: string,
+		$options?: JsonRpcCallOptions
+	): AsyncIterable<StateApiWatchSnapshotsResult> {
+		const $params = Object.create(null) as Record<string, unknown>;
+
+		$params['topic'] = topic;
+
+		const $transport = this.transport;
+		const $raises: readonly JsonRpcExceptionDeserializer[] = [];
+		return {
+			async *[Symbol.asyncIterator](): AsyncGenerator<
+				StateApiWatchSnapshotsResult,
+				void,
+				undefined
+			> {
+				$xidlThrowIfAborted($options?.signal);
+				if (typeof $transport.openStream !== 'function') {
+					throw JsonRpcError.invalidRequest('transport does not support streaming RPCs');
+				}
+				const $rawStream = await $transport.openStream($options);
+				const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+				try {
+					await $xidlPerformStreamHandshake($rawStream, 'StateApi.watch_snapshots', $params);
+					const $iterable = $xidlStreamToAsyncIterable(
+						$rawStream,
+						($raw) => $raw as StateApiWatchSnapshotsResult,
+						$raises,
+						false
+					);
+					for await (const $item of $iterable) {
+						yield $item;
+					}
+				} catch ($err: unknown) {
+					throw $xidlRehydrateError($err, $raises);
+				} finally {
+					$unbindAbort();
+					await $rawStream.close();
+				}
+			}
+		};
+	}
+
+	async upload_chunks(
+		$stream: AsyncIterable<StateApiUploadChunksParams>,
+		$options?: JsonRpcCallOptions
+	): Promise<number> {
+		$xidlThrowIfAborted($options?.signal);
+		if (typeof this.transport.openStream !== 'function') {
+			throw JsonRpcError.invalidRequest('transport does not support streaming RPCs');
+		}
+		const $raises: readonly JsonRpcExceptionDeserializer[] = [];
+		const $rawStream = await this.transport.openStream($options);
+		const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+		try {
+			await $xidlPerformStreamHandshake($rawStream, 'StateApi.upload_chunks', null);
+			for await (const $item of $stream) {
+				$xidlThrowIfAborted($options?.signal);
+				await $rawStream.write($item);
+			}
+			await $rawStream.closeWrite();
+			const $finalStep = await $rawStream.read();
+			if ($finalStep.done) {
+				throw JsonRpcError.invalidRequest('missing stream response');
+			}
+			const $streamErr = $xidlDecodeStreamErrorFrame($finalStep.value);
+			if ($streamErr !== null) {
+				throw $streamErr;
+			}
+
+			return $xidlUnwrapSingleField<number>($finalStep.value, 'return');
+		} catch ($err: unknown) {
+			throw $xidlRehydrateError($err, $raises);
+		} finally {
+			$unbindAbort();
+			await $rawStream.close();
+		}
+	}
+
+	chat(
+		$stream: AsyncIterable<StateApiChatParams>,
+		$options?: JsonRpcCallOptions
+	): AsyncIterable<StateApiChatResult> {
+		const $transport = this.transport;
+		const $raises: readonly JsonRpcExceptionDeserializer[] = [];
+		return {
+			async *[Symbol.asyncIterator](): AsyncGenerator<StateApiChatResult, void, undefined> {
+				$xidlThrowIfAborted($options?.signal);
+				if (typeof $transport.openStream !== 'function') {
+					throw JsonRpcError.invalidRequest('transport does not support streaming RPCs');
+				}
+				const $rawStream = await $transport.openStream($options);
+				const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+				let $writeFailure: unknown = undefined;
+				let $pumpPromise: Promise<void> | null = null;
+				try {
+					await $xidlPerformStreamHandshake($rawStream, 'StateApi.chat', null);
+					$pumpPromise = (async () => {
+						try {
+							for await (const $item of $stream) {
+								$xidlThrowIfAborted($options?.signal);
+								await $rawStream.write($item);
+							}
+							await $rawStream.closeWrite();
+						} catch ($err: unknown) {
+							$writeFailure = $err;
+							await $rawStream.close();
+						}
+					})();
+					const $iterable = $xidlStreamToAsyncIterable(
+						$rawStream,
+
+						($raw) => $raw as StateApiChatResult,
+
+						$raises,
+						false
+					);
+					for await (const $item of $iterable) {
+						yield $item;
+					}
+					await $pumpPromise;
+					if ($writeFailure !== undefined) {
+						throw $writeFailure;
+					}
+				} catch ($err: unknown) {
+					throw $xidlRehydrateError($writeFailure ?? $err, $raises);
+				} finally {
+					$unbindAbort();
+					await $rawStream.close();
+					if ($pumpPromise !== null) {
+						await $pumpPromise;
+					}
+				}
+			}
+		};
+	}
+}
+
+export interface StateApiHandler {
+	get_attribute_mode(): Promise<string> | string;
+
+	set_attribute_mode(mode: string): Promise<void> | void;
+
+	watch_attribute_mode(): AsyncIterable<string> | Promise<AsyncIterable<string>>;
+
+	match(_type: string, params: string, options: string): Promise<string> | string;
+
+	watch_direct(filter: string): AsyncIterable<SnapshotDto> | Promise<AsyncIterable<SnapshotDto>>;
+
+	watch_snapshots(
+		topic: string
+	):
+		| AsyncIterable<StateApiWatchSnapshotsResult>
+		| Promise<AsyncIterable<StateApiWatchSnapshotsResult>>;
+
+	upload_chunks($stream: AsyncIterable<StateApiUploadChunksParams>): Promise<number> | number;
+
+	chat(
+		$stream: AsyncIterable<StateApiChatParams>
+	): AsyncIterable<StateApiChatResult> | Promise<AsyncIterable<StateApiChatResult>>;
+}
+
+const $StateApi_UNARY_METHODS = new Set<string>([
+	'StateApi.get_attribute_mode',
+
+	'StateApi.set_attribute_mode',
+
+	'StateApi.match'
+]);
+
+const $StateApi_STREAM_METHODS = new Set<string>([
+	'StateApi.watch_attribute_mode',
+
+	'StateApi.watch_direct',
+
+	'StateApi.watch_snapshots',
+
+	'StateApi.upload_chunks',
+
+	'StateApi.chat'
+]);
+
+export class StateApiServer implements JsonRpcService {
+	private readonly handler: StateApiHandler;
+
+	constructor(handler: StateApiHandler) {
+		this.handler = handler;
+	}
+
+	acceptsMethod(method: string): boolean {
+		return $StateApi_UNARY_METHODS.has(method);
+	}
+
+	acceptsStream(method: string): boolean {
+		return $StateApi_STREAM_METHODS.has(method);
+	}
+
+	async handleUnary(method: string, _$params: unknown): Promise<unknown> {
+		switch (method) {
+			case 'StateApi.get_attribute_mode': {
+				$xidlAsParamsObject(_$params, []);
+
+				const $result = await this.handler.get_attribute_mode();
+				return { ['return']: $result };
+			}
+
+			case 'StateApi.set_attribute_mode': {
+				const $obj = $xidlAsParamsObject(_$params, ['mode']);
+
+				await this.handler.set_attribute_mode($obj['mode'] as string);
+				return {};
+			}
+
+			case 'StateApi.match': {
+				const $obj = $xidlAsParamsObject(_$params, ['type', 'params', 'options']);
+
+				const $result = await this.handler.match(
+					$obj['type'] as string,
+					$obj['params'] as string,
+					$obj['options'] as string
+				);
+				return { ['return']: $result };
+			}
+
+			default:
+				throw JsonRpcError.methodNotFound(method);
+		}
+	}
+
+	async validateStream(method: string, _$params: unknown): Promise<void> {
+		switch (method) {
+			case 'StateApi.watch_direct': {
+				$xidlAsParamsObject(_$params, ['filter']);
+				return;
+			}
+
+			case 'StateApi.watch_snapshots': {
+				$xidlAsParamsObject(_$params, ['topic']);
+				return;
+			}
+
+			default:
+				return;
+		}
+	}
+
+	async handleStream(
+		method: string,
+		_$params: unknown,
+		_$stream: JsonRpcDuplexStream
+	): Promise<void> {
+		switch (method) {
+			case 'StateApi.watch_attribute_mode': {
+				await $xidlPumpServerStream(_$stream, () => this.handler.watch_attribute_mode());
+				return;
+			}
+
+			case 'StateApi.watch_direct': {
+				const $obj = $xidlAsParamsObject(_$params, ['filter']);
+
+				await $xidlPumpServerStream(_$stream, () =>
+					this.handler.watch_direct($obj['filter'] as string)
+				);
+				return;
+			}
+
+			case 'StateApi.watch_snapshots': {
+				const $obj = $xidlAsParamsObject(_$params, ['topic']);
+
+				await $xidlPumpServerStream(_$stream, () =>
+					this.handler.watch_snapshots($obj['topic'] as string)
+				);
+				return;
+			}
+
+			case 'StateApi.upload_chunks': {
+				const $inbound = $xidlStreamToAsyncIterable(
+					_$stream,
+					($raw) => $raw as StateApiUploadChunksParams,
+					[],
+					false
+				);
+
+				let $result: number;
+				try {
+					$result = await this.handler.upload_chunks($inbound);
+				} catch ($err: unknown) {
+					await $xidlFinishStreamWithError(_$stream, $err);
+					return;
+				}
+				const $payload: unknown = { ['return']: $result };
+
+				try {
+					await _$stream.write($payload);
+					await _$stream.closeWrite();
+				} catch {
+					// peer disconnected before final response
+				}
+				return;
+			}
+
+			case 'StateApi.chat': {
+				const $inbound = $xidlStreamToAsyncIterable(
+					_$stream,
+					($raw) => $raw as StateApiChatParams,
+					[],
+					false
+				);
+
+				await $xidlPumpServerStream(_$stream, () => this.handler.chat($inbound));
+
+				return;
+			}
+
+			default:
+				throw JsonRpcError.methodNotFound(method);
+		}
+	}
+
+	dispatch(request: unknown): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+		return $xidlDispatchService(this, request);
+	}
+
+	dispatchJson(rawJson: string): Promise<string | null> {
+		return $xidlDispatchJson(this, rawJson);
+	}
+
+	fetch(request: Request): Promise<Response> {
+		return $xidlFetchHandler(this, request);
+	}
+
+	handleStreamSession(duplex: JsonRpcDuplexStream): Promise<void> {
+		return $xidlRunStreamSession(this, duplex);
+	}
+}
+
+export {};

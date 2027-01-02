@@ -1,0 +1,109 @@
+use std::collections::HashMap;
+use std::path::Path;
+
+use super::TypescriptJsonRpcGenerator;
+use crate::jsonrpc::Artifact;
+
+fn render_idl(source: &str, props: HashMap<String, serde_json::Value>) -> String {
+    let typed = xidl_parser::parser::parser_text(source).expect("parse idl");
+    let hir = xidl_parser::pipeline::Pipeline::lower_typed_ast(
+        typed,
+        HashMap::new(),
+        Path::new("service.idl"),
+    )
+    .expect("lower hir");
+    let doc = xidl_parser::jsonrpc_hir::project(&hir).expect("jsonrpc hir");
+    let artifacts = TypescriptJsonRpcGenerator::generate(doc, Path::new("service.idl"), props)
+        .expect("generate ts-jsonrpc");
+    artifacts
+        .into_iter()
+        .find_map(|artifact| match artifact {
+            Artifact::File(file) if file.path == "service.ts" => Some(file.content),
+            _ => None,
+        })
+        .expect("service.ts artifact")
+}
+
+#[test]
+fn rejects_disabled_client_and_server_roles() {
+    let typed =
+        xidl_parser::parser::parser_text("interface Ping { void ping(); };").expect("parse idl");
+    let hir = xidl_parser::pipeline::Pipeline::lower_typed_ast(
+        typed,
+        HashMap::new(),
+        Path::new("ping.idl"),
+    )
+    .expect("lower hir");
+    let doc = xidl_parser::jsonrpc_hir::project(&hir).expect("jsonrpc hir");
+    let err = TypescriptJsonRpcGenerator::generate(
+        doc,
+        Path::new("ping.idl"),
+        HashMap::from([
+            ("enable_client".to_string(), serde_json::Value::Bool(false)),
+            ("enable_server".to_string(), serde_json::Value::Bool(false)),
+        ]),
+    )
+    .expect_err("both client and server disabled must fail");
+    assert!(
+        err.to_string().contains("enable_client or enable_server"),
+        "{err}"
+    );
+}
+
+#[test]
+fn client_and_server_flags_control_emitted_classes() {
+    let source = "interface Echo { string ping(in string msg); };";
+    let client_only = render_idl(
+        source,
+        HashMap::from([
+            ("enable_client".to_string(), serde_json::Value::Bool(true)),
+            ("enable_server".to_string(), serde_json::Value::Bool(false)),
+        ]),
+    );
+    assert!(client_only.contains("export class EchoClient"));
+    assert!(!client_only.contains("export class EchoServer"));
+
+    let server_only = render_idl(
+        source,
+        HashMap::from([
+            ("enable_client".to_string(), serde_json::Value::Bool(false)),
+            ("enable_server".to_string(), serde_json::Value::Bool(true)),
+        ]),
+    );
+    assert!(server_only.contains("export class EchoServer"));
+    assert!(!server_only.contains("export class EchoClient"));
+}
+
+#[test]
+fn renders_non_trailing_optional_params_and_shadowed_root_types() {
+    let source = r#"
+        struct RootConfig {
+            string host;
+        };
+
+        module app {
+            struct RootConfig {
+                long port;
+            };
+
+            interface Worker {
+                ::RootConfig apply(@optional in string tag, in long retries);
+            };
+        };
+    "#;
+    let output = render_idl(source, HashMap::new());
+    assert!(
+        output.contains("import type * as $xidl_root from './service'")
+            || output.contains("import type * as $xidl_root from \"./service\""),
+        "shadowed root reference should emit $xidl_root type import:\n{output}"
+    );
+    assert!(
+        output.contains("$xidl_root.RootConfig"),
+        "shadowed root return type should reference $xidl_root.RootConfig:\n{output}"
+    );
+    let compact: String = output.split_whitespace().collect();
+    assert!(
+        compact.contains("apply(tag:string|undefined,retries:number"),
+        "non-trailing optional parameter must use `T | undefined`:\n{output}"
+    );
+}

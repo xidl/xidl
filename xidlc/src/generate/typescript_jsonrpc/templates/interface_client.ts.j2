@@ -1,0 +1,263 @@
+{% from "base_macros.j2" import render_type %}
+{% from "macros.j2" import render_rpc_type %}
+{% if doc and doc | length > 0 %}
+/**
+{% for line in doc %} * {{ line }}
+{% endfor %} */
+{% endif %}
+export interface {{ ident }} {
+{% for method in methods %}
+{% if method.doc and method.doc | length > 0 %}
+    /**
+{% for line in method.doc %}     * {{ line }}
+{% endfor %}     */
+{% endif %}
+{% if method.kind == "rpc" %}
+    {{ method.name }}({% for field in method.params_fields %}{{ field.ident }}{% if field.trailing_optional %}?{% endif %}: {{ render_type(field.ty) }}{% if field.optional and not field.trailing_optional %} | undefined{% endif %}, {% endfor %}$options?: JsonRpcCallOptions): Promise<{{ render_rpc_type(method.ret_ty) }}>;
+{% elif method.kind == "server_stream" %}
+    {{ method.name }}({% for field in method.params_fields %}{{ field.ident }}{% if field.trailing_optional %}?{% endif %}: {{ render_type(field.ty) }}{% if field.optional and not field.trailing_optional %} | undefined{% endif %}, {% endfor %}$options?: JsonRpcCallOptions): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}>;
+{% elif method.kind == "stream_source" %}
+    {{ method.name }}($options?: JsonRpcCallOptions): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}>;
+{% elif method.kind == "client_stream" %}
+    {{ method.name }}($stream: AsyncIterable<{{ render_rpc_type(method.stream_in_ty) }}>, $options?: JsonRpcCallOptions): Promise<{{ render_rpc_type(method.ret_ty) }}>;
+{% elif method.kind == "bidi_stream" %}
+    {{ method.name }}($stream: AsyncIterable<{{ render_rpc_type(method.stream_in_ty) }}>, $options?: JsonRpcCallOptions): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}>;
+{% endif %}
+{% endfor %}
+}
+
+export class {{ ident }}Client implements {{ ident }} {
+    private readonly transport: JsonRpcTransport;
+
+    constructor(transport: string | HttpTransportOptions | JsonRpcTransport) {
+        if (typeof transport === "string" || !("call" in transport)) {
+            this.transport = new HttpJsonRpcTransport(transport);
+        } else {
+            this.transport = transport;
+        }
+    }
+
+    rawTransport(): JsonRpcTransport {
+        return this.transport;
+    }
+
+    async close(): Promise<void> {
+        await this.transport.close?.();
+    }
+{% for method in methods %}
+
+{% if method.doc and method.doc | length > 0 %}
+    /**
+{% for line in method.doc %}     * {{ line }}
+{% endfor %}     */
+{% endif %}
+{% if method.kind == "rpc" %}
+    async {{ method.name }}({% for field in method.params_fields %}{{ field.ident }}{% if field.trailing_optional %}?{% endif %}: {{ render_type(field.ty) }}{% if field.optional and not field.trailing_optional %} | undefined{% endif %}, {% endfor %}$options?: JsonRpcCallOptions): Promise<{{ render_rpc_type(method.ret_ty) }}> {
+        const $params = Object.create(null) as Record<string, unknown>;
+{% for field in method.params_fields %}
+{% if field.optional %}
+        if ({{ field.ident }} !== undefined) {
+            $params[{{ field.wire_name | tojson }}] = {{ field.ident }};
+        }
+{% else %}
+        $params[{{ field.wire_name | tojson }}] = {{ field.ident }};
+{% endif %}
+{% endfor %}
+{% if method.is_oneway %}
+        if (typeof this.transport.notify === "function") {
+            await this.transport.notify({{ method.rpc_name | tojson }}, $params, $options);
+        } else {
+            await this.transport.call<unknown>({{ method.rpc_name | tojson }}, $params, $options);
+        }
+{% else %}
+        try {
+{% if method.response_kind == "empty" %}
+            await this.transport.call<unknown>({{ method.rpc_name | tojson }}, $params, $options);
+{% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+            const $wire = await this.transport.call<{{ method.response_struct }}>({{ method.rpc_name | tojson }}, $params, $options);
+            return $xidlUnwrapSingleField<{{ render_rpc_type(method.ret_ty) }}>($wire, {{ method.response_single_wire_name | tojson }});
+{% else %}
+            return await this.transport.call<{{ method.response_struct }}>({{ method.rpc_name | tojson }}, $params, $options);
+{% endif %}
+        } catch ($err: unknown) {
+            throw $xidlRehydrateError($err, [{{ method.raises_decoders | join(", ") }}]);
+        }
+{% endif %}
+    }
+{% elif method.kind == "server_stream" %}
+    {{ method.name }}({% for field in method.params_fields %}{{ field.ident }}{% if field.trailing_optional %}?{% endif %}: {{ render_type(field.ty) }}{% if field.optional and not field.trailing_optional %} | undefined{% endif %}, {% endfor %}$options?: JsonRpcCallOptions): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}> {
+        const $params = Object.create(null) as Record<string, unknown>;
+{% for field in method.params_fields %}
+{% if field.optional %}
+        if ({{ field.ident }} !== undefined) {
+            $params[{{ field.wire_name | tojson }}] = {{ field.ident }};
+        }
+{% else %}
+        $params[{{ field.wire_name | tojson }}] = {{ field.ident }};
+{% endif %}
+{% endfor %}
+        const $transport = this.transport;
+        const $raises: readonly JsonRpcExceptionDeserializer[] = [{{ method.raises_decoders | join(", ") }}];
+        return {
+            async *[Symbol.asyncIterator](): AsyncGenerator<{{ render_rpc_type(method.stream_out_ty) }}, void, undefined> {
+                $xidlThrowIfAborted($options?.signal);
+                if (typeof $transport.openStream !== "function") {
+                    throw JsonRpcError.invalidRequest("transport does not support streaming RPCs");
+                }
+                const $rawStream = await $transport.openStream($options);
+                const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+                try {
+                    await $xidlPerformStreamHandshake($rawStream, {{ method.rpc_name | tojson }}, $params);
+                    const $iterable = $xidlStreamToAsyncIterable(
+                        $rawStream,
+                        ($raw) => $raw as {{ render_rpc_type(method.stream_out_ty) }},
+                        $raises,
+                        false,
+                    );
+                    for await (const $item of $iterable) {
+                        yield $item;
+                    }
+                } catch ($err: unknown) {
+                    throw $xidlRehydrateError($err, $raises);
+                } finally {
+                    $unbindAbort();
+                    await $rawStream.close();
+                }
+            },
+        };
+    }
+{% elif method.kind == "stream_source" %}
+    {{ method.name }}($options?: JsonRpcCallOptions): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}> {
+        const $transport = this.transport;
+        const $raises: readonly JsonRpcExceptionDeserializer[] = [{{ method.raises_decoders | join(", ") }}];
+        return {
+            async *[Symbol.asyncIterator](): AsyncGenerator<{{ render_rpc_type(method.stream_out_ty) }}, void, undefined> {
+                $xidlThrowIfAborted($options?.signal);
+                if (typeof $transport.openStream !== "function") {
+                    throw JsonRpcError.invalidRequest("transport does not support streaming RPCs");
+                }
+                const $rawStream = await $transport.openStream($options);
+                const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+                try {
+                    await $xidlPerformStreamHandshake($rawStream, {{ method.rpc_name | tojson }}, null);
+                    const $iterable = $xidlStreamToAsyncIterable(
+                        $rawStream,
+                        ($raw) => $raw as {{ render_rpc_type(method.stream_out_ty) }},
+                        $raises,
+                        false,
+                    );
+                    for await (const $item of $iterable) {
+                        yield $item;
+                    }
+                } catch ($err: unknown) {
+                    throw $xidlRehydrateError($err, $raises);
+                } finally {
+                    $unbindAbort();
+                    await $rawStream.close();
+                }
+            },
+        };
+    }
+{% elif method.kind == "client_stream" %}
+    async {{ method.name }}($stream: AsyncIterable<{{ render_rpc_type(method.stream_in_ty) }}>, $options?: JsonRpcCallOptions): Promise<{{ render_rpc_type(method.ret_ty) }}> {
+        $xidlThrowIfAborted($options?.signal);
+        if (typeof this.transport.openStream !== "function") {
+            throw JsonRpcError.invalidRequest("transport does not support streaming RPCs");
+        }
+        const $raises: readonly JsonRpcExceptionDeserializer[] = [{{ method.raises_decoders | join(", ") }}];
+        const $rawStream = await this.transport.openStream($options);
+        const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+        try {
+            await $xidlPerformStreamHandshake($rawStream, {{ method.rpc_name | tojson }}, null);
+            for await (const $item of $stream) {
+                $xidlThrowIfAborted($options?.signal);
+                await $rawStream.write($item);
+            }
+            await $rawStream.closeWrite();
+            const $finalStep = await $rawStream.read();
+            if ($finalStep.done) {
+                throw JsonRpcError.invalidRequest("missing stream response");
+            }
+            const $streamErr = $xidlDecodeStreamErrorFrame($finalStep.value);
+            if ($streamErr !== null) {
+                throw $streamErr;
+            }
+{% if method.response_kind == "empty" %}
+            return;
+{% elif method.response_kind == "single_return" or method.response_kind == "single_output" %}
+            return $xidlUnwrapSingleField<{{ render_rpc_type(method.ret_ty) }}>($finalStep.value, {{ method.response_single_wire_name | tojson }});
+{% else %}
+            return $finalStep.value as {{ method.response_struct }};
+{% endif %}
+        } catch ($err: unknown) {
+            throw $xidlRehydrateError($err, $raises);
+        } finally {
+            $unbindAbort();
+            await $rawStream.close();
+        }
+    }
+{% elif method.kind == "bidi_stream" %}
+    {{ method.name }}($stream: AsyncIterable<{{ render_rpc_type(method.stream_in_ty) }}>, $options?: JsonRpcCallOptions): AsyncIterable<{{ render_rpc_type(method.stream_out_ty) }}> {
+        const $transport = this.transport;
+        const $raises: readonly JsonRpcExceptionDeserializer[] = [{{ method.raises_decoders | join(", ") }}];
+        return {
+            async *[Symbol.asyncIterator](): AsyncGenerator<{{ render_rpc_type(method.stream_out_ty) }}, void, undefined> {
+                $xidlThrowIfAborted($options?.signal);
+                if (typeof $transport.openStream !== "function") {
+                    throw JsonRpcError.invalidRequest("transport does not support streaming RPCs");
+                }
+                const $rawStream = await $transport.openStream($options);
+                const $unbindAbort = $xidlBindStreamAbort($rawStream, $options?.signal);
+                let $writeFailure: unknown = undefined;
+                let $pumpPromise: Promise<void> | null = null;
+                try {
+                    await $xidlPerformStreamHandshake($rawStream, {{ method.rpc_name | tojson }}, null);
+                    $pumpPromise = (async () => {
+                        try {
+                            for await (const $item of $stream) {
+                                $xidlThrowIfAborted($options?.signal);
+                                await $rawStream.write($item);
+                            }
+                            await $rawStream.closeWrite();
+                        } catch ($err: unknown) {
+                            $writeFailure = $err;
+                            await $rawStream.close();
+                        }
+                    })();
+                    const $iterable = $xidlStreamToAsyncIterable(
+                        $rawStream,
+{% if method.response_kind == "single_return" %}
+                        ($raw) => {
+                            if (typeof $raw === "object" && $raw !== null && $xidlHasOwn($raw, {{ method.response_single_wire_name | tojson }})) {
+                                return ($raw as {{ method.response_struct }})[{{ method.response_single_wire_name | tojson }}];
+                            }
+                            return $raw as {{ render_rpc_type(method.stream_out_ty) }};
+                        },
+{% else %}
+                        ($raw) => $raw as {{ render_rpc_type(method.stream_out_ty) }},
+{% endif %}
+                        $raises,
+                        false,
+                    );
+                    for await (const $item of $iterable) {
+                        yield $item;
+                    }
+                    await $pumpPromise;
+                    if ($writeFailure !== undefined) {
+                        throw $writeFailure;
+                    }
+                } catch ($err: unknown) {
+                    throw $xidlRehydrateError($writeFailure ?? $err, $raises);
+                } finally {
+                    $unbindAbort();
+                    await $rawStream.close();
+                    if ($pumpPromise !== null) {
+                        await $pumpPromise;
+                    }
+                }
+            },
+        };
+    }
+{% endif %}
+{% endfor %}
+}

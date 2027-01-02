@@ -79,6 +79,11 @@ fn generated_headers_include_current_version_and_git_hash_for_code_targets() {
             comment_prefix: "//",
         },
         HeaderCase {
+            lang: "typescript-jsonrpc",
+            fixture: "openrpc/simple.idl",
+            comment_prefix: "//",
+        },
+        HeaderCase {
             lang: "typescript-rest",
             fixture: "shared/http_defaults.idl",
             comment_prefix: "//",

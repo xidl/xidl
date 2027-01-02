@@ -1,0 +1,31 @@
+{% from "base_macros.j2" import render_type %}
+{% from "macros.j2" import render_rpc_type %}
+{% if nested_blocks and nested_blocks | length > 0 %}
+export namespace {{ ident }} {
+{% for block in nested_blocks %}
+{{ block }}
+{% endfor %}
+}
+{% endif %}
+{% for method in methods %}
+{% if method.emit_params_struct %}
+export interface {{ method.params_struct }} {
+{% for field in method.params_fields %}
+    {{ field.prop }}{% if field.optional %}?{% endif %}: {{ render_type(field.ty) }};
+{% endfor %}
+}
+{% endif %}
+{% if method.emit_response_struct %}
+export interface {{ method.response_struct }} {
+{% for field in method.response_fields %}
+    {{ field.prop }}{% if field.optional %}?{% endif %}: {{ render_type(field.ty) }};
+{% endfor %}
+}
+{% endif %}
+{% endfor %}
+{% if enable_client %}
+{% include "interface_client.ts.j2" %}
+{% endif %}
+{% if enable_server %}
+{% include "interface_server.ts.j2" %}
+{% endif %}

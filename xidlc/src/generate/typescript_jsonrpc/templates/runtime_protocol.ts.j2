@@ -1,0 +1,141 @@
+export const JSONRPC_VERSION = "2.0" as const;
+
+export type JsonRpcId = string | number | null;
+
+export interface JsonRpcRequest<TParams = unknown> {
+    jsonrpc: "2.0";
+    id?: JsonRpcId;
+    method: string;
+    params?: TParams;
+}
+
+export interface JsonRpcNotification<TParams = unknown> {
+    jsonrpc: "2.0";
+    method: string;
+    params?: TParams;
+}
+
+export interface JsonRpcErrorObject<TData = unknown> {
+    code: number;
+    message: string;
+    data?: TData;
+}
+
+export interface JsonRpcSuccessResponse<TResult = unknown> {
+    jsonrpc: "2.0";
+    id: JsonRpcId;
+    result: TResult;
+    error?: undefined;
+}
+
+export interface JsonRpcErrorResponse<TData = unknown> {
+    jsonrpc: "2.0";
+    id: JsonRpcId;
+    error: JsonRpcErrorObject<TData>;
+    result?: undefined;
+}
+
+export type JsonRpcResponse<TResult = unknown, TData = unknown> =
+    | JsonRpcSuccessResponse<TResult>
+    | JsonRpcErrorResponse<TData>;
+
+export const JsonRpcErrorCode = {
+    ParseError: -32700,
+    InvalidRequest: -32600,
+    MethodNotFound: -32601,
+    InvalidParams: -32602,
+    InternalError: -32603,
+    ServerError: -32000,
+} as const;
+
+export type JsonRpcErrorCodeValue =
+    | (typeof JsonRpcErrorCode)[keyof typeof JsonRpcErrorCode]
+    | number;
+
+export class JsonRpcError<TData = unknown> extends Error {
+    readonly code: number;
+    readonly data?: TData;
+
+    constructor(code: number, message: string, data?: TData) {
+        super(message);
+        this.name = "JsonRpcError";
+        this.code = code;
+        if (data !== undefined) {
+            this.data = data;
+        }
+    }
+
+    toErrorObject(): JsonRpcErrorObject<TData> {
+        return this.data !== undefined
+            ? { code: this.code, message: this.message, data: this.data }
+            : { code: this.code, message: this.message };
+    }
+
+    static fromErrorObject(error: JsonRpcErrorObject): JsonRpcError {
+        return new JsonRpcError(error.code, error.message, error.data);
+    }
+
+    static parseError(message = "Parse error", data?: unknown): JsonRpcError {
+        return new JsonRpcError(JsonRpcErrorCode.ParseError, message, data);
+    }
+
+    static invalidRequest(message = "Invalid Request", data?: unknown): JsonRpcError {
+        return new JsonRpcError(JsonRpcErrorCode.InvalidRequest, message, data);
+    }
+
+    static methodNotFound(method: string): JsonRpcError {
+        return new JsonRpcError(
+            JsonRpcErrorCode.MethodNotFound,
+            `method not found: ${method}`,
+        );
+    }
+
+    static invalidParams(message = "Invalid params", data?: unknown): JsonRpcError {
+        return new JsonRpcError(JsonRpcErrorCode.InvalidParams, message, data);
+    }
+
+    static internalError(message = "Internal error", data?: unknown): JsonRpcError {
+        return new JsonRpcError(JsonRpcErrorCode.InternalError, message, data);
+    }
+
+    static serverError(message = "Server error", data?: unknown): JsonRpcError {
+        return new JsonRpcError(JsonRpcErrorCode.ServerError, message, data);
+    }
+}
+
+export function $xidlHasOwn(obj: object, key: PropertyKey): boolean {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+export type JsonRpcExceptionDeserializer = (
+    error: JsonRpcErrorObject,
+) => JsonRpcError | null;
+
+export function $xidlRehydrateError(
+    err: unknown,
+    deserializers: readonly JsonRpcExceptionDeserializer[],
+): Error {
+    if (err instanceof JsonRpcError) {
+        const obj = err.toErrorObject();
+        let structuralMatch: JsonRpcError | null = null;
+        for (const deserialize of deserializers) {
+            const typed = deserialize(obj);
+            if (typed !== null) {
+                const ctorName = (
+                    typed.constructor as { readonly errorName?: string }
+                ).errorName;
+                if (ctorName !== undefined && ctorName === obj.message) {
+                    return typed;
+                }
+                if (structuralMatch === null) {
+                    structuralMatch = typed;
+                }
+            }
+        }
+        return structuralMatch ?? err;
+    }
+    if (err instanceof Error) {
+        return err;
+    }
+    return JsonRpcError.internalError(String(err));
+}

@@ -9,12 +9,12 @@ use crate::generate::utils::union_wire::UnionWire;
 use xidl_parser::hir;
 use xidl_parser::hir::has_annotation;
 
-pub(super) struct TsUnion<'a> {
-    pub(super) definition: &'a hir::UnionDef,
+pub(crate) struct TsUnion<'a> {
+    pub(crate) definition: &'a hir::UnionDef,
 }
 
 impl TsUnion<'_> {
-    pub(super) fn types(&self) -> Vec<TsType> {
+    pub(crate) fn types(&self) -> Vec<TsType> {
         let discriminator = self.definition.discriminator();
         self.definition
             .case

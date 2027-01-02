@@ -26,6 +26,7 @@ default = [
   "gen-rust-jsonrpc",
   "gen-rust-axum",
   "gen-typescript",
+  "gen-typescript-jsonrpc",
   "gen-typescript-rest",
   "gen-go",
   "gen-go-rest",
@@ -43,6 +44,7 @@ gen-rust = [
 gen-rust-jsonrpc = ["gen-rust", "dep:itertools"]
 gen-rust-axum = ["gen-rust", "dep:percent-encoding"]
 gen-typescript = ["dep:minijinja", "dep:include_dir"]
+gen-typescript-jsonrpc = ["gen-typescript", "dep:tsv_ts", "dep:convert_case"]
 gen-typescript-rest = ["gen-typescript", "dep:tsv_ts", "dep:convert_case"]
 gen-go = [
   "dep:icu_properties",
