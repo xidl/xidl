@@ -1,0 +1,237 @@
+package interop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+)
+
+func verifyStreamingMatrix(ctx context.Context, client *InteropHubClient) error {
+	var wg sync.WaitGroup
+	errCh := make(chan error, 6)
+	for i := int32(0); i < 6; i++ {
+		wg.Add(1)
+		go func(idx int32) {
+			defer wg.Done()
+			res, err := client.MutateBudget(ctx, fmt.Sprintf("c-%d", idx), idx)
+			if err != nil || res.Balance != idx+25 {
+				errCh <- fmt.Errorf("concurrent mutate(%d): res=%+v err=%v", idx, res, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		return err
+	}
+
+	stageWatch, err := client.WatchAttributeStage(ctx)
+	if err != nil {
+		return err
+	}
+	var stages []InteropPriority
+	for {
+		v, err := stageWatch.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		stages = append(stages, v)
+	}
+	_ = stageWatch.Close()
+	if len(stages) != 3 || stages[0] != InteropPriorityLOW || stages[2] != InteropPriorityHIGH {
+		return fmt.Errorf("watch_attribute_stage=%v", stages)
+	}
+
+	lockedWatch, err := client.WatchAttributeLockedToken(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = lockedWatch.Recv()
+	_ = lockedWatch.Close()
+	var quotaErr *InteropQuotaExceeded
+	if !errors.As(err, &quotaErr) || quotaErr.Account != "watch-locked" {
+		return fmt.Errorf("watch_attribute_locked_token expected QuotaExceeded, got %v", err)
+	}
+
+	flt := InteropPriorityMEDIUM
+	sampleStream, err := client.StreamSamples(ctx, "node", 3, &flt)
+	if err != nil {
+		return err
+	}
+	var samples []InteropMetricSample
+	for {
+		s, err := sampleStream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		samples = append(samples, s)
+	}
+	_ = sampleStream.Close()
+	if len(samples) != 3 || samples[0].Key != "node-1" || samples[2].Value != 30 || samples[0].Unit == nil || *samples[0].Unit != "MEDIUM" {
+		return fmt.Errorf("stream_samples=%+v", samples)
+	}
+
+	midFailStream, err := client.StreamSamples(ctx, "burst", 7, nil)
+	if err != nil {
+		return err
+	}
+	firstItem, err := midFailStream.Recv()
+	if err != nil || firstItem.Key != "burst-1" || firstItem.Unit != nil {
+		return fmt.Errorf("mid-stream first item=%+v err=%v", firstItem, err)
+	}
+	_, err = midFailStream.Recv()
+	_ = midFailStream.Close()
+	quotaErr = nil
+	if !errors.As(err, &quotaErr) || quotaErr.Account != "burst" || quotaErr.Limit != 5 {
+		return fmt.Errorf("expected mid-stream QuotaExceeded, got %v", err)
+	}
+
+	alertStream, err := client.StreamAlerts(ctx, "ap-southeast")
+	if err != nil {
+		return err
+	}
+	a1, err1 := alertStream.Recv()
+	a2, err2 := alertStream.Recv()
+	_, eofErr := alertStream.Recv()
+	_ = alertStream.Close()
+	if err1 != nil || err2 != nil || !errors.Is(eofErr, io.EOF) || a1.Code != "ap-southeast-WARN" || a2.Severity != 2 {
+		return fmt.Errorf("stream_alerts=%+v %+v eof=%v", a1, a2, eofErr)
+	}
+
+	ingester, err := client.IngestSamples(ctx)
+	if err != nil {
+		return err
+	}
+	w3 := int32(3)
+	if err := ingester.Send(InteropHubIngestSamplesParams{
+		Sample: InteropMetricSample{Key: "a", Value: 10, Seq: 1, Ratio: 1.0, Ok: true},
+		Weight: &w3,
+	}); err != nil {
+		return err
+	}
+	if err := ingester.Send(InteropHubIngestSamplesParams{
+		Sample: InteropMetricSample{Key: "b", Value: 12, Seq: 2, Ratio: 0.5, Ok: true},
+	}); err != nil {
+		return err
+	}
+	if sum, err := ingester.CloseAndRecv(); err != nil || sum != 42 {
+		return fmt.Errorf("ingest_samples sum=%d err=%v", sum, err)
+	}
+
+	badIngester, err := client.IngestSamples(ctx)
+	if err != nil {
+		return err
+	}
+	_ = badIngester.Send(InteropHubIngestSamplesParams{
+		Sample: InteropMetricSample{Key: "neg", Value: -4, Seq: 1, Ratio: 0, Ok: false},
+	})
+	_, err = badIngester.CloseAndRecv()
+	quotaErr = nil
+	if !errors.As(err, &quotaErr) || quotaErr.Account != "neg" || quotaErr.Requested != 4 {
+		return fmt.Errorf("expected client_stream QuotaExceeded, got %v", err)
+	}
+
+	summarizer, err := client.SummarizeTags(ctx)
+	if err != nil {
+		return err
+	}
+	for _, tg := range []string{"rpc", "go", "rpc", "ts"} {
+		if err := summarizer.Send(InteropHubSummarizeTagsParams{Tag: tg}); err != nil {
+			return err
+		}
+	}
+	tagSummary, err := summarizer.CloseAndRecv()
+	if err != nil || tagSummary.Return != 4 || tagSummary.DistinctCount != 3 {
+		return fmt.Errorf("summarize_tags=%+v err=%v", tagSummary, err)
+	}
+
+	posHitStream, err := client.FindFirstPositive(ctx)
+	if err != nil {
+		return err
+	}
+	for _, v := range []int32{-8, 0, 73, 100} {
+		if err := posHitStream.Send(InteropHubFindFirstPositiveParams{Value: v}); err != nil {
+			return err
+		}
+	}
+	if hitVal, err := posHitStream.CloseAndRecv(); err != nil || hitVal == nil || *hitVal != 73 {
+		return fmt.Errorf("find_first_positive hit=%v err=%v", hitVal, err)
+	}
+
+	posMissStream, err := client.FindFirstPositive(ctx)
+	if err != nil {
+		return err
+	}
+	for _, v := range []int32{-3, 0} {
+		if err := posMissStream.Send(InteropHubFindFirstPositiveParams{Value: v}); err != nil {
+			return err
+		}
+	}
+	if missVal, err := posMissStream.CloseAndRecv(); err != nil || missVal != nil {
+		return fmt.Errorf("find_first_positive miss=%v err=%v", missVal, err)
+	}
+
+	conv, err := client.Converse(ctx)
+	if err != nil {
+		return err
+	}
+	for i, txt := range []string{"ping", "pong"} {
+		if err := conv.Send(InteropHubConverseParams{Sender: "go", Text: txt}); err != nil {
+			return err
+		}
+		reply, err := conv.Recv()
+		if err != nil || reply.Speaker != "go->"+txt || reply.Turn != int32(i+1) {
+			return fmt.Errorf("converse reply=%+v err=%v", reply, err)
+		}
+	}
+	_ = conv.CloseSend()
+	if _, err := conv.Recv(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("converse expected EOF, got %v", err)
+	}
+	_ = conv.Close()
+
+	xform, err := client.TransformTokens(ctx)
+	if err != nil {
+		return err
+	}
+	upperTrue := true
+	if err := xform.Send(InteropHubTransformTokensParams{Token: "alpha", Upper: &upperTrue}); err != nil {
+		return err
+	}
+	if r1, err := xform.Recv(); err != nil || r1 != "ALPHA" {
+		return fmt.Errorf("transform_tokens 1=%q err=%v", r1, err)
+	}
+	if err := xform.Send(InteropHubTransformTokensParams{Token: "beta"}); err != nil {
+		return err
+	}
+	if r2, err := xform.Recv(); err != nil || r2 != "[beta]" {
+		return fmt.Errorf("transform_tokens 2=%q err=%v", r2, err)
+	}
+	_ = xform.CloseSend()
+	if _, err := xform.Recv(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("transform_tokens expected EOF, got %v", err)
+	}
+	_ = xform.Close()
+
+	badXform, err := client.TransformTokens(ctx)
+	if err != nil {
+		return err
+	}
+	_ = badXform.Send(InteropHubTransformTokensParams{Token: "ERR"})
+	_ = badXform.CloseSend()
+	_, err = badXform.Recv()
+	_ = badXform.Close()
+	quotaErr = nil
+	if !errors.As(err, &quotaErr) || quotaErr.Account != "tokens" {
+		return fmt.Errorf("transform_tokens expected QuotaExceeded, got %v", err)
+	}
+	return nil
+}

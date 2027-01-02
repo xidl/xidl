@@ -1,0 +1,229 @@
+import {
+    createNdjsonTransport,
+    interop,
+    type NdjsonEndpoint,
+} from "./interop.ts";
+
+function assert(cond: boolean, msg: string): void {
+    if (!cond) {
+        throw new Error(`TS stream assertion failed: ${msg}`);
+    }
+}
+
+async function* yieldItems<T>(items: readonly T[], delayMs = 0): AsyncIterable<T> {
+    for (const item of items) {
+        if (delayMs > 0) {
+            await new Promise((r) => setTimeout(r, delayMs));
+        }
+        yield item;
+    }
+}
+
+export async function verifyStreamingMatrix(
+    endpoint: string,
+    label: string,
+    dial: (ep: string) => Promise<NdjsonEndpoint>,
+): Promise<void> {
+    const transport = createNdjsonTransport({
+        connect: () => dial(endpoint),
+    });
+    const client = new interop.HubClient(transport);
+    try {
+        const concurrent = await Promise.all(
+            [0, 1, 2, 3, 4, 5].map((n) => client.mutate_budget(`p-${n}`, n)),
+        );
+        for (let i = 0; i < concurrent.length; i++) {
+            assert(
+                concurrent[i].balance === i + 25,
+                `${label}: concurrent[${i}]=${JSON.stringify(concurrent[i])}`,
+            );
+        }
+
+        const stages: interop.Priority[] = [];
+        for await (const s of client.watch_attribute_stage()) {
+            stages.push(s);
+        }
+        assert(
+            stages.join(",") === "LOW,MEDIUM,HIGH",
+            `${label}: watch_attribute_stage=${stages.join(",")}`,
+        );
+
+        let watchErr: unknown = null;
+        try {
+            for await (const _ of client.watch_attribute_locked_token()) {
+                // should throw QuotaExceeded
+            }
+        } catch (err: unknown) {
+            watchErr = err;
+        }
+        assert(
+            watchErr instanceof interop.QuotaExceeded &&
+                watchErr.account === "watch-locked",
+            `${label}: watch_attribute_locked_token expected QuotaExceeded, got ${String(watchErr)}`,
+        );
+
+        const samples: interop.MetricSample[] = [];
+        for await (const item of client.stream_samples("ts-src", 3, "HIGH")) {
+            samples.push(item);
+        }
+        assert(
+            samples.length === 3 &&
+                samples[0].metric_key === "ts-src-1" &&
+                samples[2].value === 30 &&
+                samples[0].unit === "HIGH",
+            `${label}: stream_samples=${JSON.stringify(samples)}`,
+        );
+
+        const partial: interop.MetricSample[] = [];
+        let midErr: unknown = null;
+        try {
+            for await (const item of client.stream_samples("ts-burst", 7)) {
+                partial.push(item);
+            }
+        } catch (err: unknown) {
+            midErr = err;
+        }
+        assert(
+            partial.length === 1 &&
+                partial[0].metric_key === "ts-burst-1" &&
+                partial[0].unit === undefined &&
+                midErr instanceof interop.QuotaExceeded &&
+                midErr.limit === 5,
+            `${label}: mid-stream QuotaExceeded failed: items=${partial.length} err=${String(midErr)}`,
+        );
+
+        const alerts: interop.HubStreamAlertsResult[] = [];
+        for await (const alert of client.stream_alerts("eu-west")) {
+            alerts.push(alert);
+        }
+        assert(
+            alerts.length === 2 &&
+                alerts[0].code === "eu-west-WARN" &&
+                alerts[1].severity === 2,
+            `${label}: stream_alerts=${JSON.stringify(alerts)}`,
+        );
+
+        const sum = await client.ingest_samples(
+            yieldItems<interop.HubIngestSamplesParams>([
+                {
+                    sample: { metric_key: "x", value: 10, seq: 1, ratio: 1, ok: true },
+                    weight: 3,
+                },
+                {
+                    sample: { metric_key: "y", value: 12, seq: 2, ratio: 0.5, ok: true },
+                },
+            ]),
+        );
+        assert(sum === 42, `${label}: ingest_samples=${sum}`);
+
+        let ingestErr: unknown = null;
+        try {
+            await client.ingest_samples(
+                yieldItems<interop.HubIngestSamplesParams>([
+                    {
+                        sample: { metric_key: "bad", value: -7, seq: 1, ratio: 0, ok: false },
+                    },
+                ]),
+            );
+        } catch (err: unknown) {
+            ingestErr = err;
+        }
+        assert(
+            ingestErr instanceof interop.QuotaExceeded &&
+                ingestErr.account === "bad" &&
+                ingestErr.requested === 7,
+            `${label}: ingest_samples expected QuotaExceeded, got ${String(ingestErr)}`,
+        );
+
+        const tagRes = await client.summarize_tags(
+            yieldItems<interop.HubSummarizeTagsParams>([
+                { tag: "a" },
+                { tag: "b" },
+                { tag: "a" },
+                { tag: "c" },
+            ]),
+        );
+        assert(
+            tagRes.return === 4 && tagRes.distinct_count === 3,
+            `${label}: summarize_tags=${JSON.stringify(tagRes)}`,
+        );
+
+        const posHit = await client.find_first_positive(
+            yieldItems<interop.HubFindFirstPositiveParams>([
+                { value: -5 },
+                { value: 0 },
+                { value: 37 },
+                { value: 99 },
+            ]),
+        );
+        assert(posHit === 37, `${label}: find_first_positive hit=${String(posHit)}`);
+
+        const posMiss = await client.find_first_positive(
+            yieldItems<interop.HubFindFirstPositiveParams>([
+                { value: -9 },
+                { value: 0 },
+            ]),
+        );
+        assert(posMiss === undefined, `${label}: find_first_positive miss=${String(posMiss)}`);
+
+        const replies: interop.HubConverseResult[] = [];
+        for await (const rep of client.converse(
+            yieldItems<interop.HubConverseParams>(
+                [
+                    { sender: "ts", text: "hello" },
+                    { sender: "ts", text: "world" },
+                ],
+                5,
+            ),
+        )) {
+            replies.push(rep);
+        }
+        assert(
+            replies.length === 2 &&
+                replies[0].speaker === "ts->hello" &&
+                replies[1].turn === 2,
+            `${label}: converse=${JSON.stringify(replies)}`,
+        );
+
+        const tokens: string[] = [];
+        for await (const tok of client.transform_tokens(
+            yieldItems<interop.HubTransformTokensParams>(
+                [
+                    { token: "one", upper: true },
+                    { token: "two" },
+                ],
+                5,
+            ),
+        )) {
+            tokens.push(tok);
+        }
+        assert(
+            tokens.join(",") === "ONE,[two]",
+            `${label}: transform_tokens=${tokens.join(",")}`,
+        );
+
+        let bidiErr: unknown = null;
+        try {
+            for await (const _ of client.transform_tokens(
+                yieldItems<interop.HubTransformTokensParams>(
+                    [
+                        { token: "ERR" },
+                        { token: "after", upper: true },
+                    ],
+                    10,
+                ),
+            )) {
+                // expect QuotaExceeded
+            }
+        } catch (err: unknown) {
+            bidiErr = err;
+        }
+        assert(
+            bidiErr instanceof interop.QuotaExceeded &&
+                bidiErr.account === "tokens",
+            `${label}: transform_tokens expected QuotaExceeded, got ${String(bidiErr)}`,
+        );
+    } finally {
+        await client.close();
+    }
+}

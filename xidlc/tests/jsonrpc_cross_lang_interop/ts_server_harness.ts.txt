@@ -1,0 +1,383 @@
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as net from "node:net";
+import * as process from "node:process";
+import { interop, serveNdjsonSession } from "./interop.ts";
+import { runTsPipeServerDaemon } from "./pipe_bridge.ts";
+
+class ReferenceHub implements interop.HubHandler {
+    private activeProfile = "default";
+    private stage: interop.Priority = "LOW";
+    private audits: string[] = [];
+
+    get_attribute_active_profile(): string {
+        return this.activeProfile;
+    }
+
+    set_attribute_active_profile(active_profile: string): void {
+        this.activeProfile = active_profile;
+    }
+
+    get_attribute_schema_version(): number {
+        return 2027;
+    }
+
+    get_attribute_stage(): interop.Priority {
+        return this.stage;
+    }
+
+    set_attribute_stage(stage: interop.Priority): void {
+        this.stage = stage;
+    }
+
+    async *watch_attribute_stage(): AsyncIterable<interop.Priority> {
+        const items: interop.Priority[] = ["LOW", "MEDIUM", "HIGH"];
+        for (const item of items) {
+            yield item;
+        }
+    }
+
+    get_attribute_locked_token(): string {
+        throw new interop.QuotaExceeded({
+            account: "locked",
+            requested: 1,
+            limit: 0,
+            hint: "token vault sealed",
+        });
+    }
+
+    async *watch_attribute_locked_token(): AsyncIterable<string> {
+        throw new interop.QuotaExceeded({
+            account: "watch-locked",
+            requested: 1,
+            limit: 0,
+            hint: "watch denied",
+        });
+        yield "";
+    }
+
+    record_audit(
+        actor: string,
+        event: interop.AuditEvent,
+        trace_id?: string,
+    ): void {
+        const trace = trace_id ?? "none";
+        if (event.kind === "1") {
+            this.audits.push(
+                `${actor}:created:${event.resource_id}:${event.priority}:${trace}`,
+            );
+        } else {
+            this.audits.push(
+                `${actor}:deleted:${event.resource_id}:${event.reason}:${trace}`,
+            );
+        }
+    }
+
+    drain_audits(): string[] {
+        const out = [...this.audits];
+        this.audits = [];
+        return out;
+    }
+
+    inspect_envelope(
+        envelope: interop.Envelope,
+        scalar: interop.ScalarPayload,
+        override_note?: string,
+    ): interop.Envelope {
+        if (envelope.id === "") {
+            throw new interop.ValidationFault({
+                field: "envelope.id",
+                reason: "empty id",
+            });
+        }
+        if (envelope.id === "PANIC_INTERNAL") {
+            throw new Error("simulated unhandled failure");
+        }
+        let summary: string;
+        if (scalar.tag === "1") {
+            summary = `count=${scalar.data}`;
+        } else if (scalar.tag === "2") {
+            summary = `label=${scalar.data}`;
+        } else {
+            summary = `flag=${scalar.data}`;
+        }
+        const total = envelope.samples.reduce((acc, item) => acc + item.value, 0);
+        const counters: Record<string, number> = {
+            ...envelope.counters,
+            sample_total: total,
+        };
+        const note = override_note !== undefined ? override_note : envelope.note;
+        return {
+            id: envelope.id,
+            created_at: envelope.created_at + 1,
+            priority: envelope.priority,
+            tags: [...envelope.tags, summary],
+            samples: envelope.samples,
+            counters,
+            indexed: envelope.indexed,
+            ...(note !== undefined ? { note } : {}),
+        };
+    }
+
+    resolve_alias(alias: string): string {
+        if (alias === "") {
+            throw new interop.ValidationFault({
+                field: "alias",
+                reason: "blank alias",
+            });
+        }
+        return `resolved:${alias}`;
+    }
+
+    try_lookup(key: string): string | undefined {
+        if (key === "hit") {
+            return "found-value";
+        }
+        return undefined;
+    }
+
+    mutate_budget(
+        account: string,
+        balance: number,
+    ): interop.HubMutateBudgetResult {
+        if (account === "") {
+            throw new interop.ValidationFault({
+                field: "account",
+                reason: "missing account",
+            });
+        }
+        if (balance < 0) {
+            throw new interop.QuotaExceeded({
+                account,
+                requested: -balance,
+                limit: 100,
+                hint: "overdraft",
+            });
+        }
+        if (balance > 100) {
+            throw new interop.QuotaExceeded({
+                account,
+                requested: balance,
+                limit: 100,
+            });
+        }
+        return {
+            return: 25,
+            balance: balance + 25,
+            receipt: `rcpt:${account}`,
+            ...(balance === 50 ? { memo: "halfway" } : {}),
+        };
+    }
+
+    async *stream_samples(
+        source: string,
+        count: number,
+        filter?: interop.Priority,
+    ): AsyncIterable<interop.MetricSample> {
+        if (count < 0) {
+            throw new interop.QuotaExceeded({
+                account: source,
+                requested: -count,
+                limit: 10,
+                hint: "negative count",
+            });
+        }
+        for (let i = 1; i <= count; i++) {
+            if (count > 5 && i === 2) {
+                throw new interop.QuotaExceeded({
+                    account: source,
+                    requested: count,
+                    limit: 5,
+                    hint: "mid-stream quota",
+                });
+            }
+            yield {
+                metric_key: `${source}-${i}`,
+                value: i * 10,
+                seq: i,
+                ratio: i * 0.5,
+                ok: i % 2 === 1,
+                ...(filter !== undefined ? { unit: filter } : {}),
+            };
+        }
+    }
+
+    async *stream_alerts(
+        region: string,
+    ): AsyncIterable<interop.HubStreamAlertsResult> {
+        yield { code: `${region}-WARN`, severity: 1 };
+        yield { code: `${region}-CRIT`, severity: 2 };
+    }
+
+    async ingest_samples(
+        stream: AsyncIterable<interop.HubIngestSamplesParams>,
+    ): Promise<number> {
+        let sum = 0;
+        for await (const item of stream) {
+            if (item.sample.value < 0) {
+                throw new interop.QuotaExceeded({
+                    account: item.sample.metric_key,
+                    requested: -item.sample.value,
+                    limit: 0,
+                    hint: "negative sample",
+                });
+            }
+            const weight = item.weight ?? 1;
+            sum += item.sample.value * weight;
+        }
+        return sum;
+    }
+
+    async summarize_tags(
+        stream: AsyncIterable<interop.HubSummarizeTagsParams>,
+    ): Promise<interop.HubSummarizeTagsResult> {
+        let total = 0;
+        const seen = new Set<string>();
+        for await (const item of stream) {
+            total += 1;
+            seen.add(item.tag);
+        }
+        return { return: total, distinct_count: seen.size };
+    }
+
+    async find_first_positive(
+        stream: AsyncIterable<interop.HubFindFirstPositiveParams>,
+    ): Promise<number | undefined> {
+        let found: number | undefined = undefined;
+        for await (const item of stream) {
+            if (found === undefined && item.value > 0) {
+                found = item.value;
+            }
+        }
+        return found;
+    }
+
+    async *converse(
+        stream: AsyncIterable<interop.HubConverseParams>,
+    ): AsyncIterable<interop.HubConverseResult> {
+        let turn = 0;
+        for await (const msg of stream) {
+            if (msg.text === "ABORT") {
+                throw new interop.QuotaExceeded({
+                    account: msg.sender,
+                    requested: 999,
+                    limit: 10,
+                    hint: "bidi quota",
+                });
+            }
+            turn += 1;
+            yield { speaker: `${msg.sender}->${msg.text}`, turn };
+        }
+    }
+
+    async *transform_tokens(
+        stream: AsyncIterable<interop.HubTransformTokensParams>,
+    ): AsyncIterable<string> {
+        for await (const msg of stream) {
+            if (msg.token === "ERR") {
+                throw new interop.QuotaExceeded({
+                    account: "tokens",
+                    requested: 1,
+                    limit: 0,
+                    hint: "bad token",
+                });
+            }
+            yield msg.upper === true
+                ? msg.token.toUpperCase()
+                : `[${msg.token}]`;
+        }
+    }
+}
+
+async function readAllText(stream: AsyncIterable<Uint8Array>): Promise<string> {
+    const decoder = new TextDecoder();
+    let out = "";
+    for await (const chunk of stream) {
+        out += decoder.decode(chunk, { stream: true });
+    }
+    out += decoder.decode();
+    return out;
+}
+
+async function main(): Promise<void> {
+    const service = new interop.HubServer(new ReferenceHub());
+    if (process.argv[2] === "--pipe") {
+        await runTsPipeServerDaemon(service);
+        return;
+    }
+    const ipcSockPath = process.argv[2];
+    if (!ipcSockPath) {
+        throw new Error("usage: server_harness.ts <ipc_sock_path|--pipe>");
+    }
+    if (fs.existsSync(ipcSockPath)) {
+        fs.unlinkSync(ipcSockPath);
+    }
+    const httpScheme = ["http", "://"].join("");
+    const tcpScheme = ["tcp", "://"].join("");
+    const ipcScheme = ["ipc", "://"].join("");
+
+    const httpSrv = http.createServer((req, res) => {
+        void (async () => {
+            const body = await readAllText(req);
+            const webReq = new Request(`${httpScheme}127.0.0.1/rpc`, {
+                method: req.method ?? "POST",
+                headers: { "content-type": "application/json" },
+                ...(req.method === "POST" ? { body } : {}),
+            });
+            const webResp = await service.fetch(webReq);
+            res.statusCode = webResp.status;
+            const ct = webResp.headers.get("content-type");
+            if (ct !== null) {
+                res.setHeader("Content-Type", ct);
+            }
+            const respText = await webResp.text();
+            res.end(respText.length > 0 ? respText : undefined);
+        })();
+    });
+
+    const tcpSrv = net.createServer({ allowHalfOpen: true }, (socket) => {
+        socket.setNoDelay(true);
+        void serveNdjsonSession(
+            { readable: socket, writable: socket },
+            service,
+        ).catch(() => {});
+    });
+
+    const ipcSrv = net.createServer({ allowHalfOpen: true }, (socket) => {
+        void serveNdjsonSession(
+            { readable: socket, writable: socket },
+            service,
+        ).catch(() => {});
+    });
+
+    await new Promise<void>((resolve) => httpSrv.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => tcpSrv.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => ipcSrv.listen(ipcSockPath, resolve));
+
+    const httpAddr = httpSrv.address() as net.AddressInfo;
+    const tcpAddr = tcpSrv.address() as net.AddressInfo;
+
+    const endpoints = {
+        http: `${httpScheme}127.0.0.1:${httpAddr.port}/rpc`,
+        tcp: `${tcpScheme}127.0.0.1:${tcpAddr.port}`,
+        ipc: `${ipcScheme}${ipcSockPath}`,
+    };
+    process.stdout.write(`READY ${JSON.stringify(endpoints)}\n`);
+
+    for await (const _ of process.stdin) {
+        // hold open until parent closes stdin
+    }
+    httpSrv.close();
+    tcpSrv.close();
+    ipcSrv.close();
+    if (fs.existsSync(ipcSockPath)) {
+        fs.unlinkSync(ipcSockPath);
+    }
+}
+
+void main().catch((err: unknown) => {
+    process.stderr.write(
+        `${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
+    );
+    process.exit(1);
+});

@@ -1,0 +1,316 @@
+package interop
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"sync"
+)
+
+type pipeFrame struct {
+	Ch      int               `json:"ch"`
+	Op      string            `json:"op"`
+	Method  string            `json:"method,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Status  int               `json:"status,omitempty"`
+	Data    string            `json:"data,omitempty"`
+}
+
+func RunPipeServerDaemon() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	handler := NewInteropHubHandler(NewReferenceHub())
+
+	var writeMu sync.Mutex
+	out := bufio.NewWriter(os.Stdout)
+	send := func(f pipeFrame) {
+		raw, err := json.Marshal(f)
+		if err != nil {
+			return
+		}
+		writeMu.Lock()
+		_, _ = out.Write(append(raw, '\n'))
+		_ = out.Flush()
+		writeMu.Unlock()
+	}
+
+	writeMu.Lock()
+	_, _ = fmt.Fprintln(out, "READY {}")
+	_ = out.Flush()
+	writeMu.Unlock()
+
+	var connsMu sync.Mutex
+	conns := make(map[int]net.Conn)
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	for scanner.Scan() {
+		var frame pipeFrame
+		if json.Unmarshal(scanner.Bytes(), &frame) != nil {
+			continue
+		}
+		switch frame.Op {
+		case "http":
+			go func(f pipeFrame) {
+				bodyBytes, _ := base64.StdEncoding.DecodeString(f.Data)
+				m := f.Method
+				if m == "" {
+					m = http.MethodPost
+				}
+				target := "http" + "://127.0.0.1/rpc"
+				req := httptest.NewRequest(m, target, bytes.NewReader(bodyBytes))
+				for k, v := range f.Headers {
+					req.Header.Set(k, v)
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				res := rec.Result()
+				respBody, _ := io.ReadAll(res.Body)
+				_ = res.Body.Close()
+				hdrs := make(map[string]string)
+				if ct := res.Header.Get("Content-Type"); ct != "" {
+					hdrs["content-type"] = ct
+				}
+				send(pipeFrame{
+					Ch:      f.Ch,
+					Op:      "http_resp",
+					Status:  res.StatusCode,
+					Headers: hdrs,
+					Data:    base64.StdEncoding.EncodeToString(respBody),
+				})
+			}(frame)
+		case "open":
+			cConn, sConn := NewDuplexPipe()
+			connsMu.Lock()
+			conns[frame.Ch] = cConn
+			connsMu.Unlock()
+			go func() { _ = handler.ServeConn(ctx, sConn) }()
+			go func(ch int, c net.Conn) {
+				buf := make([]byte, 32*1024)
+				for {
+					n, err := c.Read(buf)
+					if n > 0 {
+						send(pipeFrame{Ch: ch, Op: "data", Data: base64.StdEncoding.EncodeToString(buf[:n])})
+					}
+					if err != nil {
+						send(pipeFrame{Ch: ch, Op: "eof"})
+						return
+					}
+				}
+			}(frame.Ch, cConn)
+		case "data":
+			connsMu.Lock()
+			c := conns[frame.Ch]
+			connsMu.Unlock()
+			if c != nil {
+				chunk, _ := base64.StdEncoding.DecodeString(frame.Data)
+				_, _ = c.Write(chunk)
+			}
+		case "eof":
+			connsMu.Lock()
+			c := conns[frame.Ch]
+			connsMu.Unlock()
+			if cw, ok := c.(interface{ CloseWrite() error }); ok {
+				_ = cw.CloseWrite()
+			}
+		case "close":
+			connsMu.Lock()
+			c := conns[frame.Ch]
+			delete(conns, frame.Ch)
+			connsMu.Unlock()
+			if c != nil {
+				_ = c.Close()
+			}
+		}
+	}
+	connsMu.Lock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	connsMu.Unlock()
+	return nil
+}
+
+type PipeBridgeClient struct {
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	writeMu sync.Mutex
+	mu      sync.Mutex
+	nextCh  int
+	httpChs map[int]chan pipeFrame
+	streams map[int]*io.PipeWriter
+}
+
+func SpawnNodePipeBridge(nodeBin, scriptPath, workDir string) (*PipeBridgeClient, error) {
+	cmd := exec.Command(nodeBin, "--experimental-transform-types", "--no-warnings", scriptPath, "--pipe")
+	cmd.Dir = workDir
+	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	reader := bufio.NewReader(stdout)
+	banner, err := reader.ReadString('\n')
+	if err != nil || len(banner) < 5 {
+		_ = cmd.Process.Kill()
+		return nil, fmt.Errorf("failed reading Node pipe READY banner: %q err=%v", banner, err)
+	}
+	b := &PipeBridgeClient{
+		cmd:     cmd,
+		stdin:   stdin,
+		httpChs: make(map[int]chan pipeFrame),
+		streams: make(map[int]*io.PipeWriter),
+	}
+	go b.readLoop(reader)
+	return b, nil
+}
+
+func (b *PipeBridgeClient) send(f pipeFrame) error {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
+	_, err = b.stdin.Write(append(raw, '\n'))
+	return err
+}
+
+func (b *PipeBridgeClient) readLoop(r *bufio.Reader) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	for scanner.Scan() {
+		var f pipeFrame
+		if json.Unmarshal(scanner.Bytes(), &f) != nil {
+			continue
+		}
+		switch f.Op {
+		case "http_resp":
+			b.mu.Lock()
+			ch := b.httpChs[f.Ch]
+			delete(b.httpChs, f.Ch)
+			b.mu.Unlock()
+			if ch != nil {
+				ch <- f
+			}
+		case "data":
+			b.mu.Lock()
+			pw := b.streams[f.Ch]
+			b.mu.Unlock()
+			if pw != nil {
+				chunk, _ := base64.StdEncoding.DecodeString(f.Data)
+				_, _ = pw.Write(chunk)
+			}
+		case "eof":
+			b.mu.Lock()
+			pw := b.streams[f.Ch]
+			delete(b.streams, f.Ch)
+			b.mu.Unlock()
+			if pw != nil {
+				_ = pw.Close()
+			}
+		}
+	}
+	b.mu.Lock()
+	for _, ch := range b.httpChs {
+		close(ch)
+	}
+	for _, pw := range b.streams {
+		_ = pw.Close()
+	}
+	b.mu.Unlock()
+}
+
+func (b *PipeBridgeClient) RoundTrip(req *http.Request) (*http.Response, error) {
+	var bodyBytes []byte
+	if req.Body != nil {
+		var err error
+		bodyBytes, err = io.ReadAll(req.Body)
+		_ = req.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	hdrs := make(map[string]string)
+	for k, vals := range req.Header {
+		if len(vals) > 0 {
+			hdrs[k] = vals[0]
+		}
+	}
+	wait := make(chan pipeFrame, 1)
+	b.mu.Lock()
+	b.nextCh++
+	ch := b.nextCh
+	b.httpChs[ch] = wait
+	b.mu.Unlock()
+	if err := b.send(pipeFrame{Ch: ch, Op: "http", Method: req.Method, Headers: hdrs, Data: base64.StdEncoding.EncodeToString(bodyBytes)}); err != nil {
+		return nil, err
+	}
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case respFrame, ok := <-wait:
+		if !ok {
+			return nil, io.ErrUnexpectedEOF
+		}
+		rawBody, _ := base64.StdEncoding.DecodeString(respFrame.Data)
+		h := make(http.Header)
+		for k, v := range respFrame.Headers {
+			h.Set(k, v)
+		}
+		return &http.Response{
+			StatusCode: respFrame.Status,
+			Status:     fmt.Sprintf("%d", respFrame.Status),
+			Header:     h,
+			Body:       io.NopCloser(bytes.NewReader(rawBody)),
+			Request:    req,
+		}, nil
+	}
+}
+
+func (b *PipeBridgeClient) DialConn(_ context.Context) (net.Conn, error) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	b.mu.Lock()
+	b.nextCh++
+	ch := b.nextCh
+	b.streams[ch] = inW
+	b.mu.Unlock()
+	if err := b.send(pipeFrame{Ch: ch, Op: "open"}); err != nil {
+		return nil, err
+	}
+	go func() {
+		buf := make([]byte, 32*1024)
+		for {
+			n, err := outR.Read(buf)
+			if n > 0 {
+				_ = b.send(pipeFrame{Ch: ch, Op: "data", Data: base64.StdEncoding.EncodeToString(buf[:n])})
+			}
+			if err != nil {
+				_ = b.send(pipeFrame{Ch: ch, Op: "eof"})
+				return
+			}
+		}
+	}()
+	return &duplexPipeConn{reader: inR, writer: outW}, nil
+}
+
+func (b *PipeBridgeClient) Close() {
+	_ = b.stdin.Close()
+	_ = b.cmd.Wait()
+}

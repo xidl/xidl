@@ -1,0 +1,292 @@
+import * as childProcess from "node:child_process";
+import * as process from "node:process";
+import {
+    type FetchLike,
+    type JsonRpcService,
+    type NdjsonEndpoint,
+    serveNdjsonSession,
+} from "./interop.ts";
+
+interface PipeFrame {
+    ch: number;
+    op: string;
+    method?: string;
+    headers?: Record<string, string>;
+    status?: number;
+    data?: string;
+}
+
+function toBase64(bytes: Uint8Array): string {
+    return Buffer.from(bytes).toString("base64");
+}
+
+function fromBase64(b64: string): Uint8Array {
+    return new Uint8Array(Buffer.from(b64, "base64"));
+}
+
+export async function runTsPipeServerDaemon(service: JsonRpcService): Promise<void> {
+    const send = (frame: PipeFrame): void => {
+        process.stdout.write(`${JSON.stringify(frame)}\n`);
+    };
+    const pipeHttp = ["pipe", "://http"].join("");
+    const pipeTcp = ["pipe", "://ndjson"].join("");
+    const pipeIpc = ["pipe", "://ipc"].join("");
+    process.stdout.write(
+        `READY ${JSON.stringify({ http: pipeHttp, tcp: pipeTcp, ipc: pipeIpc })}\n`,
+    );
+
+    const httpScheme = ["http", "://"].join("");
+    const streams = new Map<
+        number,
+        { push: (chunk: Uint8Array) => void; end: () => void }
+    >();
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for await (const rawChunk of process.stdin) {
+        buffer += decoder.decode(rawChunk, { stream: true });
+        let nl = buffer.indexOf("\n");
+        while (nl !== -1) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            nl = buffer.indexOf("\n");
+            if (line.length === 0) {
+                continue;
+            }
+            const frame = JSON.parse(line) as PipeFrame;
+            if (frame.op === "http") {
+                void (async () => {
+                    const bodyBytes = frame.data ? fromBase64(frame.data) : new Uint8Array();
+                    const bodyText = new TextDecoder().decode(bodyBytes);
+                    const method = frame.method ?? "POST";
+                    const req = new Request(`${httpScheme}127.0.0.1/rpc`, {
+                        method,
+                        headers: frame.headers ?? { "content-type": "application/json" },
+                        ...(method === "POST" ? { body: bodyText } : {}),
+                    });
+                    const resp = await service.fetch(req);
+                    const respBytes = new Uint8Array(await resp.arrayBuffer());
+                    const headers: Record<string, string> = {};
+                    const ct = resp.headers.get("content-type");
+                    if (ct !== null) {
+                        headers["content-type"] = ct;
+                    }
+                    send({
+                        ch: frame.ch,
+                        op: "http_resp",
+                        status: resp.status,
+                        headers,
+                        data: toBase64(respBytes),
+                    });
+                })();
+            } else if (frame.op === "open") {
+                let ctrlRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+                let ended = false;
+                const readable = new ReadableStream<Uint8Array>({
+                    start(c) {
+                        ctrlRef = c;
+                    },
+                });
+                const writable = new WritableStream<Uint8Array | string>({
+                    write(chunk) {
+                        const bytes =
+                            typeof chunk === "string"
+                                ? new TextEncoder().encode(chunk)
+                                : chunk;
+                        send({ ch: frame.ch, op: "data", data: toBase64(bytes) });
+                    },
+                    close() {
+                        send({ ch: frame.ch, op: "eof" });
+                    },
+                    abort() {
+                        send({ ch: frame.ch, op: "eof" });
+                    },
+                });
+                streams.set(frame.ch, {
+                    push(chunk: Uint8Array) {
+                        if (!ended) {
+                            ctrlRef?.enqueue(chunk);
+                        }
+                    },
+                    end() {
+                        if (!ended) {
+                            ended = true;
+                            try {
+                                ctrlRef?.close();
+                            } catch {
+                                // already closed
+                            }
+                        }
+                    },
+                });
+                void serveNdjsonSession({ readable, writable }, service).catch(() => {});
+            } else if (frame.op === "data") {
+                if (frame.data) {
+                    streams.get(frame.ch)?.push(fromBase64(frame.data));
+                }
+            } else if (frame.op === "eof" || frame.op === "close") {
+                streams.get(frame.ch)?.end();
+                if (frame.op === "close") {
+                    streams.delete(frame.ch);
+                }
+            }
+        }
+    }
+}
+
+export class GoPipeBridgeClient {
+    private readonly proc: childProcess.ChildProcess;
+    private nextCh = 1;
+    private readonly httpWaiters = new Map<number, (f: PipeFrame) => void>();
+    private readonly streamControllers = new Map<
+        number,
+        { push: (chunk: Uint8Array) => void; end: () => void }
+    >();
+
+    private constructor(proc: childProcess.ChildProcess) {
+        this.proc = proc;
+    }
+
+    static async spawn(goRunnerBin: string, workDir: string): Promise<GoPipeBridgeClient> {
+        const proc = childProcess.spawn(goRunnerBin, ["--mode=serve-pipe"], {
+            cwd: workDir,
+            stdio: ["pipe", "pipe", "inherit"],
+        });
+        const bridge = new GoPipeBridgeClient(proc);
+        await bridge.startReader();
+        return bridge;
+    }
+
+    private send(frame: PipeFrame): void {
+        this.proc.stdin.write(`${JSON.stringify(frame)}\n`);
+    }
+
+    private startReader(): Promise<void> {
+        return new Promise<void>((resolve, reject) => {
+            let bannerSeen = false;
+            let buffer = "";
+            const decoder = new TextDecoder();
+            this.proc.stdout.on("data", (raw: unknown) => {
+                const chunk = raw as Uint8Array;
+                buffer += decoder.decode(chunk, { stream: true });
+                let nl = buffer.indexOf("\n");
+                while (nl !== -1) {
+                    const line = buffer.slice(0, nl).trim();
+                    buffer = buffer.slice(nl + 1);
+                    nl = buffer.indexOf("\n");
+                    if (!line) {
+                        continue;
+                    }
+                    if (!bannerSeen) {
+                        if (line.startsWith("READY ")) {
+                            bannerSeen = true;
+                            resolve();
+                        } else {
+                            reject(new Error(`unexpected Go pipe banner: ${line}`));
+                        }
+                        continue;
+                    }
+                    const frame = JSON.parse(line) as PipeFrame;
+                    if (frame.op === "http_resp") {
+                        const waiter = this.httpWaiters.get(frame.ch);
+                        this.httpWaiters.delete(frame.ch);
+                        waiter?.(frame);
+                    } else if (frame.op === "data" && frame.data) {
+                        this.streamControllers.get(frame.ch)?.push(fromBase64(frame.data));
+                    } else if (frame.op === "eof") {
+                        this.streamControllers.get(frame.ch)?.end();
+                        this.streamControllers.delete(frame.ch);
+                    }
+                }
+            });
+            this.proc.once("error", (err: unknown) => {
+                if (!bannerSeen) {
+                    reject(err instanceof Error ? err : new Error(String(err)));
+                }
+            });
+        });
+    }
+
+    createFetch(): FetchLike {
+        return async (_input, init): Promise<Response> => {
+            const ch = this.nextCh++;
+            const method = init?.method ?? "POST";
+            const headers: Record<string, string> = {};
+            if (init?.headers && typeof init.headers === "object") {
+                for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+                    headers[k] = v;
+                }
+            }
+            const bodyStr = typeof init?.body === "string" ? init.body : "";
+            const bodyBytes = new TextEncoder().encode(bodyStr);
+            const respFrame = await new Promise<PipeFrame>((resolve) => {
+                this.httpWaiters.set(ch, resolve);
+                this.send({
+                    ch,
+                    op: "http",
+                    method,
+                    headers,
+                    data: toBase64(bodyBytes),
+                });
+            });
+            const rawBytes = respFrame.data ? fromBase64(respFrame.data) : new Uint8Array();
+            const status = respFrame.status ?? 200;
+            return new Response(
+                status === 204 ? null : new TextDecoder().decode(rawBytes),
+                {
+                    status,
+                    headers: respFrame.headers ?? {},
+                },
+            );
+        };
+    }
+
+    dialEndpoint(): Promise<NdjsonEndpoint> {
+        const ch = this.nextCh++;
+        let ctrlRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+        let ended = false;
+        const readable = new ReadableStream<Uint8Array>({
+            start(c) {
+                ctrlRef = c;
+            },
+        });
+        this.streamControllers.set(ch, {
+            push(chunk: Uint8Array) {
+                if (!ended) {
+                    ctrlRef?.enqueue(chunk);
+                }
+            },
+            end() {
+                if (!ended) {
+                    ended = true;
+                    try {
+                        ctrlRef?.close();
+                    } catch {
+                        // already closed
+                    }
+                }
+            },
+        });
+        this.send({ ch, op: "open" });
+        const sendFrame = (f: PipeFrame) => this.send(f);
+        const writable = new WritableStream<Uint8Array | string>({
+            write(chunk) {
+                const bytes =
+                    typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk;
+                sendFrame({ ch, op: "data", data: toBase64(bytes) });
+            },
+            close() {
+                sendFrame({ ch, op: "eof" });
+            },
+            abort() {
+                sendFrame({ ch, op: "close" });
+            },
+        });
+        return Promise.resolve({ readable, writable });
+    }
+
+    close(): void {
+        this.proc.stdin.end();
+        this.proc.kill();
+    }
+}

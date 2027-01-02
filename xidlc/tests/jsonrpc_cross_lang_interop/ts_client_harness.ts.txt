@@ -1,0 +1,289 @@
+import * as net from "node:net";
+import * as process from "node:process";
+import {
+    createFetchTransport,
+    createNdjsonTransport,
+    interop,
+    JsonRpcError,
+    JsonRpcErrorCode,
+    type FetchLike,
+    type JsonRpcTransport,
+    type NdjsonEndpoint,
+} from "./interop.ts";
+import { GoPipeBridgeClient } from "./pipe_bridge.ts";
+import { verifyStreamingMatrix } from "./stream_checks.ts";
+import { verifyRawWireEnvelopes } from "./wire_checks.ts";
+
+export function assert(cond: boolean, msg: string): void {
+    if (!cond) {
+        throw new Error(`TS assertion failed: ${msg}`);
+    }
+}
+
+export function dialEndpoint(endpoint: string): Promise<NdjsonEndpoint> {
+    const tcpPrefix = ["tcp", "://"].join("");
+    const ipcPrefix = ["ipc", "://"].join("");
+    return new Promise<NdjsonEndpoint>((resolve, reject) => {
+        let sock: net.Socket;
+        if (endpoint.startsWith(tcpPrefix)) {
+            const addr = endpoint.slice(tcpPrefix.length);
+            const colon = addr.lastIndexOf(":");
+            const host = addr.slice(0, colon);
+            const port = Number(addr.slice(colon + 1));
+            sock = net.createConnection({ host, port, allowHalfOpen: true });
+            sock.setNoDelay(true);
+        } else if (endpoint.startsWith(ipcPrefix)) {
+            const sockPath = endpoint.slice(ipcPrefix.length);
+            sock = net.createConnection({ path: sockPath, allowHalfOpen: true });
+        } else {
+            reject(new Error(`unsupported NDJSON endpoint: ${endpoint}`));
+            return;
+        }
+        const onConnect = () => {
+            sock.off("error", onErr);
+            resolve({ readable: sock, writable: sock });
+        };
+        const onErr = (err: unknown) => {
+            sock.off("connect", onConnect);
+            reject(err instanceof Error ? err : new Error(String(err)));
+        };
+        sock.once("connect", onConnect);
+        sock.once("error", onErr);
+    });
+}
+
+async function verifyUnaryMatrix(transport: JsonRpcTransport, label: string): Promise<void> {
+    const client = new interop.HubClient(transport);
+
+    const ver = await client.get_attribute_schema_version();
+    assert(ver === 2027, `${label}: schema_version=${ver}`);
+
+    await client.set_attribute_active_profile("ts-profile");
+    const prof = await client.get_attribute_active_profile();
+    assert(prof === "ts-profile", `${label}: active_profile=${prof}`);
+
+    await client.set_attribute_stage("MEDIUM");
+    const st = await client.get_attribute_stage();
+    assert(st === "MEDIUM", `${label}: stage=${st}`);
+
+    let caughtLocked: unknown = null;
+    try {
+        await client.get_attribute_locked_token();
+    } catch (err: unknown) {
+        caughtLocked = err;
+    }
+    assert(
+        caughtLocked instanceof interop.QuotaExceeded &&
+            caughtLocked instanceof JsonRpcError &&
+            caughtLocked.code === JsonRpcErrorCode.ServerError &&
+            caughtLocked.account === "locked" &&
+            caughtLocked.hint === "token vault sealed",
+        `${label}: expected QuotaExceeded on locked_token, got ${String(caughtLocked)}`,
+    );
+
+    // @oneway notifications (with & without @optional trace_id)
+    await client.record_audit(
+        "ts-actor",
+        { kind: "1", resource_id: "item-1", priority: "HIGH" },
+        "trace-77",
+    );
+    await client.record_audit("ts-actor", {
+        kind: "2",
+        resource_id: "item-2",
+        reason: "retired",
+    });
+    const audits: string[] = [];
+    for (let attempt = 0; attempt < 20 && audits.length < 2; attempt += 1) {
+        audits.push(...(await client.drain_audits()));
+        if (audits.length < 2) {
+            await new Promise((r) => setTimeout(r, 15));
+        }
+    }
+    audits.sort();
+    assert(
+        audits.length === 2 &&
+            audits[0] === "ts-actor:created:item-1:HIGH:trace-77" &&
+            audits[1] === "ts-actor:deleted:item-2:retired:none",
+        `${label}: unexpected audits=${JSON.stringify(audits)}`,
+    );
+
+    // Struct inheritance, @rename, nested structs, sequences, maps, unions, @optional
+    const s1: interop.MetricSample = {
+        metric_key: "cpu",
+        value: 30,
+        seq: 1,
+        ratio: 0.75,
+        ok: true,
+        unit: "pct",
+    };
+    const s2: interop.MetricSample = {
+        metric_key: "mem",
+        value: 12,
+        seq: 2,
+        ratio: 0.5,
+        ok: false,
+    };
+    const env: interop.Envelope = {
+        id: "env-ts-1",
+        created_at: 1700000000100,
+        priority: "HIGH",
+        tags: ["ts"],
+        samples: [s1, s2],
+        counters: { base: 1 },
+        indexed: { cpu: s1 },
+    };
+
+    const out1 = await client.inspect_envelope(env, { tag: "2", data: "hello" });
+    assert(
+        out1.id === "env-ts-1" &&
+            out1.created_at === 1700000000101 &&
+            out1.counters.sample_total === 42 &&
+            out1.tags.length === 2 &&
+            out1.tags[1] === "label=hello" &&
+            out1.note === undefined &&
+            out1.samples[0].metric_key === "cpu" &&
+            out1.samples[0].unit === "pct" &&
+            out1.samples[1].unit === undefined,
+        `${label}: inspect_envelope out1 mismatch=${JSON.stringify(out1)}`,
+    );
+
+    const out2 = await client.inspect_envelope(
+        env,
+        { tag: "3", data: false },
+        "ts-note",
+    );
+    assert(
+        out2.note === "ts-note" && out2.tags[1] === "flag=false",
+        `${label}: inspect_envelope out2 mismatch=${JSON.stringify(out2)}`,
+    );
+
+    let caughtVal: unknown = null;
+    try {
+        await client.inspect_envelope({ ...env, id: "" }, { tag: "1", data: 0 });
+    } catch (err: unknown) {
+        caughtVal = err;
+    }
+    assert(
+        caughtVal instanceof interop.ValidationFault &&
+            caughtVal.field === "envelope.id" &&
+            caughtVal.reason === "empty id",
+        `${label}: expected ValidationFault, got ${String(caughtVal)}`,
+    );
+
+    // Single out, single @optional out (hit & miss!), and multi-output inout/out/@optional out
+    const resolved = await client.resolve_alias("cache");
+    assert(resolved === "resolved:cache", `${label}: resolve_alias=${resolved}`);
+
+    const hit = await client.try_lookup("hit");
+    assert(hit === "found-value", `${label}: try_lookup hit=${String(hit)}`);
+    const miss = await client.try_lookup("miss");
+    assert(miss === undefined, `${label}: try_lookup miss=${String(miss)}`);
+
+    const b1 = await client.mutate_budget("acct-ts", 50);
+    assert(
+        b1.return === 25 &&
+            b1.balance === 75 &&
+            b1.receipt === "rcpt:acct-ts" &&
+            b1.memo === "halfway",
+        `${label}: mutate_budget 50=${JSON.stringify(b1)}`,
+    );
+    const b2 = await client.mutate_budget("acct-ts", 20);
+    assert(
+        b2.balance === 45 && b2.memo === undefined,
+        `${label}: mutate_budget 20=${JSON.stringify(b2)}`,
+    );
+
+    let caughtQuota: unknown = null;
+    try {
+        await client.mutate_budget("acct-ts", 180);
+    } catch (err: unknown) {
+        caughtQuota = err;
+    }
+    assert(
+        caughtQuota instanceof interop.QuotaExceeded &&
+            caughtQuota.requested === 180 &&
+            caughtQuota.limit === 100 &&
+            caughtQuota.hint === undefined,
+        `${label}: expected QuotaExceeded without hint, got ${String(caughtQuota)}`,
+    );
+}
+
+async function main(): Promise<void> {
+    if (process.argv[2] === "--pipe") {
+        const [goRunner, goDir] = process.argv.slice(3);
+        if (!goRunner || !goDir) {
+            throw new Error("usage: client_harness.ts --pipe <goRunner> <goDir>");
+        }
+        const bridge = await GoPipeBridgeClient.spawn(goRunner, goDir);
+        const fakeUrl = `${["http", "://"].join("")}127.0.0.1/rpc`;
+        const customFetch: FetchLike = bridge.createFetch();
+        try {
+            await verifyUnaryMatrix(
+                createFetchTransport({
+                    endpoint: fakeUrl,
+                    fetch: customFetch,
+                    headers: { "x-interop-client": "ts" },
+                }),
+                "ts->go(pipe-http)",
+            );
+            const ndjson = createNdjsonTransport({
+                connect: () => bridge.dialEndpoint(),
+            });
+            try {
+                await verifyUnaryMatrix(ndjson, "ts->go(pipe-ndjson)");
+            } finally {
+                await ndjson.close();
+            }
+            await verifyStreamingMatrix("pipe", "ts->go(pipe-stream)", () =>
+                bridge.dialEndpoint(),
+            );
+            await verifyRawWireEnvelopes(
+                fakeUrl,
+                customFetch,
+                () => bridge.dialEndpoint(),
+            );
+        } finally {
+            bridge.close();
+        }
+        return;
+    }
+
+    const [httpUrl, tcpEndpoint, ipcEndpoint] = process.argv.slice(2);
+    if (!httpUrl || !tcpEndpoint || !ipcEndpoint) {
+        throw new Error("usage: client_harness.ts <httpUrl> <tcpEndpoint> <ipcEndpoint>");
+    }
+
+    await verifyUnaryMatrix(
+        createFetchTransport({
+            endpoint: httpUrl,
+            headers: { "x-interop-client": "ts" },
+        }),
+        "ts->go(http)",
+    );
+
+    for (const [ep, name] of [
+        [tcpEndpoint, "ts->go(tcp)"],
+        [ipcEndpoint, "ts->go(ipc)"],
+    ] as const) {
+        const ndjson = createNdjsonTransport({ connect: () => dialEndpoint(ep) });
+        try {
+            await verifyUnaryMatrix(ndjson, name);
+        } finally {
+            await ndjson.close();
+        }
+        await verifyStreamingMatrix(ep, name, dialEndpoint);
+    }
+
+    await verifyRawWireEnvelopes(
+        httpUrl,
+        globalThis.fetch.bind(globalThis),
+        () => dialEndpoint(tcpEndpoint),
+    );
+}
+
+void main().catch((err: unknown) => {
+    process.stderr.write(
+        `${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
+    );
+    process.exit(1);
+});

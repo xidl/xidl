@@ -1,0 +1,167 @@
+import {
+    createNdjsonDuplexStream,
+    type FetchLike,
+    JsonRpcErrorCode,
+    type NdjsonEndpoint,
+} from "./interop.ts";
+
+function assert(cond: boolean, msg: string): asserts cond {
+    if (!cond) {
+        throw new Error(`TS wire parity assertion failed: ${msg}`);
+    }
+}
+
+export async function verifyRawWireEnvelopes(
+    httpUrl: string,
+    fetchFn: FetchLike,
+    dial: () => Promise<NdjsonEndpoint>,
+): Promise<void> {
+    const postRaw = async (body: string): Promise<{ status: number; text: string }> => {
+        const resp = await fetchFn(httpUrl, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body,
+        });
+        return { status: resp.status, text: await resp.text() };
+    };
+
+    const assertErrCode = async (
+        label: string,
+        body: string,
+        wantCode: number,
+    ): Promise<Record<string, unknown>> => {
+        const { status, text } = await postRaw(body);
+        assert(status === 200, `${label}: expected HTTP 200, got ${status} (${text})`);
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        const errObj = parsed.error as Record<string, unknown> | undefined;
+        assert(
+            parsed.jsonrpc === "2.0" &&
+                errObj !== undefined &&
+                errObj.code === wantCode,
+            `${label}: expected code ${wantCode}, got ${text}`,
+        );
+        return errObj;
+    };
+
+    // -32700.. -32603 + -32000 on Go Server
+    await assertErrCode("parse-error", '{"jsonrpc":"2.0",', JsonRpcErrorCode.ParseError);
+    await assertErrCode("empty-batch", "[]", JsonRpcErrorCode.InvalidRequest);
+    await assertErrCode(
+        "bad-version",
+        '{"jsonrpc":"1.0","id":1,"method":"interop.Hub.drain_audits"}',
+        JsonRpcErrorCode.InvalidRequest,
+    );
+    await assertErrCode(
+        "method-not-found",
+        '{"jsonrpc":"2.0","id":2,"method":"interop.Hub.nonexistent"}',
+        JsonRpcErrorCode.MethodNotFound,
+    );
+    await assertErrCode(
+        "missing-param",
+        '{"jsonrpc":"2.0","id":3,"method":"interop.Hub.resolve_alias","params":{}}',
+        JsonRpcErrorCode.InvalidParams,
+    );
+    await assertErrCode(
+        "null-required-param",
+        '{"jsonrpc":"2.0","id":4,"method":"interop.Hub.resolve_alias","params":{"alias":null}}',
+        JsonRpcErrorCode.InvalidParams,
+    );
+    await assertErrCode(
+        "internal-error",
+        '{"jsonrpc":"2.0","id":5,"method":"interop.Hub.inspect_envelope","params":{"envelope":{"id":"PANIC_INTERNAL","created_at":1,"priority":"LOW","tags":[],"samples":[],"counters":{},"indexed":{}},"scalar":{"tag":"1","data":1}}}',
+        JsonRpcErrorCode.InternalError,
+    );
+
+    const excErr = await assertErrCode(
+        "custom-exc",
+        '{"jsonrpc":"2.0","id":6,"method":"interop.Hub.get_attribute_locked_token","params":{}}',
+        JsonRpcErrorCode.ServerError,
+    );
+    const excData = excErr.data as Record<string, unknown> | undefined;
+    assert(
+        excErr.message === "QuotaExceeded" &&
+            excData !== undefined &&
+            excData.account === "locked" &&
+            excData.hint === "token vault sealed",
+        `unexpected Go exception error shape: ${JSON.stringify(excErr)}`,
+    );
+
+    // -32600 when invoking a streaming method over unary HTTP POST
+    await assertErrCode(
+        "stream-over-http",
+        '{"jsonrpc":"2.0","id":7,"method":"interop.Hub.stream_samples","params":{"source":"s","count":1}}',
+        JsonRpcErrorCode.InvalidRequest,
+    );
+    // Explicit JSON null on @optional in string param normalizes to absent (omitted note)
+    const optOut = await postRaw(
+        '{"jsonrpc":"2.0","id":8,"method":"interop.Hub.inspect_envelope","params":{"envelope":{"id":"opt-null","created_at":1,"priority":"LOW","tags":[],"samples":[],"counters":{},"indexed":{}},"scalar":{"tag":"1","data":1},"override_note":null}}',
+    );
+    const optParsed = JSON.parse(optOut.text) as {
+        result?: { return?: Record<string, unknown> };
+    };
+    assert(
+        optOut.status === 200 &&
+            optParsed.result?.return !== undefined &&
+            !("note" in optParsed.result.return),
+        `expected null @optional param to normalize to omitted note, got ${optOut.text}`,
+    );
+    // HTTP GET returns 405 Method Not Allowed
+    const getResp = await fetchFn(httpUrl, { method: "GET" });
+    assert(getResp.status === 405, `expected HTTP 405 on GET, got ${getResp.status}`);
+
+    // @oneway notification HTTP 204 No Content
+    const notifyOut = await postRaw(
+        '{"jsonrpc":"2.0","method":"interop.Hub.record_audit","params":{"actor":"ts-wire","event":{"kind":"2","resource_id":"r1","reason":"wire"}}}',
+    );
+    assert(
+        notifyOut.status === 204 && notifyOut.text.trim() === "",
+        `expected 204 empty notification response, got ${notifyOut.status} ${notifyOut.text}`,
+    );
+
+    // Batch [notification, call]
+    const batchOut = await postRaw(
+        '[{"jsonrpc":"2.0","method":"interop.Hub.record_audit","params":{"actor":"ts-batch","event":{"kind":"2","resource_id":"r2","reason":"b"}}},{"jsonrpc":"2.0","id":"tb-1","method":"interop.Hub.drain_audits","params":{}}]',
+    );
+    const batchArr = JSON.parse(batchOut.text) as Array<Record<string, unknown>>;
+    assert(
+        batchOut.status === 200 && Array.isArray(batchArr) && batchArr.length === 1 && batchArr[0].id === "tb-1",
+        `unexpected Go batch response: ${batchOut.text}`,
+    );
+
+    // Raw NDJSON single-return @bidi_stream framing + terminal error frame on Go Server
+    const duplex = createNdjsonDuplexStream(await dial());
+    try {
+        await duplex.write({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "interop.Hub.transform_tokens",
+            params: null,
+        });
+        const ack = (await duplex.read()).value as Record<string, unknown>;
+        assert(
+            ack.jsonrpc === "2.0" && ack.id === 1 && ack.result === null,
+            `unexpected Go stream handshake ack: ${JSON.stringify(ack)}`,
+        );
+
+        await duplex.write({ token: "go", upper: true });
+        const item = (await duplex.read()).value as Record<string, unknown>;
+        assert(
+            Object.keys(item).length === 1 && item.return === "GO",
+            `expected single-return bidi frame {"return":"GO"}, got ${JSON.stringify(item)}`,
+        );
+
+        await duplex.write({ token: "ERR" });
+        const errFrame = (await duplex.read()).value as Record<string, unknown>;
+        const errInner = errFrame.error as Record<string, unknown> | undefined;
+        assert(
+            errFrame.jsonrpc === "2.0" &&
+                errFrame.id === null &&
+                errInner !== undefined &&
+                errInner.code === JsonRpcErrorCode.ServerError &&
+                errInner.message === "QuotaExceeded",
+            `unexpected Go stream error frame: ${JSON.stringify(errFrame)}`,
+        );
+    } finally {
+        await duplex.close();
+    }
+}

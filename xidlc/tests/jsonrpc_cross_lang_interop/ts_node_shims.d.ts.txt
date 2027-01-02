@@ -1,0 +1,110 @@
+declare class Buffer extends Uint8Array {
+    static from(data: Uint8Array): Buffer;
+    static from(data: string, encoding: string): Buffer;
+    toString(encoding?: string): string;
+}
+
+declare module "node:child_process" {
+    export interface ChildProcess {
+        readonly stdin: {
+            write(chunk: string | Uint8Array): boolean;
+            end(): void;
+        };
+        readonly stdout: {
+            on(event: string, listener: (...args: unknown[]) => void): void;
+        };
+        once(event: string, listener: (...args: unknown[]) => void): void;
+        kill(signal?: string): boolean;
+    }
+
+    export function spawn(
+        command: string,
+        args: readonly string[],
+        options: { cwd?: string; stdio?: readonly string[] },
+    ): ChildProcess;
+}
+
+declare module "node:fs" {
+    export function unlinkSync(path: string): void;
+    export function existsSync(path: string): boolean;
+}
+
+declare module "node:process" {
+    export const argv: string[];
+    export const stdout: {
+        write(chunk: string): boolean;
+    };
+    export const stderr: {
+        write(chunk: string): boolean;
+    };
+    export const stdin: AsyncIterable<Uint8Array> & {
+        resume(): void;
+        on(event: string, listener: (...args: unknown[]) => void): void;
+    };
+    export function exit(code?: number): never;
+}
+
+declare module "node:net" {
+    export interface AddressInfo {
+        address: string;
+        family: string;
+        port: number;
+    }
+
+    export interface Socket extends AsyncIterable<Uint8Array> {
+        readonly destroyed: boolean;
+        readonly writableEnded: boolean;
+        setNoDelay(noDelay?: boolean): this;
+        write(chunk: string | Uint8Array, cb?: (err?: Error | null) => void): boolean;
+        end(cb?: () => void): this;
+        destroy(error?: Error): this;
+        on(event: string, listener: (...args: unknown[]) => void): this;
+        once(event: string, listener: (...args: unknown[]) => void): this;
+        off(event: string, listener: (...args: unknown[]) => void): this;
+    }
+
+    export interface Server {
+        listen(port: number, host: string, listeningListener?: () => void): this;
+        listen(path: string, listeningListener?: () => void): this;
+        address(): AddressInfo | string | null;
+        close(cb?: (err?: Error) => void): this;
+        on(event: string, listener: (...args: unknown[]) => void): this;
+    }
+
+    export function createServer(
+        options: { allowHalfOpen?: boolean },
+        connectionListener: (socket: Socket) => void,
+    ): Server;
+    export function createConnection(options: {
+        host?: string;
+        port?: number;
+        path?: string;
+        allowHalfOpen?: boolean;
+    }): Socket;
+}
+
+declare module "node:http" {
+    import type { AddressInfo } from "node:net";
+
+    export interface IncomingMessage extends AsyncIterable<Uint8Array> {
+        method?: string;
+        url?: string;
+        headers: Record<string, string | string[] | undefined>;
+    }
+
+    export interface ServerResponse {
+        statusCode: number;
+        setHeader(name: string, value: string): void;
+        end(chunk?: string | Uint8Array): void;
+    }
+
+    export interface Server {
+        listen(port: number, host: string, listeningListener?: () => void): this;
+        address(): AddressInfo | string | null;
+        close(cb?: (err?: Error) => void): this;
+    }
+
+    export function createServer(
+        requestListener: (req: IncomingMessage, res: ServerResponse) => void,
+    ): Server;
+}

@@ -76,6 +76,7 @@ export function $xidlParseIncomingRequest(
 export function $xidlAsParamsObject(
     params: unknown,
     requiredFields: readonly string[],
+    nullableFields?: readonly string[],
 ): Record<string, unknown> {
     if (
         params !== null &&
@@ -84,11 +85,19 @@ export function $xidlAsParamsObject(
     ) {
         throw JsonRpcError.invalidParams("expected named parameter object");
     }
+    const nullable =
+        nullableFields !== undefined && nullableFields.length > 0
+            ? new Set<string>(nullableFields)
+            : null;
     const safe = Object.create(null) as Record<string, unknown>;
     if (params !== null && params !== undefined) {
         const rawObj = params as Record<string, unknown>;
         for (const key of Object.keys(rawObj)) {
-            safe[key] = rawObj[key];
+            const val = rawObj[key];
+            safe[key] =
+                val === null && (nullable === null || !nullable.has(key))
+                    ? undefined
+                    : val;
         }
     }
     for (const key of requiredFields) {

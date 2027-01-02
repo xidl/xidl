@@ -107,3 +107,49 @@ fn renders_non_trailing_optional_params_and_shadowed_root_types() {
         "non-trailing optional parameter must use `T | undefined`:\n{output}"
     );
 }
+
+#[test]
+fn optional_single_outputs_and_nullable_any_params_preserve_cross_lang_wire_parity() {
+    let source = r#"
+        interface LookupApi {
+            void try_find(in string key, @optional out string found);
+
+            @client_stream
+            void first_match(in string candidate, @optional out string matched);
+
+            string accept_any(in any payload, @optional in string label);
+        };
+    "#;
+    let output = render_idl(source, HashMap::new());
+    let compact: String = output.split_whitespace().collect();
+
+    // Unary & @client_stream single @optional out methods must pass `true` to
+    // `$xidlUnwrapSingleField` so Go/Rust omitted `{}` results decode to `undefined`
+    // rather than throwing -32600, and server handlers must omit undefined fields (`{}`).
+    assert!(
+        compact.contains("$xidlUnwrapSingleField<string|undefined>($wire,'found',true)")
+            || compact.contains("$xidlUnwrapSingleField<string|undefined>($wire,\"found\",true)"),
+        "unary single @optional out must allow omitted wire field:\n{output}"
+    );
+    assert!(
+        compact
+            .contains("$xidlUnwrapSingleField<string|undefined>($finalStep.value,'matched',true)")
+            || compact.contains(
+                "$xidlUnwrapSingleField<string|undefined>($finalStep.value,\"matched\",true)"
+            ),
+        "@client_stream single @optional out must allow omitted wire field:\n{output}"
+    );
+    assert!(
+        compact.contains("return$result===undefined?{}:{['found']:$result}")
+            || compact.contains("return$result===undefined?{}:{[\"found\"]:$result}"),
+        "server unary single @optional out must emit `{{}}` when undefined:\n{output}"
+    );
+
+    // `any` parameters must be passed as `nullableFields` so explicit JSON `null`
+    // is preserved for `any` while non-`any` required parameters reject `null` with -32602.
+    assert!(
+        compact.contains("$xidlAsParamsObject(_$params,['payload'],['payload'])")
+            || compact.contains("$xidlAsParamsObject(_$params,[\"payload\"],[\"payload\"])"),
+        "`any` parameter must be listed in nullableFields:\n{output}"
+    );
+}

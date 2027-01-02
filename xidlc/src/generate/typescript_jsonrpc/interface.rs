@@ -91,6 +91,19 @@ impl InterfaceBuilder<'_> {
             .filter(|field| !field.optional)
             .map(|field| field.wire_name.clone())
             .collect::<Vec<_>>();
+        let nullable_wire_names = method
+            .request_fields
+            .iter()
+            .filter(|f| {
+                matches!(
+                    f.ty,
+                    hir::TypeSpec::AnyType
+                        | hir::TypeSpec::ObjectType
+                        | hir::TypeSpec::ValueBaseType
+                )
+            })
+            .map(|f| f.wire_name.clone())
+            .collect::<Vec<_>>();
         let response_fields =
             self.build_outputs(&method.response_fields, &interface.module_path, roots);
         let params_struct = Self::wrapper_name(&interface.ident, &method.name, "Params");
@@ -101,6 +114,10 @@ impl InterfaceBuilder<'_> {
             .first()
             .map(|field| field.wire_name.clone())
             .unwrap_or_default();
+        let response_single_optional = method
+            .response_fields
+            .first()
+            .is_some_and(|field| !field.required);
         let is_oneway =
             method.kind == JsonRpcMethodKind::Unary && Self::is_oneway(&method.annotations);
         let ret_ty = if is_oneway {
@@ -144,11 +161,13 @@ impl InterfaceBuilder<'_> {
             emit_params_struct,
             params_fields,
             required_wire_names,
+            nullable_wire_names,
             response_kind,
             response_struct,
             emit_response_struct,
             response_fields,
             response_single_wire_name,
+            response_single_optional,
             ret_ty,
             stream_in_ty,
             stream_out_ty,
@@ -175,11 +194,13 @@ impl InterfaceBuilder<'_> {
             emit_params_struct: false,
             params_fields: Vec::new(),
             required_wire_names: Vec::new(),
+            nullable_wire_names: Vec::new(),
             response_kind: "empty".to_string(),
             response_struct: String::new(),
             emit_response_struct: false,
             response_fields: Vec::new(),
             response_single_wire_name: String::new(),
+            response_single_optional: false,
             ret_ty: RpcTsType::void_ty(),
             stream_in_ty: RpcTsType::unknown(),
             stream_out_ty: RpcTsType::base(item_ty),

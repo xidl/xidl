@@ -1,0 +1,164 @@
+#pragma xidlc package interop
+#pragma xidlc version 1.0.0
+
+module interop {
+    enum Priority {
+        LOW,
+        MEDIUM,
+        HIGH
+    };
+
+    struct MetricSample {
+        @rename("metric_key") string key;
+        long value;
+        unsigned long seq;
+        double ratio;
+        boolean ok;
+        @optional string unit;
+    };
+
+    struct BaseMeta {
+        string id;
+        long long created_at;
+    };
+
+    struct Envelope : BaseMeta {
+        Priority priority;
+        sequence<string> tags;
+        sequence<MetricSample> samples;
+        map<string, long> counters;
+        map<string, MetricSample> indexed;
+        @optional string note;
+    };
+
+    struct AuditCreated {
+        string resource_id;
+        Priority priority;
+    };
+
+    struct AuditDeleted {
+        string resource_id;
+        string reason;
+    };
+
+    @discriminator("kind")
+    union AuditEvent switch (long) {
+        case 1:
+            AuditCreated created;
+        case 2:
+            AuditDeleted deleted;
+    };
+
+    union ScalarPayload switch (long) {
+        case 1:
+            long count;
+        case 2:
+            string label;
+        case 3:
+            boolean flag;
+    };
+
+    exception QuotaExceeded {
+        string account;
+        long requested;
+        long limit;
+        @optional string hint;
+    };
+
+    exception ValidationFault {
+        string field;
+        string reason;
+    };
+
+    interface Hub;
+
+    interface Hub {
+        attribute string active_profile;
+
+        readonly attribute long schema_version;
+
+        @server_stream
+        attribute Priority stage;
+
+        @server_stream
+        readonly attribute string locked_token raises(QuotaExceeded);
+
+        @oneway
+        void record_audit(
+            in string actor,
+            in AuditEvent event,
+            @optional in string trace_id
+        );
+
+        sequence<string> drain_audits();
+
+        Envelope inspect_envelope(
+            in Envelope envelope,
+            in ScalarPayload scalar,
+            @optional in string override_note
+        ) raises(ValidationFault);
+
+        void resolve_alias(
+            in string alias,
+            out string canonical
+        ) raises(ValidationFault);
+
+        void try_lookup(
+            in string key,
+            @optional out string found
+        );
+
+        long mutate_budget(
+            in string account,
+            inout long balance,
+            out string receipt,
+            @optional out string memo
+        ) raises(QuotaExceeded, ValidationFault);
+
+        @server_stream
+        MetricSample stream_samples(
+            in string source,
+            in long count,
+            @optional in Priority filter
+        ) raises(QuotaExceeded);
+
+        @server_stream
+        void stream_alerts(
+            in string region,
+            out string code,
+            out long severity
+        );
+
+        @client_stream
+        long ingest_samples(
+            in MetricSample sample,
+            @optional in long weight
+        ) raises(QuotaExceeded);
+
+        @client_stream
+        long summarize_tags(
+            in string tag,
+            out long distinct_count
+        );
+
+        @client_stream
+        void find_first_positive(
+            in long value,
+            @optional out long found
+        );
+
+        @bidi_stream
+        void converse(
+            in string sender,
+            in string text,
+            out string speaker,
+            out long turn
+        ) raises(QuotaExceeded);
+
+        @bidi_stream
+        string transform_tokens(
+            in string token,
+            @optional in boolean upper
+        ) raises(QuotaExceeded);
+    };
+};
